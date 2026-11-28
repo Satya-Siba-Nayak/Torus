@@ -363,6 +363,23 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   assert.equal(topo.mcpServers.length, 3);
   assert.ok(topo.mcpServers.every((s) => s.status === 'online' && s.tools.length >= 3));
 
+  // 8.7 QR & Barcode Scanner Auto-Billing POS checkout (EAN-13 + FEFO + GST Invoice)
+  const scanCheckoutRes = await app.request('/api/addons/scanner/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items: [{ code: '8901000000001', qty: 2 }],
+      payment_mode: 'sale_upi',
+      generate_gst_invoice: true,
+    }),
+  });
+  assert.equal(scanCheckoutRes.status, 200);
+  const scanCheckoutJson = await scanCheckoutRes.json();
+  assert.equal(scanCheckoutJson.ok, true);
+  assert.ok(scanCheckoutJson.transaction.id > 0);
+  assert.ok(scanCheckoutJson.invoice.invoice_number.startsWith('POS-2026-'));
+  assert.equal(scanCheckoutJson.total_amount, scanCheckoutJson.transaction.total_amount);
+
   // 9. One-click Reset Demo Data
   const resetRes = await app.request('/api/demo/reset', { method: 'POST', body: '{}' });
   assert.equal(resetRes.status, 200);

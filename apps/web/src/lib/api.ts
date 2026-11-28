@@ -403,6 +403,28 @@ export function readFridges(): Promise<{ ok: boolean; fridges: FridgeUnit[] }> {
   return apiFetch('/api/addons/fridges/read', { method: 'POST', body: '{}' });
 }
 
+export function checkoutScannedItems(payload: {
+  items: Array<{ sku_id?: number; code?: string; qty: number }>;
+  payment_mode: 'sale_cash' | 'sale_upi' | 'sale_khata';
+  customer_id?: number | null;
+  customer_name?: string | null;
+  generate_gst_invoice?: boolean;
+}): Promise<{
+  ok: boolean;
+  transaction: TransactionRecord;
+  invoice: InvoiceRecord | null;
+  subtotal: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  total_amount: number;
+  summary: string;
+}> {
+  return apiFetch('/api/addons/scanner/checkout', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function setFridgeDoor(id: number, open: boolean): Promise<{ ok: boolean; fridges: FridgeUnit[] }> {
   return apiFetch(`/api/addons/fridges/${id}/door`, {
     method: 'POST',

@@ -1,7 +1,8 @@
 'use client';
 
-import React from 'react';
-import { Store } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { ArrowUpRight, Check, CheckCircle2, Plus, Store, Trash2 } from 'lucide-react';
 import {
   ADDON_CATALOG,
   installAddon,
@@ -11,63 +12,152 @@ import {
 
 export default function AddonMarketplacePage() {
   const installed = useInstalledAddons();
+  const [selectedTag, setSelectedTag] = useState<string>('All');
+
+  const tags = useMemo(() => {
+    const uniq = Array.from(new Set(ADDON_CATALOG.map((a) => a.tag)));
+    return ['All', ...uniq];
+  }, []);
+
+  const visibleAddons = useMemo(
+    () =>
+      selectedTag === 'All'
+        ? ADDON_CATALOG
+        : ADDON_CATALOG.filter((a) => a.tag === selectedTag),
+    [selectedTag]
+  );
 
   return (
     <div className="space-y-6 pb-16">
-      <div>
-        <div className="mb-2 inline-flex items-center gap-2 text-[11px] uppercase tracking-[0.08em] text-zinc-500">
-          <Store className="h-3.5 w-3.5" />
-          Marketplace
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+            <Store className="h-3.5 w-3.5" />
+            Torus Marketplace
+          </div>
+          <h1 className="text-2xl font-bold tracking-[-0.03em] text-[var(--text-primary)]">
+            Shop Addons &amp; Automations
+          </h1>
+          <p className="mt-1 max-w-2xl text-xs sm:text-[13px] text-[var(--text-secondary)]">
+            Install modular retail tools into your workspace. Every addon connects directly to your
+            live inventory, GST billing, and MCP servers.
+          </p>
         </div>
-        <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">Add a service</h1>
-        <p className="mt-1 max-w-2xl text-xs text-zinc-500">
-          Browse shop services here. Add one and it shows up in the sidebar. Remove it and the
-          sidebar entry goes away.
-        </p>
+
+        <div className="torus-card inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] self-start sm:self-auto">
+          <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+          <span>
+            {installed.length} of {ADDON_CATALOG.length} installed
+          </span>
+        </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        {ADDON_CATALOG.map((addon) => {
+      {/* Category Filter Pills */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {tags.map((tag) => (
+          <button
+            key={tag}
+            type="button"
+            onClick={() => setSelectedTag(tag)}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+              selectedTag === tag
+                ? 'torus-btn-primary shadow-xs'
+                : 'torus-card text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {tag}
+          </button>
+        ))}
+      </div>
+
+      {/* Marketplace Cards */}
+      <div className="grid gap-4 md:grid-cols-2">
+        {visibleAddons.map((addon) => {
           const added = installed.includes(addon.id);
           const Icon = addon.icon;
           return (
             <article
               key={addon.id}
-              className="flex flex-col rounded-2xl border border-white/[0.07] bg-[#121216] p-4"
+              className="torus-card flex flex-col justify-between rounded-2xl p-5 hover:border-[var(--border-strong)] transition-all"
             >
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-[#17171C]">
-                  <Icon className="h-4 w-4 text-zinc-200" strokeWidth={1.75} />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-sm font-medium text-zinc-100">{addon.name}</h2>
-                    <span className="rounded-full border border-white/10 px-2 py-0.5 text-[10px] uppercase tracking-wide text-zinc-500">
-                      {addon.tag}
-                    </span>
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-primary)]">
+                      <Icon className="h-5 w-5" strokeWidth={1.8} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                          {addon.name}
+                        </h2>
+                        {addon.badge && (
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">
+                            {addon.badge}
+                          </span>
+                        )}
+                      </div>
+                      <span className="mt-0.5 inline-block text-[11px] font-medium text-[var(--text-muted)]">
+                        {addon.tag}
+                      </span>
+                    </div>
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-zinc-500">{addon.summary}</p>
+
+                  {added && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                      <Check className="h-3 w-3" />
+                      Installed
+                    </span>
+                  )}
                 </div>
+
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {addon.summary}
+                </p>
+
+                <ul className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3">
+                  {addon.highlights.map((h) => (
+                    <li
+                      key={h}
+                      className="flex items-center gap-2 text-[11px] text-[var(--text-secondary)]"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                      <span>{h}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <div className="mt-4 flex items-center justify-between">
-                <span className="text-[11px] text-zinc-500">
-                  {added ? 'In your sidebar' : 'Not added'}
-                </span>
+
+              <div className="mt-5 pt-4 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2">
+                <Link
+                  href={addon.href}
+                  onClick={() => {
+                    if (!added) installAddon(addon.id);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
+                >
+                  Open {addon.sidebarLabel}
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Link>
+
                 {added ? (
                   <button
                     type="button"
                     onClick={() => removeAddon(addon.id)}
-                    className="rounded-lg border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-white/[0.04] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-rose-500 transition-colors cursor-pointer"
                   >
+                    <Trash2 className="h-3.5 w-3.5" />
                     Remove
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => installAddon(addon.id)}
-                    className="rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+                    className="torus-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
                   >
-                    Add
+                    <Plus className="h-3.5 w-3.5" />
+                    Add to Sidebar
                   </button>
                 )}
               </div>

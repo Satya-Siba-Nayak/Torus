@@ -1,9 +1,15 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Cctv, Clock3, Thermometer, type LucideIcon } from 'lucide-react';
+import {
+  Cctv,
+  Clock3,
+  ScanBarcode,
+  Thermometer,
+  type LucideIcon,
+} from 'lucide-react';
 
-export type AddonId = 'cctv' | 'staff' | 'fridges';
+export type AddonId = 'scanner' | 'cctv' | 'staff' | 'fridges';
 
 export interface AddonListing {
   id: AddonId;
@@ -12,35 +18,71 @@ export interface AddonListing {
   href: string;
   tag: string;
   summary: string;
+  highlights: string[];
+  badge?: string;
   icon: LucideIcon;
 }
 
 export const ADDON_CATALOG: AddonListing[] = [
   {
+    id: 'scanner',
+    name: 'QR & Barcode Auto-Billing',
+    sidebarLabel: 'Barcode POS',
+    href: '/addons/scanner',
+    tag: 'POS & Billing',
+    badge: 'New',
+    summary:
+      'Scan incoming product QR codes or EAN barcodes via camera or USB gun to auto-bill with FEFO stock deduction & MRP-inclusive GST.',
+    highlights: [
+      'Live camera QR/EAN scanner + USB barcode gun support',
+      'Instant Auto-Bill mode or multi-item cart checkout',
+      'Auto-generates CBIC GST 2.0 invoice + FEFO deduction',
+    ],
+    icon: ScanBarcode,
+  },
+  {
     id: 'cctv',
-    name: 'CCTV Floor',
-    sidebarLabel: 'CCTV',
+    name: 'CCTV Floor Intelligence',
+    sidebarLabel: 'CCTV Floor',
     href: '/addons/cctv',
     tag: 'Vision',
-    summary: 'Shelf attention, dwell time, and unpaid walk-outs from the shop cameras.',
+    summary:
+      'Live shelf attention heatmaps, shopper dwell time analytics, and unpaid walk-out alerts synced with your billing ledger.',
+    highlights: [
+      'Multi-camera floor zone overlays & live auto-watch',
+      'Product dwell time ranking across store aisles',
+      'Walk-out alert matching against recent POS bills',
+    ],
     icon: Cctv,
   },
   {
     id: 'staff',
-    name: 'Employee Log',
+    name: 'Employee Shift & Punch Log',
     sidebarLabel: 'Employee Log',
     href: '/addons/staff',
     tag: 'Staff',
-    summary: 'Add staff and record when each person signs in and signs out.',
+    summary:
+      'Track staff attendance, live on-shift headcount, role assignments, and timestamped sign-in / sign-out logs.',
+    highlights: [
+      'Live on-shift counter & active duration indicators',
+      'One-tap Sign In / Sign Out for counter & stock staff',
+      'Role-tagged attendance ledger & search filter',
+    ],
     icon: Clock3,
   },
   {
     id: 'fridges',
-    name: 'Fridge Watch',
+    name: 'Cold-Chain Fridge Watch',
     sidebarLabel: 'Fridge Watch',
     href: '/addons/fridges',
-    tag: 'Cold chain',
-    summary: 'Fridge temperatures, which doors are open, and readings outside the safe range.',
+    tag: 'Cold Chain',
+    summary:
+      'Monitor chiller & freezer temperatures, open-door warnings, and safe-range gauges protecting expiring Dairy & Bakery stock.',
+    highlights: [
+      'Live safe-range temperature gauge bars per unit',
+      'Door-open & thermal breach alerting with auto-poll',
+      'Linked perishable dairy & beverage risk visibility',
+    ],
     icon: Thermometer,
   },
 ];
