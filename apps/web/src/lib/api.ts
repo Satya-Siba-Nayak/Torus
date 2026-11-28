@@ -67,13 +67,33 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: buildHeaders((init?.headers as Record<string, string>) || {}),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: buildHeaders((init?.headers as Record<string, string>) || {}),
+    });
+  } catch {
+    throw new Error('Cannot connect to Torus API server (port 3000). Start with "npm run dev".');
+  }
+
+  const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
+    if (contentType.includes('application/json')) {
+      const errJson = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      throw new Error(errJson.error || errJson.message || `Request failed (HTTP ${res.status})`);
+    }
+    if (contentType.includes('text/html') || res.status === 404) {
+      throw new Error(
+        'API endpoint not reachable. Make sure the backend server is running on port 3000 ("npm run dev").'
+      );
+    }
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(text || `HTTP ${res.status}`);
+    throw new Error(text.slice(0, 180) || `HTTP ${res.status}`);
+  }
+
+  if (!contentType.includes('application/json')) {
+    throw new Error('Unexpected response from API server. Make sure backend is running on port 3000.');
   }
   return (await res.json()) as T;
 }

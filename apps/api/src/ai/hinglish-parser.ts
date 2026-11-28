@@ -318,9 +318,9 @@ export function parseHinglishCommand(
   if (correctionNote) {
     confidenceFlags.push({
       field: 'self_correction',
-      label: 'Mid-Sentence Correction Applied',
+      label: 'Quantity Adjusted',
       value: correctionNote,
-      reason: 'Detected Hinglish spoken self-correction and kept only the revised value',
+      reason: 'Used the revised value from the voice input',
       severity: 'amber',
       confidence: 0.86,
     });
@@ -434,9 +434,9 @@ export function parseHinglishCommand(
     if (unit && ['paav', 'darjan', 'patta', 'peti', 'aadha kilo'].includes(unit)) {
       confidenceFlags.push({
         field: `unit_${matched.sku.sku_code}`,
-        label: `Colloquial Unit "${unit}"`,
-        value: `${qty} ${unit} normalized to ${matched.sku.base_unit}`,
-        reason: 'Converted Indian retail unit automatically',
+        label: `Unit Converted (${unit})`,
+        value: `${qty} ${unit} → ${matched.sku.base_unit}`,
+        reason: 'Normalized pack/weight unit to base inventory unit',
         severity: 'info',
         confidence: 0.94,
       });

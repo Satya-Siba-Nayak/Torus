@@ -7,13 +7,14 @@ import {
   ArrowUp,
   Check,
   Copy,
-  ExternalLink,
   FileScan,
   Loader2,
   Mic,
   MicOff,
+  Phone,
   Play,
   RotateCcw,
+  SlidersHorizontal,
   Square,
   Terminal,
   Trash2,
@@ -21,7 +22,7 @@ import {
 } from 'lucide-react';
 import type { MorningBriefingPayload, RestockOrderGroup, VoiceCommandResponse } from '@torus/shared';
 import { useShop, type ChatMessage } from '@/components/ShopProvider';
-import { speakText } from '@/lib/api';
+import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
 
 const SUGGESTION_PILLS = [
   {
@@ -251,18 +252,16 @@ function InlineRestockCards({ groups }: { groups: RestockOrderGroup[] }) {
               ) : (
                 <>
                   <Copy className="h-3 w-3" />
-                  Copy
+                  Copy Order
                 </>
               )}
             </button>
             <a
-              href={g.whatsapp_url}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400"
+              href={`tel:${g.whatsapp_phone}`}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#17171C] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-[#1E1E25]"
             >
-              <ExternalLink className="h-3 w-3" />
-              WhatsApp
+              <Phone className="h-3 w-3 text-zinc-400" />
+              {g.whatsapp_phone}
             </a>
           </div>
         </div>
@@ -466,10 +465,28 @@ export function TorusChatWorkspace() {
     sendAudioCommand,
     handleUndo,
     setDrawerOpen,
+    updateAiStatus,
+    showToast,
   } = useShop();
 
   const [input, setInput] = useState('');
+  const [selectedModel, setSelectedModel] = useState<'auto' | 'gemini-3.8-flash' | 'llama-3.3-70b-versatile'>('auto');
   const [listening, setListening] = useState(false);
+
+  const handleModelChange = async (next: 'auto' | 'gemini-3.8-flash' | 'llama-3.3-70b-versatile') => {
+    setSelectedModel(next);
+    try {
+      const saved = loadStoredKeys();
+      const res = await syncAiSettings({
+        ...saved,
+        geminiModel: next === 'gemini-3.8-flash' ? 'gemini-3.8-flash' : saved.geminiModel || 'gemini-3.8-flash',
+        groqModel: next === 'llama-3.3-70b-versatile' ? 'llama-3.3-70b-versatile' : saved.groqModel || 'llama-3.3-70b-versatile',
+      });
+      updateAiStatus(res.ai);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update model');
+    }
+  };
   const [micNote, setMicNote] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -701,9 +718,29 @@ export function TorusChatWorkspace() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="hidden sm:inline font-mono text-[11px] text-zinc-500">
-            {aiStatus.llmProvider}
-          </span>
+          <label className="inline-flex items-center gap-1 rounded-md border border-white/[0.07] bg-[#121216] px-2 py-1 text-[11px] text-zinc-400 hover:border-white/[0.14] transition-colors">
+            <SlidersHorizontal className="h-3 w-3 text-zinc-500" />
+            <select
+              aria-label="Select AI Model"
+              value={selectedModel}
+              onChange={(e) =>
+                void handleModelChange(
+                  e.target.value as 'auto' | 'gemini-3.8-flash' | 'llama-3.3-70b-versatile'
+                )
+              }
+              className="bg-transparent text-[11px] text-zinc-300 focus:outline-none cursor-pointer"
+            >
+              <option value="auto" className="bg-[#121216]">
+                Auto
+              </option>
+              <option value="gemini-3.8-flash" className="bg-[#121216]">
+                Gemini 3.8 Flash
+              </option>
+              <option value="llama-3.3-70b-versatile" className="bg-[#121216]">
+                Groq Llama 3.3
+              </option>
+            </select>
+          </label>
           {hasConversation && (
             <button
               type="button"

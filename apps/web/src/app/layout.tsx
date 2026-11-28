@@ -6,7 +6,7 @@ import './globals.css';
 export const metadata: Metadata = {
   title: 'Torus — AI Retail Assistant & Inventory Intelligence',
   description:
-    'Voice-first AI retail assistant with FEFO inventory, customer Khata ledger, Bill OCR, WhatsApp Restock & live MCP tracing.',
+    'Voice-first AI retail assistant with batch inventory, customer accounts, Bill OCR, and live MCP tracing.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: '/icons/icon.svg',

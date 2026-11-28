@@ -2,8 +2,10 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  ExternalLink,
+  Check,
+  Copy,
   IndianRupee,
+  Mail,
   MapPin,
   Phone,
   Plus,
@@ -14,13 +16,22 @@ import {
 import { useShop } from '@/components/ShopProvider';
 import { createKhataCustomer, recordKhataPayment } from '@/lib/api';
 
-export default function CrmKhataPage() {
+function deriveEmail(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '.')
+    .replace(/^\.+|\.+$/g, '');
+  return `${slug || 'customer'}@contact.local`;
+}
+
+export default function CustomersPage() {
   const { dashboard, refreshDashboard, showToast, handleUndo } = useShop();
   const customers = dashboard?.customers ?? [];
   const transactions = dashboard?.transactions ?? [];
 
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [copiedPhone, setCopiedPhone] = useState(false);
   const [payAmount, setPayAmount] = useState('');
   const [payNote, setPayNote] = useState('');
   const [payBusy, setPayBusy] = useState(false);
@@ -60,8 +71,8 @@ export default function CrmKhataPage() {
   const totals = useMemo(() => {
     const outstanding = customers.reduce((s, c) => s + c.khata_balance, 0);
     const totalLimit = customers.reduce((s, c) => s + c.credit_limit, 0);
-    const utilization = totalLimit > 0 ? Math.round((outstanding / totalLimit) * 100) : 0;
-    return { outstanding, totalLimit, utilization };
+    const usedPct = totalLimit > 0 ? Math.round((outstanding / totalLimit) * 100) : 0;
+    return { outstanding, totalLimit, usedPct };
   }, [customers]);
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -96,7 +107,7 @@ export default function CrmKhataPage() {
       const res = await createKhataCustomer({
         name: newName.trim(),
         phone: newPhone.trim() || '+919800000000',
-        address: newAddress.trim() || 'Local Neighborhood',
+        address: newAddress.trim() || 'Local Area',
         credit_limit: Number(newLimit) || 3000,
       });
       setSelectedId(res.customer.id);
@@ -105,7 +116,7 @@ export default function CrmKhataPage() {
       setNewAddress('');
       setNewLimit('3000');
       setAddModalOpen(false);
-      showToast(`Added ${res.customer.name} to Khata CRM.`);
+      showToast(`Added ${res.customer.name} to Customers.`);
       await refreshDashboard();
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
@@ -114,15 +125,18 @@ export default function CrmKhataPage() {
     }
   };
 
-  const buildReminderUrl = () => {
-    if (!activeCustomer) return '#';
-    const digits = activeCustomer.phone.replace(/[^0-9]/g, '');
-    const msg = `Hi ${activeCustomer.name}, friendly payment reminder from Torus Store: your current account balance is ₹${activeCustomer.khata_balance.toLocaleString('en-IN')}. Please settle via UPI or at the counter when convenient. Thank you!`;
-    return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+  const copyPhone = async (phone: string) => {
+    try {
+      await navigator.clipboard.writeText(phone);
+      setCopiedPhone(true);
+      setTimeout(() => setCopiedPhone(false), 1500);
+    } catch {
+      // ignore
+    }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-16">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
@@ -130,13 +144,13 @@ export default function CrmKhataPage() {
             Customers &amp; Credit
           </h1>
           <p className="mt-1 text-xs text-zinc-500">
-            Manage regular customer accounts, record payments, and send WhatsApp balance reminders
+            Manage regular customer accounts, contact details, and balance payments
           </p>
         </div>
         <button
           type="button"
           onClick={() => setAddModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors cursor-pointer self-start sm:self-auto"
         >
           <Plus className="h-3.5 w-3.5" />
           Add Customer
@@ -152,15 +166,15 @@ export default function CrmKhataPage() {
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Active Credit Accounts</div>
+          <div className="text-[11px] text-zinc-500">Customer Accounts</div>
           <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
             {customers.length}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Portfolio Credit Utilization</div>
+          <div className="text-[11px] text-zinc-500">Credit Used</div>
           <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
-            {totals.utilization}%{' '}
+            {totals.usedPct}%{' '}
             <span className="text-xs font-normal text-zinc-500">
               of ₹{totals.totalLimit.toLocaleString('en-IN')}
             </span>
@@ -188,7 +202,10 @@ export default function CrmKhataPage() {
           <div className="divide-y divide-white/[0.05] max-h-[560px] overflow-y-auto">
             {filteredCustomers.map((c) => {
               const selected = activeCustomer?.id === c.id;
-              const util = Math.min(100, Math.round((c.khata_balance / Math.max(1, c.credit_limit)) * 100));
+              const util = Math.min(
+                100,
+                Math.round((c.khata_balance / Math.max(1, c.credit_limit)) * 100)
+              );
               return (
                 <button
                   key={c.id}
@@ -214,9 +231,7 @@ export default function CrmKhataPage() {
                   </div>
                   <div className="mt-2 h-1 w-full rounded-full bg-white/[0.06] overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${
-                        util > 75 ? 'bg-amber-400' : 'bg-zinc-400'
-                      }`}
+                      className={`h-full rounded-full ${util > 75 ? 'bg-amber-400' : 'bg-zinc-400'}`}
                       style={{ width: `${util}%` }}
                     />
                   </div>
@@ -230,42 +245,47 @@ export default function CrmKhataPage() {
         <div className="lg:col-span-7 space-y-5">
           {!activeCustomer ? (
             <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-8 text-center text-xs text-zinc-500">
-              Select a customer from the directory to view their Khata profile.
+              Select a customer from the directory to inspect their account.
             </div>
           ) : (
             <>
-              {/* Profile & Credit Card */}
               <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
                     <h2 className="text-base font-semibold text-zinc-100">{activeCustomer.name}</h2>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-                      <span className="inline-flex items-center gap-1">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
+                      <span className="inline-flex items-center gap-1.5 font-mono">
                         <Phone className="h-3 w-3 text-zinc-500" />
                         {activeCustomer.phone}
                       </span>
-                      <span className="inline-flex items-center gap-1">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Mail className="h-3 w-3 text-zinc-500" />
+                        {deriveEmail(activeCustomer.name)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
                         <MapPin className="h-3 w-3 text-zinc-500" />
                         {activeCustomer.address}
                       </span>
                     </div>
-                    <div className="mt-2 text-[11px] text-zinc-500">
-                      STT Voice Aliases:{' '}
-                      <span className="font-mono text-zinc-400">
-                        {activeCustomer.aliases.join(', ')}
-                      </span>
-                    </div>
                   </div>
 
-                  <a
-                    href={buildReminderUrl()}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#1E1E25] shrink-0"
+                  <button
+                    type="button"
+                    onClick={() => void copyPhone(activeCustomer.phone)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#1E1E25] shrink-0 cursor-pointer"
                   >
-                    WhatsApp Reminder
-                    <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
-                  </a>
+                    {copiedPhone ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                        Copy Contact
+                      </>
+                    )}
+                  </button>
                 </div>
 
                 {/* Balance Strip */}
@@ -300,7 +320,7 @@ export default function CrmKhataPage() {
                   </div>
                 </div>
 
-                {/* Record Khata Payment Form (calls billing_khata_mcp) */}
+                {/* Record Payment Form */}
                 <form
                   onSubmit={handleRecordPayment}
                   className="pt-3 border-t border-white/[0.06] flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
@@ -321,7 +341,7 @@ export default function CrmKhataPage() {
                     type="text"
                     value={payNote}
                     onChange={(e) => setPayNote(e.target.value)}
-                    placeholder="Payment note (e.g. UPI received at counter)"
+                    placeholder="Payment note (e.g. UPI or cash received)"
                     className="flex-1 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
                   />
                   <button
@@ -334,7 +354,7 @@ export default function CrmKhataPage() {
                 </form>
               </div>
 
-              {/* Customer Ledger History */}
+              {/* Customer Activity */}
               <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
                 <div className="px-4 py-3 border-b border-white/[0.06] flex items-center justify-between">
                   <h3 className="text-[13px] font-medium text-zinc-200">
@@ -343,8 +363,7 @@ export default function CrmKhataPage() {
                 </div>
                 {customerTxs.length === 0 ? (
                   <div className="p-6 text-center text-xs text-zinc-500">
-                    No recent entries for {activeCustomer.name}. Try speaking a Khata sale on the
-                    POS Counter.
+                    No recent entries for {activeCustomer.name}.
                   </div>
                 ) : (
                   <div className="divide-y divide-white/[0.05]">
@@ -364,7 +383,7 @@ export default function CrmKhataPage() {
                                   : 'text-zinc-500'
                               }`}
                             >
-                              {tx.tx_type.replace('_', ' ')}
+                              {tx.tx_type === 'khata_payment' ? 'Payment' : 'Credit Sale'}
                             </span>
                             <span className="font-mono text-[10px] text-zinc-600">
                               {tx.created_at}
@@ -427,13 +446,13 @@ export default function CrmKhataPage() {
                   required
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g. Verma ji"
+                  placeholder="e.g. Rajesh Verma"
                   className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-zinc-300 mb-1">
-                  WhatsApp Phone
+                  Contact Number
                 </label>
                 <input
                   type="text"

@@ -81,10 +81,10 @@ function computeAiStatus(settings: RuntimeAiSettings): AiModeStatus {
     ttsProvider: hasSarvamKey ? 'Sarvam Bulbul v4 Flash' : 'Browser SpeechSynthesis',
     ocrProvider: hasSarvamKey ? 'Sarvam Extract OCR' : 'Zero-Key Demo Bill Parser',
     llmProvider: hasGeminiKey
-      ? `${settings.geminiModel || 'gemini-3.8-flash'}${hasGroqKey ? ' + Groq Fallback' : ''}`
+      ? `${settings.geminiModel || 'gemini-3.8-flash'}${hasGroqKey ? ' + Groq' : ''}`
       : hasGroqKey
         ? `Groq ${settings.groqModel || 'llama-3.3-70b-versatile'}`
-        : 'Deterministic Hinglish Parser',
+        : 'Built-in Fast Engine',
   };
 }
 
@@ -557,7 +557,7 @@ export function createApp(options: AppFactoryOptions) {
     const deterministic = parseHinglishCommand(transcript, skus, customers);
     const effectiveIntent = llmPlan?.intent ?? deterministic.intent;
     const modeUsed: 'live_ai' | 'zero_key_demo' = llmPlan ? 'live_ai' : 'zero_key_demo';
-    if (!llmPlan) providerUsed = 'Deterministic Hinglish Parser (Zero-Key)';
+    if (!llmPlan) providerUsed = 'Torus Fast';
 
     // --- Intent 1: Undo Last Entry ---
     if (effectiveIntent === 'undo') {

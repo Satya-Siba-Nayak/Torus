@@ -17,9 +17,11 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [groqApiKey, setGroqApiKey] = useState('');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
+      setErrorMsg(null);
       const saved = loadStoredKeys();
       setSarvamApiKey(saved.sarvamApiKey || '');
       setGeminiApiKey(saved.geminiApiKey || '');
@@ -32,6 +34,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setErrorMsg(null);
     try {
       const payload: RuntimeAiSettings = {
         sarvamApiKey: sarvamApiKey.trim(),
@@ -41,6 +44,8 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
       const res = await syncAiSettings(payload);
       onUpdated(res.ai);
       onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to save API keys.');
     } finally {
       setSaving(false);
     }
@@ -48,12 +53,15 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
 
   const handleClear = async () => {
     setSaving(true);
+    setErrorMsg(null);
     try {
       setSarvamApiKey('');
       setGeminiApiKey('');
       setGroqApiKey('');
       const res = await syncAiSettings({ sarvamApiKey: '', geminiApiKey: '', groqApiKey: '' });
       onUpdated(res.ai);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to reset settings.');
     } finally {
       setSaving(false);
     }
@@ -104,6 +112,11 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
         </div>
 
         <form onSubmit={handleSave} className="p-5 space-y-3.5">
+          {errorMsg && (
+            <div className="rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              {errorMsg}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1">
               Sarvam AI Key{' '}

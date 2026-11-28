@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Boxes,
+  ExternalLink,
   FileScan,
   LayoutDashboard,
   Menu,
@@ -17,6 +18,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { FloatingAssistantWidget } from '@/components/FloatingAssistantWidget';
 import { GlassBoxDrawer } from '@/components/GlassBoxDrawer';
 import { SettingsModal } from '@/components/SettingsModal';
 import { useShop } from '@/components/ShopProvider';
@@ -87,33 +89,39 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return clean === href;
   };
 
+  const openInSeparateWindow = (e: React.MouseEvent, href: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    window.open(href, '_blank', 'noopener,noreferrer,width=1280,height=860');
+  };
+
   const renderNavList = (items: NavItem[]) => (
     <ul className="space-y-0.5">
       {items.map((item) => {
         const Icon = item.icon;
         const active = isActive(item.href);
         return (
-          <li key={item.href}>
+          <li key={item.href} className="group relative flex items-center">
             <Link
               href={item.href}
               onClick={() => setMobileNavOpen(false)}
-              className={`group flex items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+              className={`flex flex-1 items-center justify-between rounded-lg px-2.5 py-2 pr-8 text-[13px] font-medium transition-colors ${
                 active
                   ? 'bg-white/[0.08] text-zinc-50'
                   : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
               }`}
             >
-              <span className="flex items-center gap-2.5">
+              <span className="flex items-center gap-2.5 min-w-0">
                 <Icon
-                  className={`h-4 w-4 ${active ? 'text-zinc-100' : 'text-zinc-500 group-hover:text-zinc-300'}`}
+                  className={`h-4 w-4 shrink-0 ${
+                    active ? 'text-zinc-100' : 'text-zinc-500 group-hover:text-zinc-300'
+                  }`}
                   strokeWidth={1.75}
                 />
-                <span>{item.label}</span>
+                <span className="truncate">{item.label}</span>
               </span>
               <span className="flex items-center gap-1.5">
-                {item.alertDot && (
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                )}
+                {item.alertDot && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
                 {item.badge !== undefined && (
                   <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
                     {item.badge}
@@ -121,6 +129,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               </span>
             </Link>
+            <button
+              type="button"
+              onClick={(e) => openInSeparateWindow(e, item.href)}
+              title={`Open ${item.label} in a new window`}
+              aria-label={`Open ${item.label} in a new window`}
+              className="absolute right-1.5 rounded p-1 text-zinc-600 opacity-0 group-hover:opacity-100 hover:bg-white/[0.08] hover:text-zinc-200 transition-all cursor-pointer"
+            >
+              <ExternalLink className="h-3 w-3" />
+            </button>
           </li>
         );
       })}
@@ -271,10 +288,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-white/[0.1] bg-[#17171C] px-4 py-2.5 text-xs text-zinc-200 shadow-2xl shadow-black/60">
+        <div className="fixed bottom-20 right-5 z-50 max-w-sm rounded-lg border border-white/[0.1] bg-[#17171C] px-4 py-2.5 text-xs text-zinc-200 shadow-2xl shadow-black/60">
           {toast}
         </div>
       )}
+
+      <FloatingAssistantWidget />
 
       <GlassBoxDrawer
         open={drawerOpen}

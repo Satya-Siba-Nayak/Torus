@@ -32,8 +32,8 @@ const DEFAULT_AI: AiModeStatus = {
   hasGroqKey: false,
   sttProvider: 'Browser Web Speech API',
   ttsProvider: 'Browser SpeechSynthesis',
-  ocrProvider: 'Zero-Key Demo Bill Parser',
-  llmProvider: 'Deterministic Hinglish Parser',
+  ocrProvider: 'Demo Bill Parser',
+  llmProvider: 'Built-in Fast Engine',
 };
 
 export interface ChatMessage {
