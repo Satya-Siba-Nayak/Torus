@@ -1,6 +1,10 @@
 -- Torus KiranaOS Seed Data (20 realistic Indian Kirana SKUs, multi-batch perishables, dead stock, suppliers, Khata customers)
 -- Uses relative SQLite date('now', ...) expressions so demo dates stay fresh in both local SQLite and Cloudflare D1.
 
+DELETE FROM cctv_alerts;
+DELETE FROM cctv_events;
+DELETE FROM cctv_zones;
+DELETE FROM cctv_cameras;
 DELETE FROM stock_moves;
 DELETE FROM invoices;
 DELETE FROM sales_orders;
@@ -131,3 +135,30 @@ INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, loca
   ('WH/IN/002', 'receipt', 3, 'Britannia Brown Bread 400g', 10, 'Mahavir Dairy', 'Bakery Rack B', 'Fresh bakery drop', datetime('now', '-4 hours')),
   ('WH/OUT/001', 'delivery', 5, 'Fresh Farm White Eggs', -12, 'Cold Chiller A', 'Customer Counter', 'Counter sale #2', datetime('now', '-3 hours')),
   ('WH/ADJ/001', 'adjustment', 11, 'Refined Sugar / Cheeni (Loose)', -0.5, 'Grain Bins', 'Inventory Loss', 'Cycle count reconciliation', datetime('now', '-1 day'));
+
+-- 10. CCTV addon demo: aisle, counter, and door cameras
+INSERT INTO cctv_cameras (id, name, location, stream_label, status) VALUES
+  (1, 'Aisle cam', 'Snacks & dairy aisle', 'Demo replay · aisle', 'demo'),
+  (2, 'Counter cam', 'Billing counter', 'Demo replay · counter', 'demo'),
+  (3, 'Door cam', 'Shop entrance', 'Demo replay · door', 'demo');
+
+INSERT INTO cctv_zones (id, camera_id, name, kind, sku_id, category, x, y, w, h) VALUES
+  (1, 1, 'Biscuit shelf', 'shelf', 13, 'Snacks', 6, 14, 28, 34),
+  (2, 1, 'Dairy chiller', 'shelf', 1, 'Dairy', 38, 12, 26, 38),
+  (3, 1, 'Atta stack', 'shelf', 6, 'Staples', 68, 16, 26, 32),
+  (4, 1, 'Maggi rack', 'shelf', 12, 'Snacks', 68, 54, 26, 28),
+  (5, 2, 'Billing counter', 'counter', NULL, NULL, 18, 28, 64, 44),
+  (6, 3, 'Exit door', 'door', NULL, NULL, 30, 22, 40, 56);
+
+INSERT INTO cctv_events (camera_id, zone_id, track_label, event_type, dwell_seconds, sku_id, sku_name, created_at) VALUES
+  (1, 1, 'Visitor A', 'dwell', 22, 13, 'Parle-G Gold Biscuits 100g', datetime('now', '-18 minutes')),
+  (1, 2, 'Visitor B', 'dwell', 14, 1, 'Amul Taaza Toned Milk 500ml', datetime('now', '-12 minutes')),
+  (1, 2, 'Visitor B', 'pickup', 14, 1, 'Amul Taaza Toned Milk 500ml', datetime('now', '-11 minutes')),
+  (2, 5, 'Visitor B', 'counter', 8, 1, 'Amul Taaza Toned Milk 500ml', datetime('now', '-9 minutes')),
+  (1, 3, 'Visitor C', 'dwell', 19, 6, 'Aashirvaad Shudh Chakki Atta 5kg', datetime('now', '-7 minutes')),
+  (1, 4, 'Visitor D', 'dwell', 11, 12, 'Maggi 2-Minute Masala Noodles 70g', datetime('now', '-4 minutes')),
+  (1, 4, 'Visitor D', 'pickup', 11, 12, 'Maggi 2-Minute Masala Noodles 70g', datetime('now', '-3 minutes')),
+  (3, 6, 'Visitor D', 'exit', 0, 12, 'Maggi 2-Minute Masala Noodles 70g', datetime('now', '-2 minutes'));
+
+INSERT INTO cctv_alerts (camera_id, zone_id, track_label, sku_id, sku_name, status, reason, transaction_id, created_at) VALUES
+  (3, 6, 'Visitor D', 12, 'Maggi 2-Minute Masala Noodles 70g', 'open', 'Picked Maggi from the rack and left through the door with no matching counter bill.', NULL, datetime('now', '-2 minutes'));

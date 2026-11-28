@@ -504,6 +504,73 @@ export function addDaysIso(days: number, fromDate = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
+export interface CctvCamera {
+  id: number;
+  name: string;
+  location: string;
+  stream_label: string;
+  status: string;
+  created_at: string;
+}
+
+export interface CctvZone {
+  id: number;
+  camera_id: number;
+  name: string;
+  kind: 'shelf' | 'counter' | 'door' | string;
+  sku_id: number | null;
+  category: string | null;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface CctvEvent {
+  id: number;
+  camera_id: number;
+  zone_id: number | null;
+  track_label: string;
+  event_type: 'dwell' | 'pickup' | 'counter' | 'exit' | string;
+  dwell_seconds: number;
+  sku_id: number | null;
+  sku_name: string | null;
+  created_at: string;
+}
+
+export interface CctvAlert {
+  id: number;
+  camera_id: number;
+  zone_id: number | null;
+  track_label: string;
+  sku_id: number | null;
+  sku_name: string;
+  status: 'open' | 'cleared' | 'dismissed' | string;
+  reason: string;
+  transaction_id: number | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface CctvInterest {
+  sku_id: number;
+  sku_name: string;
+  category: string | null;
+  dwell_seconds: number;
+  looks: number;
+}
+
+export interface CctvSnapshot {
+  mode: 'demo';
+  note: string;
+  cameras: CctvCamera[];
+  zones: CctvZone[];
+  events: CctvEvent[];
+  alerts: CctvAlert[];
+  interest: CctvInterest[];
+  openAlertCount: number;
+}
+
 export const CATEGORY_SHELF_LIFE_DEFAULTS: Record<string, number> = {
   Dairy: 3,
   Bakery: 4,

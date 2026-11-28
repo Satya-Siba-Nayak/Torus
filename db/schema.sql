@@ -141,3 +141,54 @@ CREATE INDEX IF NOT EXISTS idx_skus_supplier ON skus(supplier_id);
 CREATE INDEX IF NOT EXISTS idx_crm_deals_stage ON crm_deals(stage);
 CREATE INDEX IF NOT EXISTS idx_sales_orders_status ON sales_orders(status);
 CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status);
+
+CREATE TABLE IF NOT EXISTS cctv_cameras (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  location TEXT NOT NULL,
+  stream_label TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'demo',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS cctv_zones (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  camera_id INTEGER NOT NULL REFERENCES cctv_cameras(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  sku_id INTEGER DEFAULT NULL REFERENCES skus(id),
+  category TEXT DEFAULT NULL,
+  x REAL NOT NULL,
+  y REAL NOT NULL,
+  w REAL NOT NULL,
+  h REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS cctv_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  camera_id INTEGER NOT NULL REFERENCES cctv_cameras(id) ON DELETE CASCADE,
+  zone_id INTEGER DEFAULT NULL REFERENCES cctv_zones(id),
+  track_label TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  dwell_seconds INTEGER NOT NULL DEFAULT 0,
+  sku_id INTEGER DEFAULT NULL REFERENCES skus(id),
+  sku_name TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS cctv_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  camera_id INTEGER NOT NULL REFERENCES cctv_cameras(id),
+  zone_id INTEGER DEFAULT NULL REFERENCES cctv_zones(id),
+  track_label TEXT NOT NULL,
+  sku_id INTEGER DEFAULT NULL REFERENCES skus(id),
+  sku_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  reason TEXT NOT NULL,
+  transaction_id INTEGER DEFAULT NULL REFERENCES transactions(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  resolved_at TEXT DEFAULT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cctv_events_created ON cctv_events(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cctv_alerts_status ON cctv_alerts(status, created_at DESC);

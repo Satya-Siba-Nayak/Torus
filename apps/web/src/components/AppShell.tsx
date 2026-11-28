@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Boxes,
+  Cctv,
   ExternalLink,
   FileScan,
   FileSpreadsheet,
@@ -107,6 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       badge: lowStockCount || undefined,
     },
     { href: '/topology', label: 'MCP Topology', icon: Network },
+    { href: '/addons', label: 'Addons', icon: Cctv },
   ];
 
   const isActive = (href: string) => {

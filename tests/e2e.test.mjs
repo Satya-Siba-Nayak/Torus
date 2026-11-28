@@ -234,6 +234,20 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   const inv = await invRes.json();
   assert.equal((await app.request(`/api/invoices/${inv.id}/pay`, { method: 'POST' })).status, 200);
 
+  const cctvRes = await app.request('/api/addons/cctv');
+  assert.equal(cctvRes.status, 200);
+  const cctv = await cctvRes.json();
+  assert.equal(cctv.cameras.length, 3);
+  assert.ok(cctv.openAlertCount >= 1);
+  const scanRes = await app.request('/api/addons/cctv/scan', { method: 'POST', body: '{}' });
+  assert.equal(scanRes.status, 200);
+  const dismissed = await app.request(`/api/addons/cctv/alerts/${cctv.alerts.find((a) => a.status === 'open').id}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status: 'dismissed' }),
+  });
+  assert.equal(dismissed.status, 200);
+
   const topoRes = await app.request('/api/system/topology');
   assert.equal(topoRes.status, 200);
   const topo = await topoRes.json();

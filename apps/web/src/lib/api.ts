@@ -13,6 +13,7 @@ import type {
   SkuRecord,
   StockMoveRecord,
   Supplier,
+  CctvSnapshot,
   SystemTopologySnapshot,
   TransactionRecord,
   VoiceCommandResponse,
@@ -278,6 +279,24 @@ export function invoiceSalesOrder(
 
 export function payInvoice(id: number): Promise<{ ok: boolean; summary: string }> {
   return apiFetch(`/api/invoices/${id}/pay`, { method: 'POST', body: '{}' });
+}
+
+export function fetchCctv(): Promise<CctvSnapshot> {
+  return apiFetch('/api/addons/cctv', { method: 'GET' });
+}
+
+export function scanCctvFrame(): Promise<{ ok: boolean; summary: string; snapshot: CctvSnapshot }> {
+  return apiFetch('/api/addons/cctv/scan', { method: 'POST', body: '{}' });
+}
+
+export function updateCctvAlert(
+  id: number,
+  status: 'dismissed' | 'cleared'
+): Promise<{ ok: boolean; snapshot: CctvSnapshot }> {
+  return apiFetch(`/api/addons/cctv/alerts/${id}`, {
+    method: 'POST',
+    body: JSON.stringify({ status }),
+  });
 }
 
 export function fetchSystemTopology(): Promise<SystemTopologySnapshot> {

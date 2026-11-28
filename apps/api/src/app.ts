@@ -36,6 +36,7 @@ import { planWithGemini, planWithGroq, type LlmPlannedAction } from './ai/llm.js
 import { synthesizeWithBulbulV4Flash, transcribeWithSarvamDictate } from './ai/sarvam.js';
 import { McpOrchestratorClient, type McpEndpointsConfig } from './mcp-client.js';
 import { clearTraceHistory, getTraceHistory, subscribeTrace } from './trace-bus.js';
+import { loadCctvSnapshot, runCctvScan, setCctvAlertStatus } from './addons/cctv.js';
 
 export interface AppFactoryOptions {
   getDb: () => DbAdapter;
@@ -1665,6 +1666,31 @@ export function createApp(options: AppFactoryOptions) {
     };
     const outcome = await mcp.callTool(server, toolMap[server], {}, { traceId, mode: aiStatus.mode });
     return c.json({ ok: true, server, tool: toolMap[server], latencyMs: outcome.trace.latencyMs, summary: outcome.summary });
+  });
+
+  app.get('/api/addons/cctv', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    return c.json(await loadCctvSnapshot(db));
+  });
+
+  app.post('/api/addons/cctv/scan', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const result = await runCctvScan(db);
+    const snapshot = await loadCctvSnapshot(db);
+    return c.json({ ok: true, ...result, snapshot });
+  });
+
+  app.post('/api/addons/cctv/alerts/:id', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const id = Number(c.req.param('id'));
+    const body = (await c.req.json().catch(() => ({}))) as { status?: string };
+    const status = body.status === 'cleared' ? 'cleared' : 'dismissed';
+    const alert = await setCctvAlertStatus(db, id, status);
+    if (!alert) return c.json({ ok: false, error: 'Alert not found' }, 404);
+    return c.json({ ok: true, alert, snapshot: await loadCctvSnapshot(db) });
   });
 
   // --- One-Click Reset Demo Data ---
