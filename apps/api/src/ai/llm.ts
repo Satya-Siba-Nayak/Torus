@@ -2,13 +2,25 @@ import type { KhataCustomer, SkuRecord } from '@torus/shared';
 
 export interface LlmPlannedAction {
   provider: string;
-  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'chat';
+  intent:
+    | 'sale'
+    | 'undo'
+    | 'briefing'
+    | 'restock'
+    | 'khata_payment'
+    | 'create_customer'
+    | 'query'
+    | 'chat';
   queryKind?: 'sku_lookup' | 'khata_lookup' | 'customer_history';
   queryTarget?: string;
   directReply?: string;
   selfCorrectionNote?: string | null;
   paymentMode?: 'sale_cash' | 'sale_upi' | 'sale_khata';
   customerName?: string | null;
+  customerPhone?: string;
+  customerAddress?: string;
+  customerCreditLimit?: number;
+  openingBalance?: number;
   paymentAmount?: number;
   items?: Array<{
     sku_query: string;
@@ -32,7 +44,8 @@ function buildSystemPrompt(skus: SkuRecord[], customers: KhataCustomer[]): strin
 
   return `You are Torus, an AI retail assistant for store owners.
 Understand natural English, Hindi, or Hinglish voice/text messages.
-Use the appropriate tool whenever the user wants to:
+ALWAYS use the appropriate tool whenever the user wants to mutate or query store data:
+- add/create/register a new customer (create_customer — ALWAYS call this tool when the user asks to add a customer; never just reply in text!)
 - record a sale (execute_sale — handle mid-sentence corrections, Indian units paav/darjan/patta/peti, fresh-batch overrides like "aaj wala")
 - undo last entry (undo_last_entry)
 - get morning/daily briefing (run_morning_briefing)
@@ -102,6 +115,22 @@ const TOOL_DECLARATIONS = [
     },
   },
   {
+    name: 'create_customer',
+    description:
+      'Add a new customer to the store CRM / Khata customer list with name and optional phone, address, credit limit, or opening balance.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        phone: { type: 'string' },
+        address: { type: 'string' },
+        credit_limit: { type: 'number' },
+        opening_balance: { type: 'number' },
+      },
+      required: ['name'],
+    },
+  },
+  {
     name: 'query_store_data',
     description:
       'Look up stock/batches of a SKU (sku_lookup), all customer balances (khata_lookup), or a specific customer purchase/order/invoice history (customer_history).',
@@ -124,6 +153,19 @@ function mapToolCallToPlan(
   if (name === 'undo_last_entry') return { provider, intent: 'undo' };
   if (name === 'run_morning_briefing') return { provider, intent: 'briefing' };
   if (name === 'generate_whatsapp_restock') return { provider, intent: 'restock' };
+  if (name === 'create_customer') {
+    return {
+      provider,
+      intent: 'create_customer',
+      customerName: String(args.name || '').trim(),
+      customerPhone: args.phone ? String(args.phone).trim() : undefined,
+      customerAddress: args.address ? String(args.address).trim() : undefined,
+      customerCreditLimit:
+        args.credit_limit !== undefined ? Number(args.credit_limit) : undefined,
+      openingBalance:
+        args.opening_balance !== undefined ? Number(args.opening_balance) : undefined,
+    };
+  }
   if (name === 'query_store_data') {
     return {
       provider,

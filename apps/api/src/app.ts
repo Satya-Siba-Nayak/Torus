@@ -708,7 +708,11 @@ export function createApp(options: AppFactoryOptions) {
     }
 
     const deterministic = parseHinglishCommand(transcript, skus, customers);
-    const effectiveIntent = llmPlan?.intent ?? deterministic.intent;
+    // If an LLM replies with plain text chat for an explicit add-customer command, prefer deterministic create_customer
+    const effectiveIntent =
+      llmPlan?.intent === 'chat' && deterministic.intent === 'create_customer'
+        ? 'create_customer'
+        : (llmPlan?.intent ?? deterministic.intent);
     const modeUsed: 'live_ai' | 'zero_key_demo' = llmPlan ? 'live_ai' : 'zero_key_demo';
     if (!llmPlan) providerUsed = 'Torus Fast';
 
@@ -837,6 +841,61 @@ export function createApp(options: AppFactoryOptions) {
         traces,
       };
       return c.json(response);
+    }
+
+    // --- Intent 4.2: Create New Customer via MCP ---
+    if (effectiveIntent === 'create_customer') {
+      const name = (llmPlan?.customerName || deterministic.newCustomer?.name || '').trim();
+      const phone = llmPlan?.customerPhone ?? deterministic.newCustomer?.phone;
+      const address = llmPlan?.customerAddress ?? deterministic.newCustomer?.address;
+      const creditLimit =
+        llmPlan?.customerCreditLimit ?? deterministic.newCustomer?.credit_limit;
+      const openingBalance =
+        llmPlan?.openingBalance ?? deterministic.newCustomer?.opening_balance;
+
+      if (name) {
+        const custRes = await mcp.callTool<{
+          customer: KhataCustomer;
+          already_existed: boolean;
+        }>(
+          'billing_khata_mcp',
+          'create_customer',
+          {
+            name,
+            ...(phone ? { phone } : {}),
+            ...(address ? { address } : {}),
+            ...(creditLimit !== undefined ? { credit_limit: creditLimit } : {}),
+            ...(openingBalance !== undefined ? { opening_balance: openingBalance } : {}),
+          },
+          { traceId, mode: modeUsed }
+        );
+        traces.push(custRes.trace);
+        const created = custRes.data.customer;
+        const existed = Boolean(custRes.data.already_existed);
+
+        return c.json<VoiceCommandResponse>({
+          traceId,
+          mode: modeUsed,
+          providerUsed,
+          transcript,
+          intent: 'create_customer',
+          headline: existed
+            ? `${created.name} is Already in Your Customer List`
+            : `Added Customer: ${created.name}`,
+          spokenReply: existed
+            ? `${created.name} is already registered (balance ₹${created.khata_balance}). You can update their phone, address, or credit limit below.`
+            : `Added ${created.name} to your customer list with a ₹${created.credit_limit.toLocaleString('en-IN')} credit limit. You can fill in their phone number and address right now.`,
+          createdCustomer: created,
+          confirmationCard: {
+            title: existed ? `Existing Customer · ${created.name}` : `New Customer Added · ${created.name}`,
+            subtitle: `${created.phone || 'Phone not set'} · ${created.address || 'Address not set'} · Limit ₹${created.credit_limit.toLocaleString('en-IN')}`,
+            customerName: created.name,
+            confidenceFlags: [],
+            canUndo: false,
+          },
+          traces,
+        });
+      }
     }
 
     // --- Intent 4.4: Direct Grounded Conversational LLM Reply ---
@@ -1413,41 +1472,83 @@ export function createApp(options: AppFactoryOptions) {
   app.post('/api/crm/customers', async (c) => {
     const db = options.getDb();
     await db.ensureSeeded();
+    const settings = resolveAiSettings(options.envSettings, c.req.raw.headers);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = new McpOrchestratorClient(db, options.mcpConfig);
+    const traceId = `crm_add_${Date.now()}`;
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      phone?: string;
+      address?: string;
+      credit_limit?: number;
+      opening_balance?: number;
+    };
+    const name = String(body.name || '').trim();
+    if (!name) {
+      return c.json({ error: 'Customer name is required.' }, 400);
+    }
+
+    const res = await mcp.callTool<{ customer: KhataCustomer; already_existed: boolean }>(
+      'billing_khata_mcp',
+      'create_customer',
+      {
+        name,
+        phone: String(body.phone || '').trim() || undefined,
+        address: String(body.address || '').trim() || undefined,
+        credit_limit: body.credit_limit !== undefined ? Number(body.credit_limit) : 3000,
+        opening_balance: body.opening_balance !== undefined ? Number(body.opening_balance) : 0,
+      },
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, customer: res.data.customer, trace: res.trace });
+  });
+
+  app.patch('/api/crm/customers/:id', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const id = Number(c.req.param('id'));
+    if (!id) return c.json({ error: 'Invalid customer id' }, 400);
+    const settings = resolveAiSettings(options.envSettings, c.req.raw.headers);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = new McpOrchestratorClient(db, options.mcpConfig);
+    const traceId = `crm_upd_${Date.now()}`;
     const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       phone?: string;
       address?: string;
       credit_limit?: number;
     };
-    const name = String(body.name || '').trim();
-    const phone = String(body.phone || '').trim() || '+919800000000';
-    const address = String(body.address || '').trim() || 'Local Area';
-    const creditLimit = Math.max(500, Number(body.credit_limit || 3000));
-    if (!name) {
-      return c.json({ error: 'Customer name is required.' }, 400);
-    }
-
-    const aliases = Array.from(
-      new Set([name.toLowerCase(), name.toLowerCase().split(/\s+/)[0]].filter((s) => s.length >= 2))
-    );
-    const res = await db.run(
-      `INSERT INTO khata_customers (name, aliases, phone, address, khata_balance, credit_limit)
-       VALUES (?, ?, ?, ?, 0, ?)`,
-      [name, JSON.stringify(aliases), phone, address, creditLimit]
-    );
-    return c.json({
-      ok: true,
-      customer: {
-        id: res.lastInsertRowid,
-        name,
-        aliases,
-        phone,
-        address,
-        khata_balance: 0,
-        credit_limit: creditLimit,
-        last_transaction_at: null,
+    const res = await mcp.callTool<{ customer: KhataCustomer }>(
+      'billing_khata_mcp',
+      'update_customer',
+      {
+        customer_id: id,
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.phone !== undefined ? { phone: body.phone } : {}),
+        ...(body.address !== undefined ? { address: body.address } : {}),
+        ...(body.credit_limit !== undefined ? { credit_limit: Number(body.credit_limit) } : {}),
       },
-    });
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, customer: res.data.customer, summary: res.summary, trace: res.trace });
+  });
+
+  app.delete('/api/crm/customers/:id', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const id = Number(c.req.param('id'));
+    if (!id) return c.json({ error: 'Invalid customer id' }, 400);
+    const settings = resolveAiSettings(options.envSettings, c.req.raw.headers);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = new McpOrchestratorClient(db, options.mcpConfig);
+    const traceId = `crm_del_${Date.now()}`;
+    const res = await mcp.callTool<{ deleted: boolean; customer_id: number; name: string }>(
+      'billing_khata_mcp',
+      'delete_customer',
+      { customer_id: id },
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, ...res.data, summary: res.summary, trace: res.trace });
   });
 
   // --- Odoo-style ERP Endpoints: Inventory Product Create & Stock Adjustments ---

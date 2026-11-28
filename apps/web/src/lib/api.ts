@@ -217,6 +217,29 @@ export function createKhataCustomer(payload: {
   });
 }
 
+export function updateKhataCustomer(
+  id: number,
+  payload: {
+    name?: string;
+    phone?: string;
+    address?: string;
+    credit_limit?: number;
+  }
+): Promise<{ ok: boolean; customer: KhataCustomer; summary: string }> {
+  return apiFetch(`/api/crm/customers/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteKhataCustomer(
+  id: number
+): Promise<{ ok: boolean; deleted: boolean; summary: string }> {
+  return apiFetch(`/api/crm/customers/${id}`, {
+    method: 'DELETE',
+  });
+}
+
 export function createProductSku(payload: {
   name: string;
   sku_code?: string;

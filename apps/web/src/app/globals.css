@@ -1,14 +1,46 @@
 @import "tailwindcss";
 
-:root {
+:root,
+html.light {
+  --bg-canvas: #f6f6f4;
+  --bg-sidebar: #f3f3f0;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f8f8f6;
+  --bg-input: #f7f7f5;
+  --bg-hover: rgba(24, 24, 27, 0.045);
+  --bg-active-nav: #ffffff;
+  --border-hairline: rgba(24, 24, 27, 0.08);
+  --border-strong: rgba(24, 24, 27, 0.14);
+  --text-primary: #141416;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --accent-solid: #18181b;
+  --accent-contrast: #ffffff;
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.03);
+  --chart-bar-muted: #e9e9e5;
+  --chart-bar-active: #18181b;
+  --chart-line: #a1a1aa;
+}
+
+html.dark {
   --bg-canvas: #0a0a0c;
   --bg-sidebar: #0e0e11;
   --bg-surface: #121216;
   --bg-elevated: #17171c;
-  --border-hairline: rgba(255, 255, 255, 0.07);
+  --bg-input: #0b0b0e;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active-nav: rgba(255, 255, 255, 0.09);
+  --border-hairline: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.15);
   --text-primary: #f4f4f5;
   --text-secondary: #a1a1aa;
   --text-muted: #71717a;
+  --accent-solid: #f4f4f5;
+  --accent-contrast: #09090b;
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --chart-bar-muted: #222229;
+  --chart-bar-active: #f4f4f5;
+  --chart-line: #52525b;
 }
 
 * {
@@ -29,29 +61,210 @@ body {
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.torus-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--card-shadow);
+}
+
+.torus-btn-primary {
+  background-color: var(--accent-solid);
+  color: var(--accent-contrast);
+}
+
+.torus-btn-primary:hover {
+  opacity: 0.9;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
+/* ============================================================================
+   Light-mode harmonization for ERP subpages using dark utility palettes
+   Ensures /inventory, /crm, /sales, /invoicing, /ledger, /bills, /restock,
+   /topology, and /addons render cleanly in Light Mode without breaking Dark Mode.
+   ============================================================================ */
+html.light [class*="bg-[#0A0A0C]"],
+html.light [class*="bg-[#0a0a0c]"] {
+  background-color: #f6f6f4 !important;
+}
+
+html.light [class*="bg-[#0E0E11]"],
+html.light [class*="bg-[#0D0D10]"] {
+  background-color: #f3f3f0 !important;
+}
+
+html.light [class*="bg-[#121216]"],
+html.light [class*="bg-[#141418]"],
+html.light [class*="bg-[#141419]"],
+html.light [class*="bg-[#15151B]"] {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+html.light [class*="bg-[#16161B]"],
+html.light [class*="bg-[#17171C]"],
+html.light [class*="bg-[#17171D]"],
+html.light [class*="bg-[#191920]"],
+html.light [class*="bg-[#1E1E25]"] {
+  background-color: #f4f4f1 !important;
+}
+
+html.light [class*="bg-[#0B0B0E]"],
+html.light [class*="bg-[#0C0C0F]"],
+html.light [class*="bg-[#0c0c10]"] {
+  background-color: #f7f7f5 !important;
+}
+
+html.light [class*="bg-white/["] {
+  background-color: rgba(24, 24, 27, 0.05) !important;
+}
+
+html.light [class*="border-white/"] {
+  border-color: rgba(24, 24, 27, 0.09) !important;
+}
+
+html.light [class*="divide-white/"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgba(24, 24, 27, 0.07) !important;
+}
+
+html.light .text-zinc-50,
+html.light .text-zinc-100,
+html.light .text-zinc-200 {
+  color: #18181b !important;
+}
+
+html.light .text-zinc-300 {
+  color: #3f3f46 !important;
+}
+
+html.light .text-zinc-400 {
+  color: #52525b !important;
+}
+
+html.light .text-zinc-500 {
+  color: #71717a !important;
+}
+
+html.light .bg-zinc-100 {
+  background-color: #18181b !important;
+  color: #ffffff !important;
+}
+
+html.light .bg-zinc-100.text-zinc-950,
+html.light .bg-zinc-100 .text-zinc-950 {
+  color: #ffffff !important;
+}
+
+html.light .text-amber-200,
+html.light .text-amber-300 {
+  color: #b45309 !important;
+}
+
+html.light .text-emerald-300,
+html.light .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html.light .text-rose-300,
+html.light .text-rose-400 {
+  color: #be123c !important;
+}
+
+html.light .text-sky-300,
+html.light .text-sky-400 {
+  color: #0369a1 !important;
+}
+
+html.light .text-violet-300,
+html.light .text-violet-400 {
+  color: #6d28d9 !important;
+}
+
+html.light .placeholder-zinc-500::placeholder,
+html.light .placeholder-zinc-600::placeholder {
+  color: #9ca3af !important;
+}
+
+/* Preserve dark tooltip/spotlight elements in light mode when explicitly marked */
+html.light .torus-keep-dark {
+  background-color: #18181b !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+html.light .torus-keep-dark * {
+  color: inherit;
+}
+
+/* ============================================================================
+   Animations: Voice Waveform, Transcription Shimmer, Action Spotlight
+   ============================================================================ */
 @keyframes pulse-subtle {
   0% {
     transform: scale(0.96);
-    opacity: 0.65;
+    opacity: 0.7;
   }
   75% {
-    transform: scale(1.18);
+    transform: scale(1.24);
     opacity: 0;
   }
   100% {
-    transform: scale(1.2);
+    transform: scale(1.28);
     opacity: 0;
   }
 }
 
 .animate-pulse-subtle {
-  animation: pulse-subtle 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation: pulse-subtle 1.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes voice-bar {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.animate-voice-bar {
+  transform-origin: center;
+  animation: voice-bar 0.85s ease-in-out infinite;
+}
+
+@keyframes transcribe-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-transcribe-shimmer {
+  background-size: 200% 100%;
+  animation: transcribe-shimmer 1.8s linear infinite;
+}
+
+@keyframes spotlight-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-spotlight-enter {
+  animation: spotlight-enter 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes confirm-progress {
@@ -68,8 +281,8 @@ body {
 }
 
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -77,10 +290,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(113, 113, 122, 0.28);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(113, 113, 122, 0.45);
 }

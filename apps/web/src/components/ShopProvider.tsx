@@ -15,6 +15,7 @@ import type {
   VoiceCommandResponse,
 } from '@torus/shared';
 import {
+  deleteKhataCustomer,
   fetchDashboard,
   generateRestockOrders,
   resetDemoData,
@@ -22,6 +23,7 @@ import {
   speakText,
   subscribeTraceStream,
   undoTransaction,
+  updateKhataCustomer,
   type DashboardData,
 } from '@/lib/api';
 
@@ -61,12 +63,19 @@ interface ShopContextValue {
   setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   settingsOpen: boolean;
   setSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  activeSpotlight: VoiceCommandResponse | null;
+  setActiveSpotlight: React.Dispatch<React.SetStateAction<VoiceCommandResponse | null>>;
   toast: string | null;
   showToast: (msg: string) => void;
   refreshDashboard: () => Promise<void>;
   sendChatCommand: (transcript: string) => Promise<VoiceCommandResponse | null>;
   sendAudioCommand: (audioBase64: string, mimeType: string) => Promise<VoiceCommandResponse | null>;
   handleUndo: (transactionId?: number) => Promise<void>;
+  handleUpdateCustomer: (
+    id: number,
+    patch: { name?: string; phone?: string; address?: string; credit_limit?: number }
+  ) => Promise<void>;
+  handleDeleteCustomer: (id: number) => Promise<void>;
   handleGenerateRestock: () => Promise<RestockOrderGroup[]>;
   handleResetDemo: () => Promise<void>;
   updateAiStatus: (nextAi: AiModeStatus) => void;
@@ -91,7 +100,15 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [sseConnected, setSseConnected] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [activeSpotlight, setActiveSpotlight] = useState<VoiceCommandResponse | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  const shouldShowSpotlight = (res: VoiceCommandResponse) =>
+    res.intent === 'sale' ||
+    res.intent === 'khata_payment' ||
+    res.intent === 'undo' ||
+    res.intent === 'create_customer' ||
+    res.intent === 'restock';
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -169,6 +186,9 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
           response: res,
         };
         setMessages((prev) => [...prev, assistantMsg]);
+        if (shouldShowSpotlight(res)) {
+          setActiveSpotlight(res);
+        }
         await refreshDashboard();
         return res;
       } catch (err) {
@@ -218,6 +238,9 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
             response: res,
           },
         ]);
+        if (shouldShowSpotlight(res)) {
+          setActiveSpotlight(res);
+        }
         await refreshDashboard();
         return res;
       } catch (err) {
@@ -245,6 +268,41 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
             timestamp: nowTimeLabel(),
           },
         ]);
+        await refreshDashboard();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshDashboard, showToast]
+  );
+
+  const handleUpdateCustomer = useCallback(
+    async (
+      id: number,
+      patch: { name?: string; phone?: string; address?: string; credit_limit?: number }
+    ) => {
+      setBusy(true);
+      try {
+        const res = await updateKhataCustomer(id, patch);
+        showToast(res.summary || `Updated ${res.customer.name}`);
+        await refreshDashboard();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshDashboard, showToast]
+  );
+
+  const handleDeleteCustomer = useCallback(
+    async (id: number) => {
+      setBusy(true);
+      try {
+        const res = await deleteKhataCustomer(id);
+        showToast(res.summary || 'Customer removed');
         await refreshDashboard();
       } catch (err) {
         showToast(err instanceof Error ? err.message : String(err));
@@ -313,12 +371,16 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       setDrawerOpen,
       settingsOpen,
       setSettingsOpen,
+      activeSpotlight,
+      setActiveSpotlight,
       toast,
       showToast,
       refreshDashboard,
       sendChatCommand,
       sendAudioCommand,
       handleUndo,
+      handleUpdateCustomer,
+      handleDeleteCustomer,
       handleGenerateRestock,
       handleResetDemo,
       updateAiStatus,
@@ -335,12 +397,15 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       restockLoading,
       drawerOpen,
       settingsOpen,
+      activeSpotlight,
       toast,
       showToast,
       refreshDashboard,
       sendChatCommand,
       sendAudioCommand,
       handleUndo,
+      handleUpdateCustomer,
+      handleDeleteCustomer,
       handleGenerateRestock,
       handleResetDemo,
       updateAiStatus,

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import type { MorningBriefingPayload, RestockOrderGroup, VoiceCommandResponse } from '@torus/shared';
 import { useShop, type ChatMessage } from '@/components/ShopProvider';
+import { VoiceWaveIndicator } from '@/components/VoiceWaveIndicator';
 import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
 
 const SUGGESTION_PILLS = [
@@ -565,6 +566,7 @@ export function TorusChatWorkspace() {
     sendAudioCommand,
     handleUndo,
     setDrawerOpen,
+    setActiveSpotlight,
     updateAiStatus,
     showToast,
   } = useShop();
@@ -613,9 +615,31 @@ export function TorusChatWorkspace() {
     }
   };
   const [micNote, setMicNote] = useState<string | null>(null);
+  const [transcribing, setTranscribing] = useState(false);
+  const [audioLevels, setAudioLevels] = useState<number[] | undefined>(undefined);
   const endRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  const stopAudioMeter = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setAudioLevels(undefined);
+  };
+
+  useEffect(() => {
+    return () => {
+      stopAudioMeter();
+    };
+  }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -639,6 +663,7 @@ export function TorusChatWorkspace() {
 
   const stopListening = () => {
     setListening(false);
+    stopAudioMeter();
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
@@ -663,6 +688,35 @@ export function TorusChatWorkspace() {
     if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Real-time audio waveform visualizer via Web Audio AnalyserNode
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const source = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 64;
+            source.connect(analyser);
+            audioCtxRef.current = ctx;
+            const data = new Uint8Array(analyser.frequencyBinCount);
+            const tick = () => {
+              analyser.getByteFrequencyData(data);
+              const bars: number[] = [];
+              for (let i = 0; i < 12; i++) {
+                const v = data[i + 1] ?? 0;
+                bars.push(Math.max(0.18, Math.min(1, v / 180)));
+              }
+              setAudioLevels(bars);
+              rafRef.current = requestAnimationFrame(tick);
+            };
+            tick();
+          }
+        } catch {
+          // Fallback to smooth CSS wave bars
+        }
+
         const chunks: BlobPart[] = [];
         const recorder = new MediaRecorder(stream);
         mediaRecorderRef.current = recorder;
@@ -671,27 +725,30 @@ export function TorusChatWorkspace() {
           if (ev.data.size > 0) chunks.push(ev.data);
         };
         recorder.onstop = () => {
+          stopAudioMeter();
           stream.getTracks().forEach((t) => t.stop());
           const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
           if (blob.size < 500) {
-            setMicNote('Recording was too short — tap mic, speak clearly, then tap mic again.');
+            setMicNote('Recording was too short — tap mic, speak clearly, then tap Send.');
             return;
           }
-          setMicNote('Transcribing via Sarvam STT...');
+          setTranscribing(true);
           const reader = new FileReader();
           reader.onloadend = async () => {
             const base64 = String(reader.result || '').split(',')[1] || '';
-            if (base64) {
-              await sendAudioCommand(base64, blob.type || 'audio/webm');
+            try {
+              if (base64) {
+                await sendAudioCommand(base64, blob.type || 'audio/webm');
+              }
+            } finally {
+              setTranscribing(false);
             }
-            setMicNote(null);
           };
           reader.readAsDataURL(blob);
         };
 
         recorder.start(250);
         setListening(true);
-        setMicNote('Recording via Sarvam STT — tap mic again to send');
         return;
       } catch {
         setMicNote('Microphone access denied — type below or tap a suggestion.');
@@ -759,17 +816,26 @@ export function TorusChatWorkspace() {
   };
 
   const composerBox = (
-    <div className="w-full">
-      {micNote && (
-        <div className="mb-2 flex items-center gap-2 px-2 text-xs text-zinc-400">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+    <div className="w-full space-y-2.5">
+      {listening ? (
+        <VoiceWaveIndicator
+          mode="listening"
+          liveTranscript={input}
+          levels={audioLevels}
+          onStop={stopListening}
+        />
+      ) : transcribing ? (
+        <VoiceWaveIndicator mode="transcribing" />
+      ) : micNote ? (
+        <div className="flex items-center gap-2 px-2 text-xs text-amber-600 dark:text-amber-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
           {micNote}
         </div>
-      )}
+      ) : null}
 
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-2 rounded-2xl border border-white/[0.1] bg-[#141418] p-2 pl-3 shadow-2xl shadow-black/40 focus-within:border-white/[0.2] transition-colors"
+        className="torus-card flex items-center gap-2 rounded-2xl p-2 pl-3 focus-within:border-[var(--border-strong)] transition-colors"
       >
         <Link
           href="/bills"
@@ -993,7 +1059,29 @@ export function TorusChatWorkspace() {
                         {msg.text}
                       </p>
 
-                      {msg.response?.confirmationCard && (
+                      {msg.response?.createdCustomer && (
+                        <div className="mt-3 torus-card rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[var(--text-primary)]">
+                              {msg.response.createdCustomer.name}
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                              {msg.response.createdCustomer.phone || 'Phone not set'} ·{' '}
+                              {msg.response.createdCustomer.address || 'Address not set'} · Limit ₹
+                              {msg.response.createdCustomer.credit_limit.toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => msg.response && setActiveSpotlight(msg.response)}
+                            className="torus-btn-primary rounded-lg px-3 py-1.5 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Edit Customer Details
+                          </button>
+                        </div>
+                      )}
+
+                      {msg.response?.confirmationCard && !msg.response?.createdCustomer && (
                         <InlineConfirmationCard
                           res={msg.response}
                           busy={busy}
@@ -1020,10 +1108,9 @@ export function TorusChatWorkspace() {
                 </div>
               ))}
 
-              {busy && (
-                <div className="flex items-center gap-2 text-xs text-zinc-500">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />
-                  <span>Torus is running MCP tools...</span>
+              {busy && !transcribing && (
+                <div className="max-w-sm">
+                  <VoiceWaveIndicator mode="processing" compact />
                 </div>
               )}
               <div ref={endRef} />

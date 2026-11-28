@@ -10,7 +10,15 @@ export interface ParsedSaleItem {
 }
 
 export interface HinglishParseResult {
-  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'unknown';
+  intent:
+    | 'sale'
+    | 'undo'
+    | 'briefing'
+    | 'restock'
+    | 'khata_payment'
+    | 'create_customer'
+    | 'query'
+    | 'unknown';
   queryKind?: 'sku_lookup' | 'khata_lookup' | 'customer_history';
   queryTarget?: string;
   cleanedTranscript: string;
@@ -18,6 +26,13 @@ export interface HinglishParseResult {
   items: ParsedSaleItem[];
   paymentMode: 'sale_cash' | 'sale_upi' | 'sale_khata';
   customer: KhataCustomer | null;
+  newCustomer?: {
+    name: string;
+    phone?: string;
+    address?: string;
+    credit_limit?: number;
+    opening_balance?: number;
+  };
   paymentAmount?: number;
   confidenceFlags: ConfidenceFlag[];
 }
@@ -270,6 +285,72 @@ export function parseHinglishCommand(
       customer: null,
       confidenceFlags: [],
     };
+  }
+
+  // 3.2 Add / Create New Customer Intent ("Add a customer named K. R. Joshi to the list", "Naya customer Ravi Sharma add karo")
+  const addCustomerIntent =
+    /\b(add|create|new|register|save|naya|naye|jod|jodo)\b[\s\S]*\b(customer|grahak|client|account)\b|\b(customer|grahak)\b[\s\S]*\b(add|create|bana|banao|jod|jodo|save)\b/i.test(
+      raw
+    );
+  if (addCustomerIntent) {
+    let extractedName = '';
+    const phoneMatch = raw.match(/(?:\+91[\s-]?)?([6-9]\d{9})\b/);
+    const phone = phoneMatch ? (phoneMatch[0].startsWith('+') ? phoneMatch[0] : `+91${phoneMatch[1]}`) : undefined;
+
+    const limitMatch = raw.match(/\b(?:credit\s*limit|limit)\s*(?:of|is|:|₹|rs\.?)?\s*(\d+(?:\.\d+)?)/i);
+    const creditLimit = limitMatch ? Number(limitMatch[1]) : undefined;
+
+    const addressMatch = raw.match(
+      /\b(?:address|from|lives?\s+(?:at|in)|rehta\s+hai|pata)\s*(?:is|:)?\s*([^.,\n]+?)(?=\s*(?:\bphone\b|\bmobile\b|\bnumber\b|\bcredit\b|\blimit\b|$))/i
+    );
+    const address = addressMatch ? addressMatch[1].trim() : undefined;
+
+    // Try explicit "named <Name>" / "name <Name>" / "naam <Name>" first
+    const namedMatch = raw.match(
+      /\b(?:named|called|name\s+is|name|naam)\s+([A-Za-z][A-Za-z.\s'-]{1,48}?)(?=\s*(?:\bto\s+the\b|\bin\s+the\b|\bto\s+list\b|\bto\s+my\b|\bphone\b|\bmobile\b|\bnumber\b|\baddress\b|\bfrom\b|\bwith\b|\blimit\b|\bcredit\b|\badd\s+kar|\bkar\s*do|\bkaro|$|[,\n]))/i
+    );
+    if (namedMatch?.[1]) {
+      extractedName = namedMatch[1].trim();
+    } else {
+      // Pattern: "add [a] [new] customer <Name>" or "naya customer <Name> add karo"
+      const afterCust = raw.match(
+        /\b(?:customer|grahak|client)\s+([A-Za-z][A-Za-z.\s'-]{1,48}?)(?=\s*(?:\bto\s+the\b|\bin\s+the\b|\bto\s+list\b|\bphone\b|\bmobile\b|\baddress\b|\bfrom\b|\bwith\b|\blimit\b|\badd\b|\bkar|\bjod|$|[,\n]))/i
+      );
+      if (afterCust?.[1]) {
+        extractedName = afterCust[1].trim();
+      } else {
+        // Pattern: "add <Name> as a customer" / "add <Name> to customer list"
+        const beforeCust = raw.match(
+          /\b(?:add|create|register|save)\s+([A-Za-z][A-Za-z.\s'-]{1,48}?)(?=\s+(?:as\s+(?:a\s+)?(?:new\s+)?customer|to\s+(?:the\s+|my\s+)?customer))/i
+        );
+        if (beforeCust?.[1]) {
+          extractedName = beforeCust[1].trim();
+        }
+      }
+    }
+
+    // Strip trailing sentence punctuation (but keep initials like "K. R. Joshi")
+    extractedName = extractedName.replace(/[?!,;]+$/g, '').replace(/\s+/g, ' ').trim();
+    // Only strip a trailing dot if the last word is >= 3 chars (e.g. "Joshi.") not an initial like "R."
+    extractedName = extractedName.replace(/\b([A-Za-z]{2,})\.$/, '$1');
+
+    if (extractedName.length >= 2) {
+      return {
+        intent: 'create_customer',
+        cleanedTranscript: raw,
+        selfCorrectionApplied: null,
+        items: [],
+        paymentMode: 'sale_cash',
+        customer: null,
+        newCustomer: {
+          name: extractedName,
+          phone,
+          address,
+          credit_limit: creditLimit,
+        },
+        confidenceFlags: [],
+      };
+    }
   }
 
   // 3.5 Natural Language Shop Queries (customer purchase history, balances, stock checks)

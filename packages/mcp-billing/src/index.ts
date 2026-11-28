@@ -492,6 +492,238 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
     }
   );
 
+  server.tool(
+    'create_customer',
+    'Create a new customer account in the Khata / CRM ledger with optional phone, address, credit limit, and opening balance.',
+    {
+      name: z.string().min(1),
+      phone: z.string().optional(),
+      address: z.string().optional(),
+      credit_limit: z.number().nonnegative().optional(),
+      opening_balance: z.number().nonnegative().optional(),
+    },
+    async ({ name, phone, address, credit_limit, opening_balance }) => {
+      await db.ensureSeeded();
+      const cleanName = name.trim();
+      const existingRows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
+      const existingCustomers = existingRows.map(parseCustomer);
+      const exact = existingCustomers.find(
+        (c) => c.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (exact) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                summary: `Customer ${exact.name} already exists (#${exact.id})`,
+                sqliteDiff: [],
+                data: { customer: exact, already_existed: true },
+              }),
+            },
+          ],
+        };
+      }
+
+      const cleanPhone = (phone || '').trim();
+      const cleanAddress = (address || '').trim();
+      const creditLimit = roundMoney(Math.max(500, Number(credit_limit ?? 3000)));
+      const openingBal = roundMoney(Math.max(0, Number(opening_balance ?? 0)));
+      const parts = cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((p) => p.length >= 2);
+      const aliases = Array.from(new Set([cleanName.toLowerCase(), ...parts]));
+
+      const res = await db.run(
+        `INSERT INTO khata_customers (name, aliases, phone, address, khata_balance, credit_limit)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [cleanName, JSON.stringify(aliases), cleanPhone, cleanAddress, openingBal, creditLimit]
+      );
+
+      const created: KhataCustomer = {
+        id: res.lastInsertRowid,
+        name: cleanName,
+        aliases,
+        phone: cleanPhone,
+        address: cleanAddress,
+        khata_balance: openingBal,
+        credit_limit: creditLimit,
+        last_transaction_at: null,
+      };
+
+      const sqliteDiff: SqliteDiffEntry[] = [
+        {
+          table: 'khata_customers',
+          action: 'INSERT',
+          rowKey: `id=${created.id} (${created.name})`,
+          before: null,
+          after: {
+            id: created.id,
+            name: created.name,
+            phone: created.phone || '(not set)',
+            address: created.address || '(not set)',
+            credit_limit: created.credit_limit,
+            khata_balance: created.khata_balance,
+          },
+        },
+      ];
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Added customer ${created.name} (#${created.id}, credit limit ₹${created.credit_limit})`,
+              sqliteDiff,
+              data: { customer: created, already_existed: false },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'update_customer',
+    'Update an existing Khata / CRM customer account details (name, phone, address, credit limit).',
+    {
+      customer_id: z.number().int().positive(),
+      name: z.string().min(1).optional(),
+      phone: z.string().optional(),
+      address: z.string().optional(),
+      credit_limit: z.number().nonnegative().optional(),
+    },
+    async ({ customer_id, name, phone, address, credit_limit }) => {
+      await db.ensureSeeded();
+      const row = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
+        customer_id,
+      ]);
+      if (!row) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: `Customer #${customer_id} not found`, sqliteDiff: [] }),
+            },
+          ],
+        };
+      }
+      const prev = parseCustomer(row);
+      const nextName = name !== undefined && name.trim() ? name.trim() : prev.name;
+      const nextPhone = phone !== undefined ? phone.trim() : prev.phone;
+      const nextAddress = address !== undefined ? address.trim() : prev.address;
+      const nextLimit =
+        credit_limit !== undefined ? roundMoney(Math.max(0, Number(credit_limit))) : prev.credit_limit;
+
+      const nameParts = nextName
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((p) => p.length >= 2);
+      const nextAliases = Array.from(new Set([...prev.aliases, nextName.toLowerCase(), ...nameParts]));
+
+      await db.run(
+        `UPDATE khata_customers
+         SET name = ?, aliases = ?, phone = ?, address = ?, credit_limit = ?
+         WHERE id = ?`,
+        [nextName, JSON.stringify(nextAliases), nextPhone, nextAddress, nextLimit, customer_id]
+      );
+
+      const updated: KhataCustomer = {
+        ...prev,
+        name: nextName,
+        aliases: nextAliases,
+        phone: nextPhone,
+        address: nextAddress,
+        credit_limit: nextLimit,
+      };
+
+      const sqliteDiff: SqliteDiffEntry[] = [
+        {
+          table: 'khata_customers',
+          action: 'UPDATE',
+          rowKey: `id=${updated.id} (${updated.name})`,
+          before: {
+            name: prev.name,
+            phone: prev.phone,
+            address: prev.address,
+            credit_limit: prev.credit_limit,
+          },
+          after: {
+            name: updated.name,
+            phone: updated.phone,
+            address: updated.address,
+            credit_limit: updated.credit_limit,
+          },
+        },
+      ];
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Updated customer ${updated.name} (#${updated.id})`,
+              sqliteDiff,
+              data: { customer: updated },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'delete_customer',
+    'Remove a newly added customer account (for undoing accidental voice additions).',
+    {
+      customer_id: z.number().int().positive(),
+    },
+    async ({ customer_id }) => {
+      await db.ensureSeeded();
+      const row = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
+        customer_id,
+      ]);
+      if (!row) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: `Customer #${customer_id} not found`, sqliteDiff: [] }),
+            },
+          ],
+        };
+      }
+      const prev = parseCustomer(row);
+      await db.run('DELETE FROM khata_customers WHERE id = ?', [customer_id]);
+      const sqliteDiff: SqliteDiffEntry[] = [
+        {
+          table: 'khata_customers',
+          action: 'DELETE',
+          rowKey: `id=${prev.id} (${prev.name})`,
+          before: { name: prev.name, phone: prev.phone, address: prev.address },
+          after: null,
+        },
+      ];
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Removed customer ${prev.name} (#${prev.id})`,
+              sqliteDiff,
+              data: { deleted: true, customer_id: prev.id, name: prev.name },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
   return server;
 }
 

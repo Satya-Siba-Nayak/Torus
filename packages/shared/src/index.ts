@@ -213,10 +213,20 @@ export interface VoiceCommandResponse {
   mode: 'live_ai' | 'zero_key_demo';
   providerUsed: string;
   transcript: string;
-  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'chat' | 'unknown';
+  intent:
+    | 'sale'
+    | 'undo'
+    | 'briefing'
+    | 'restock'
+    | 'khata_payment'
+    | 'create_customer'
+    | 'query'
+    | 'chat'
+    | 'unknown';
   headline: string;
   spokenReply: string;
   transaction?: TransactionRecord | null;
+  createdCustomer?: KhataCustomer | null;
   confirmationCard?: {
     title: string;
     subtitle: string;

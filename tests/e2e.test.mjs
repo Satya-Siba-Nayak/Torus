@@ -182,6 +182,36 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   assert.equal(khataQueryJson.queryData.customer.name, 'Patel Bhai');
   assert.ok(khataQueryJson.queryData.invoices.length >= 1);
 
+  // 8.55 Voice/AI Customer Creation + Inline Detail Update + Undo Delete via billing_khata_mcp
+  const voiceAddCustRes = await app.request('/api/voice/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript: 'Add a customer named K. R. Joshi to the list.' }),
+  });
+  assert.equal(voiceAddCustRes.status, 200);
+  const voiceAddCustJson = await voiceAddCustRes.json();
+  assert.equal(voiceAddCustJson.intent, 'create_customer');
+  assert.equal(voiceAddCustJson.createdCustomer.name, 'K. R. Joshi');
+  assert.ok(voiceAddCustJson.createdCustomer.id > 0);
+
+  const patchCustRes = await app.request(`/api/crm/customers/${voiceAddCustJson.createdCustomer.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: '+919822110099', address: 'FC Road, Pune', credit_limit: 7500 }),
+  });
+  assert.equal(patchCustRes.status, 200);
+  const patchCustJson = await patchCustRes.json();
+  assert.equal(patchCustJson.customer.phone, '+919822110099');
+  assert.equal(patchCustJson.customer.address, 'FC Road, Pune');
+  assert.equal(patchCustJson.customer.credit_limit, 7500);
+
+  const delCustRes = await app.request(`/api/crm/customers/${voiceAddCustJson.createdCustomer.id}`, {
+    method: 'DELETE',
+  });
+  assert.equal(delCustRes.status, 200);
+  const delCustJson = await delCustRes.json();
+  assert.equal(delCustJson.deleted, true);
+
   // 8.6 Odoo ERP endpoints + Live MCP Topology probe
   const newSkuRes = await app.request('/api/inventory/skus', {
     method: 'POST',

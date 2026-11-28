@@ -4,7 +4,6 @@ import React, { useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ArrowUp,
-  Loader2,
   Maximize2,
   Mic,
   MicOff,
@@ -12,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { useShop } from '@/components/ShopProvider';
+import { VoiceWaveIndicator } from '@/components/VoiceWaveIndicator';
 
 export function FloatingAssistantWidget() {
   const pathname = usePathname() || '/';
@@ -21,6 +21,7 @@ export function FloatingAssistantWidget() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
@@ -63,10 +64,15 @@ export function FloatingAssistantWidget() {
           stream.getTracks().forEach((t) => t.stop());
           const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
           if (blob.size < 500) return;
+          setTranscribing(true);
           const reader = new FileReader();
           reader.onloadend = async () => {
             const b64 = String(reader.result || '').split(',')[1] || '';
-            if (b64) await sendAudioCommand(b64, blob.type || 'audio/webm');
+            try {
+              if (b64) await sendAudioCommand(b64, blob.type || 'audio/webm');
+            } finally {
+              setTranscribing(false);
+            }
           };
           reader.readAsDataURL(blob);
         };
@@ -228,12 +234,16 @@ export function FloatingAssistantWidget() {
             </div>
           ))
         )}
-        {busy && (
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-            <Loader2 className="h-3 w-3 animate-spin" />
-            Working...
-          </div>
+        {listening && (
+          <VoiceWaveIndicator
+            mode="listening"
+            liveTranscript={input}
+            compact
+            onStop={stopVoice}
+          />
         )}
+        {transcribing && <VoiceWaveIndicator mode="transcribing" compact />}
+        {busy && !transcribing && <VoiceWaveIndicator mode="processing" compact />}
       </div>
 
       {/* Mini Input */}
