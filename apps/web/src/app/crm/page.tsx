@@ -1,0 +1,490 @@
+'use client';
+
+import React, { useMemo, useState } from 'react';
+import {
+  ExternalLink,
+  IndianRupee,
+  MapPin,
+  Phone,
+  Plus,
+  RotateCcw,
+  Search,
+  X,
+} from 'lucide-react';
+import { useShop } from '@/components/ShopProvider';
+import { createKhataCustomer, recordKhataPayment } from '@/lib/api';
+
+export default function CrmKhataPage() {
+  const { dashboard, refreshDashboard, showToast, handleUndo } = useShop();
+  const customers = dashboard?.customers ?? [];
+  const transactions = dashboard?.transactions ?? [];
+
+  const [search, setSearch] = useState('');
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payNote, setPayNote] = useState('');
+  const [payBusy, setPayBusy] = useState(false);
+
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newAddress, setNewAddress] = useState('');
+  const [newLimit, setNewLimit] = useState('3000');
+  const [creating, setCreating] = useState(false);
+
+  const filteredCustomers = useMemo(() => {
+    if (!search.trim()) return customers;
+    const q = search.toLowerCase();
+    return customers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        c.address.toLowerCase().includes(q) ||
+        c.phone.includes(q) ||
+        c.aliases.some((a) => a.toLowerCase().includes(q))
+    );
+  }, [customers, search]);
+
+  const activeCustomer = useMemo(() => {
+    if (selectedId) {
+      const hit = customers.find((c) => c.id === selectedId);
+      if (hit) return hit;
+    }
+    return filteredCustomers[0] ?? customers[0] ?? null;
+  }, [customers, filteredCustomers, selectedId]);
+
+  const customerTxs = useMemo(() => {
+    if (!activeCustomer) return [];
+    return transactions.filter((t) => t.customer_id === activeCustomer.id);
+  }, [transactions, activeCustomer]);
+
+  const totals = useMemo(() => {
+    const outstanding = customers.reduce((s, c) => s + c.khata_balance, 0);
+    const totalLimit = customers.reduce((s, c) => s + c.credit_limit, 0);
+    const utilization = totalLimit > 0 ? Math.round((outstanding / totalLimit) * 100) : 0;
+    return { outstanding, totalLimit, utilization };
+  }, [customers]);
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCustomer) return;
+    const amt = Number(payAmount);
+    if (!amt || amt <= 0) return;
+
+    setPayBusy(true);
+    try {
+      const res = await recordKhataPayment({
+        customer_name: activeCustomer.name,
+        amount: amt,
+        note: payNote.trim() || undefined,
+      });
+      setPayAmount('');
+      setPayNote('');
+      showToast(res.summary);
+      await refreshDashboard();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const handleAddCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newName.trim()) return;
+    setCreating(true);
+    try {
+      const res = await createKhataCustomer({
+        name: newName.trim(),
+        phone: newPhone.trim() || '+919800000000',
+        address: newAddress.trim() || 'Local Neighborhood',
+        credit_limit: Number(newLimit) || 3000,
+      });
+      setSelectedId(res.customer.id);
+      setNewName('');
+      setNewPhone('');
+      setNewAddress('');
+      setNewLimit('3000');
+      setAddModalOpen(false);
+      showToast(`Added ${res.customer.name} to Khata CRM.`);
+      await refreshDashboard();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const buildReminderUrl = () => {
+    if (!activeCustomer) return '#';
+    const digits = activeCustomer.phone.replace(/[^0-9]/g, '');
+    const msg = `Namaste ${activeCustomer.name} 🙏\nGupta Kirana & General Store se reminder: Aapka current Khata balance ₹${activeCustomer.khata_balance.toLocaleString('en-IN')} hai.\nSuvidha anusar UPI ya counter pe settle kar dijiye. Dhanyavaad!`;
+    return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
+            Khata CRM &amp; Customers
+          </h1>
+          <p className="mt-1 text-xs text-zinc-500">
+            Manage neighborhood credit accounts, settle udhaar via MCP, and send WhatsApp reminders
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setAddModalOpen(true)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors cursor-pointer"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          Add Customer
+        </button>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 rounded-xl border border-white/[0.07] bg-[#121216] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
+        <div className="p-4">
+          <div className="text-[11px] text-zinc-500">Total Khata Receivables</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+            ₹{totals.outstanding.toLocaleString('en-IN')}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="text-[11px] text-zinc-500">Active Credit Accounts</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+            {customers.length}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="text-[11px] text-zinc-500">Portfolio Credit Utilization</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+            {totals.utilization}%{' '}
+            <span className="text-xs font-normal text-zinc-500">
+              of ₹{totals.totalLimit.toLocaleString('en-IN')}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Master-Detail CRM Workspace */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Directory */}
+        <div className="lg:col-span-5 rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
+          <div className="p-3 border-b border-white/[0.06]">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search customer, address, phone..."
+                className="w-full rounded-lg border border-white/[0.07] bg-[#0B0B0E] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="divide-y divide-white/[0.05] max-h-[560px] overflow-y-auto">
+            {filteredCustomers.map((c) => {
+              const selected = activeCustomer?.id === c.id;
+              const util = Math.min(100, Math.round((c.khata_balance / Math.max(1, c.credit_limit)) * 100));
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedId(c.id)}
+                  className={`w-full px-4 py-3.5 text-left transition-colors cursor-pointer ${
+                    selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.025]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-zinc-100">{c.name}</div>
+                      <div className="mt-0.5 text-[11px] text-zinc-500 truncate">{c.address}</div>
+                    </div>
+                    <div className="shrink-0 text-right font-mono tabular-nums">
+                      <div className="text-xs font-semibold text-zinc-100">
+                        ₹{c.khata_balance.toLocaleString('en-IN')}
+                      </div>
+                      <div className="text-[10px] text-zinc-500">
+                        / ₹{c.credit_limit.toLocaleString('en-IN')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="mt-2 h-1 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        util > 75 ? 'bg-amber-400' : 'bg-zinc-400'
+                      }`}
+                      style={{ width: `${util}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Right Customer Detail Panel */}
+        <div className="lg:col-span-7 space-y-5">
+          {!activeCustomer ? (
+            <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-8 text-center text-xs text-zinc-500">
+              Select a customer from the directory to view their Khata profile.
+            </div>
+          ) : (
+            <>
+              {/* Profile & Credit Card */}
+              <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-base font-semibold text-zinc-100">{activeCustomer.name}</h2>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="h-3 w-3 text-zinc-500" />
+                        {activeCustomer.phone}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="h-3 w-3 text-zinc-500" />
+                        {activeCustomer.address}
+                      </span>
+                    </div>
+                    <div className="mt-2 text-[11px] text-zinc-500">
+                      STT Voice Aliases:{' '}
+                      <span className="font-mono text-zinc-400">
+                        {activeCustomer.aliases.join(', ')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <a
+                    href={buildReminderUrl()}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#1E1E25] shrink-0"
+                  >
+                    WhatsApp Reminder
+                    <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
+                  </a>
+                </div>
+
+                {/* Balance Strip */}
+                <div className="grid grid-cols-3 rounded-lg border border-white/[0.06] bg-[#0D0D10] divide-x divide-white/[0.06]">
+                  <div className="p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      Balance Due
+                    </div>
+                    <div className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
+                      ₹{activeCustomer.khata_balance.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                  <div className="p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      Credit Limit
+                    </div>
+                    <div className="mt-1 font-mono text-base font-medium text-zinc-300 tabular-nums">
+                      ₹{activeCustomer.credit_limit.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                  <div className="p-3">
+                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                      Available
+                    </div>
+                    <div className="mt-1 font-mono text-base font-medium text-emerald-400 tabular-nums">
+                      ₹
+                      {Math.max(
+                        0,
+                        activeCustomer.credit_limit - activeCustomer.khata_balance
+                      ).toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Record Khata Payment Form (calls billing_khata_mcp) */}
+                <form
+                  onSubmit={handleRecordPayment}
+                  className="pt-3 border-t border-white/[0.06] flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                >
+                  <div className="relative sm:w-36">
+                    <IndianRupee className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                    <input
+                      type="number"
+                      min={1}
+                      step="any"
+                      value={payAmount}
+                      onChange={(e) => setPayAmount(e.target.value)}
+                      placeholder="Amount"
+                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] pl-8 pr-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={payNote}
+                    onChange={(e) => setPayNote(e.target.value)}
+                    placeholder="Payment note (e.g. UPI received at counter)"
+                    className="flex-1 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={payBusy || !payAmount}
+                    className="rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 transition-colors disabled:opacity-40 cursor-pointer shrink-0"
+                  >
+                    {payBusy ? 'Recording...' : 'Record Payment'}
+                  </button>
+                </form>
+              </div>
+
+              {/* Customer Ledger History */}
+              <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
+                <div className="px-4 py-3 border-b border-white/[0.06] flex items-center justify-between">
+                  <h3 className="text-[13px] font-medium text-zinc-200">
+                    Account Activity ({customerTxs.length})
+                  </h3>
+                </div>
+                {customerTxs.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-zinc-500">
+                    No recent entries for {activeCustomer.name}. Try speaking a Khata sale on the
+                    POS Counter.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-white/[0.05]">
+                    {customerTxs.map((tx) => (
+                      <div
+                        key={tx.id}
+                        className={`flex items-center justify-between gap-3 px-4 py-3 text-xs ${
+                          tx.undone ? 'opacity-45' : ''
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`font-mono text-[10px] uppercase ${
+                                tx.tx_type === 'khata_payment'
+                                  ? 'text-emerald-400'
+                                  : 'text-zinc-500'
+                              }`}
+                            >
+                              {tx.tx_type.replace('_', ' ')}
+                            </span>
+                            <span className="font-mono text-[10px] text-zinc-600">
+                              {tx.created_at}
+                            </span>
+                          </div>
+                          <p className={`mt-0.5 text-zinc-200 ${tx.undone ? 'line-through' : ''}`}>
+                            {tx.summary}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+                          <span
+                            className={
+                              tx.tx_type === 'khata_payment'
+                                ? 'text-emerald-400'
+                                : 'text-zinc-100'
+                            }
+                          >
+                            {tx.tx_type === 'khata_payment' ? '-' : '+'}₹{tx.total_amount}
+                          </span>
+                          {!tx.undone && (
+                            <button
+                              type="button"
+                              onClick={() => void handleUndo(tx.id)}
+                              className="rounded-md p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-rose-300 cursor-pointer"
+                              title="Undo entry"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Add Customer Modal */}
+      {addModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-zinc-100">New Khata Customer</h2>
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(false)}
+                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAddCustomer} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g. Verma ji"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  WhatsApp Phone
+                </label>
+                <input
+                  type="text"
+                  value={newPhone}
+                  onChange={(e) => setNewPhone(e.target.value)}
+                  placeholder="+919870099999"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Address</label>
+                <input
+                  type="text"
+                  value={newAddress}
+                  onChange={(e) => setNewAddress(e.target.value)}
+                  placeholder="Flat 405, Block C"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  Credit Limit (₹)
+                </label>
+                <input
+                  type="number"
+                  min={500}
+                  value={newLimit}
+                  onChange={(e) => setNewLimit(e.target.value)}
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 focus:border-white/[0.2] focus:outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setAddModalOpen(false)}
+                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 hover:bg-white/[0.04] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
+                >
+                  {creating ? 'Creating...' : 'Create Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

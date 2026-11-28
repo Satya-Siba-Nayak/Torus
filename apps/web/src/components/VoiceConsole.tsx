@@ -3,38 +3,36 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
+  ArrowRight,
+  Check,
   Mic,
   MicOff,
   RotateCcw,
-  Send,
-  Sparkles,
   Volume2,
-  Wand2,
 } from 'lucide-react';
 import type { AiModeStatus, VoiceCommandResponse } from '@torus/shared';
 import { speakText } from '@/lib/api';
 
-const PRESET_CHIPS = [
+const PRESET_COMMANDS = [
   {
-    label: 'FEFO Override + Self-Correction + Khata',
-    badge: 'aaj wala + darjan',
+    title: 'Self-correction + Fresh override',
+    hint: 'teen nahi do · aaj wala · darjan',
     command:
       'Sharma ji ko teen nahi do aaj wala Amul doodh aur ek darjan ande khate mein likh do',
   },
   {
-    label: 'Colloquial Units (Paav + Patta)',
-    badge: 'paav · patta',
+    title: 'Colloquial Indian units',
+    hint: '2 paav · 1 patta · cash',
     command: '2 paav basmati chawal aur 1 patta Clinic Plus shampoo cash',
   },
   {
-    label: 'Spoken Atomic Rollback',
-    badge: 'undo',
+    title: 'Rollback last entry',
+    hint: 'atomic undo',
     command: 'Last entry undo kar do',
   },
   {
-    label: 'Morning Galla Briefing',
-    badge: 'briefing + TTS',
+    title: 'Morning Galla briefing',
+    hint: 'expiry + dead stock',
     command: 'Aaj kya dhyan rakhna hai?',
   },
 ];
@@ -92,7 +90,6 @@ export function VoiceConsole({
     }
     setSpeechHint(null);
 
-    // Live AI Mode with Sarvam key -> capture audio and send to Sarvam Dictate STT
     if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -119,21 +116,20 @@ export function VoiceConsole({
 
         recorder.start();
         setListening(true);
-        setSpeechHint('Recording for Sarvam Dictate STT — tap mic again to send...');
+        setSpeechHint('Recording via Sarvam Dictate — tap mic again to transcribe');
         return;
       } catch {
-        setSpeechHint('Microphone permission denied — type below or tap a Hinglish preset chip.');
+        setSpeechHint('Microphone permission denied — type below or select a preset.');
         return;
       }
     }
 
-    // Zero-Key Demo Mode -> Browser Web Speech API (hi-IN / en-IN)
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: new () => unknown }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      setSpeechHint('Web Speech API unavailable in this browser — use a Hinglish preset chip or type below.');
+      setSpeechHint('Web Speech API unavailable in this browser — type Hinglish or use a preset.');
       return;
     }
 
@@ -159,7 +155,7 @@ export function VoiceConsole({
 
       rec.onerror = () => {
         setListening(false);
-        setSpeechHint('Could not hear voice clearly — try again or click a preset chip.');
+        setSpeechHint('Could not capture audio — try again or use a preset below.');
       };
 
       rec.onend = () => {
@@ -171,11 +167,11 @@ export function VoiceConsole({
       };
 
       setListening(true);
-      setSpeechHint('Listening (Web Speech hi-IN) — speak Hinglish naturally...');
+      setSpeechHint('Listening (hi-IN) — speak your Hinglish billing command');
       rec.start();
     } catch {
       setListening(false);
-      setSpeechHint('Voice capture unavailable — use preset chips or type Hinglish below.');
+      setSpeechHint('Voice capture unavailable — type below or click a preset.');
     }
   };
 
@@ -188,197 +184,124 @@ export function VoiceConsole({
   };
 
   const card = lastResponse?.confirmationCard;
+  const hasAmber = Boolean(card?.confidenceFlags.some((f) => f.severity === 'amber'));
 
   return (
-    <section className="rounded-2xl border border-zinc-800/90 bg-[#111114] p-4 sm:p-5 shadow-xl shadow-black/40">
-      <div className="flex flex-col gap-4">
-        {/* Top Row: Voice Orb + Input */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+    <div className="space-y-4">
+      {/* Command Surface */}
+      <div className="rounded-xl border border-white/[0.08] bg-[#121216] p-4 sm:p-5">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={startVoiceCapture}
             disabled={busy}
-            aria-label={listening ? 'Stop voice capture' : 'Start Hinglish voice command'}
-            className={`relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border transition-all cursor-pointer ${
+            aria-label={listening ? 'Stop listening' : 'Start voice command'}
+            className={`relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition-all cursor-pointer ${
               listening
-                ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-lg shadow-emerald-500/20'
-                : 'border-zinc-700 bg-zinc-900 text-zinc-100 hover:border-emerald-500/70 hover:text-emerald-300'
+                ? 'border-emerald-400 bg-emerald-500 text-zinc-950'
+                : 'border-white/[0.12] bg-[#19191F] text-zinc-100 hover:border-emerald-500/70 hover:text-emerald-300'
             }`}
           >
             {listening && (
-              <span className="animate-pulse-ring absolute inset-0 rounded-2xl border-2 border-emerald-400" />
+              <span className="animate-pulse-subtle absolute inset-0 rounded-full border border-emerald-400" />
             )}
-            {listening ? <MicOff className="h-6 w-6" /> : <Mic className="h-6 w-6" />}
+            {listening ? (
+              <MicOff className="h-4.5 w-4.5" strokeWidth={2} />
+            ) : (
+              <Mic className="h-4.5 w-4.5" strokeWidth={1.75} />
+            )}
           </button>
 
           <form onSubmit={handleSubmit} className="flex flex-1 items-center gap-2">
-            <div className="relative flex-1">
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder='Speak or type Hinglish... e.g. "Sharma ji ko teen nahi do aaj wala Amul doodh khate mein"'
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950/90 px-4 py-3.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-emerald-500/70 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-              />
-            </div>
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder='Speak or type Hinglish: "Sharma ji ko teen nahi do aaj wala Amul doodh khate mein"'
+              className="w-full rounded-lg border border-white/[0.07] bg-[#0B0B0E] px-3.5 py-2.5 text-[13px] text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none transition-colors"
+            />
             <button
               type="submit"
               disabled={busy || !input.trim()}
-              className="inline-flex h-[48px] items-center gap-2 rounded-xl bg-emerald-500 px-4 text-sm font-semibold text-zinc-950 transition hover:bg-emerald-400 disabled:opacity-40 cursor-pointer"
+              className="inline-flex h-[40px] shrink-0 items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors disabled:opacity-40 cursor-pointer"
             >
-              <Send className="h-4 w-4" />
-              <span className="hidden sm:inline">{busy ? 'Running...' : 'Execute'}</span>
+              <span>{busy ? 'Running' : 'Run'}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </form>
         </div>
 
         {speechHint && (
-          <div className="flex items-center gap-2 text-xs text-emerald-400">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+          <div className="mt-2.5 flex items-center gap-2 pl-14 text-xs text-zinc-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
             {speechHint}
           </div>
         )}
 
-        {/* 4 Clickable Hinglish Voice-Command Preset Chips */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-zinc-500 mr-1">
-            <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-            Try Hinglish Voice Presets:
-          </span>
-          {PRESET_CHIPS.map((chip) => (
+        {/* 4 Preset Hinglish Commands */}
+        <div className="mt-4 pt-3.5 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+          {PRESET_COMMANDS.map((preset) => (
             <button
-              key={chip.command}
+              key={preset.command}
               type="button"
               disabled={busy}
               onClick={() => {
-                setInput(chip.command);
-                void onExecuteTranscript(chip.command);
+                setInput(preset.command);
+                void onExecuteTranscript(preset.command);
               }}
-              className="group inline-flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/80 px-3 py-1.5 text-left text-xs text-zinc-300 transition hover:border-emerald-500/50 hover:bg-zinc-900 hover:text-zinc-50 disabled:opacity-50 cursor-pointer"
-              title={chip.command}
+              className="group rounded-lg border border-white/[0.06] bg-[#16161B] px-3 py-2 text-left transition-colors hover:border-white/[0.14] hover:bg-[#1B1B22] disabled:opacity-50 cursor-pointer"
+              title={preset.command}
             >
-              <span className="font-medium">{chip.label}</span>
-              <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 group-hover:bg-emerald-500/15 group-hover:text-emerald-300">
-                {chip.badge}
-              </span>
+              <div className="text-xs font-medium text-zinc-200 group-hover:text-white truncate">
+                {preset.title}
+              </div>
+              <div className="mt-0.5 font-mono text-[10px] text-zinc-500 truncate">
+                {preset.hint}
+              </div>
             </button>
           ))}
         </div>
+      </div>
 
-        {/* 1-Second Visual Confirmation Card with Amber Ambiguity / Override Highlights */}
-        {lastResponse && card && (
-          <div
-            key={cardKey}
-            className={`relative overflow-hidden rounded-xl border p-4 transition-all ${
-              card.confidenceFlags.some((f) => f.severity === 'amber')
-                ? 'border-amber-500/50 bg-amber-950/15'
-                : 'border-emerald-500/40 bg-emerald-950/15'
-            }`}
-          >
-            {/* 1-second commit pulse bar */}
-            <div className="absolute top-0 left-0 right-0 h-0.5 bg-zinc-800">
-              <div
-                className={`animate-confirm-bar h-full ${
-                  card.confidenceFlags.some((f) => f.severity === 'amber')
-                    ? 'bg-amber-400'
-                    : 'bg-emerald-400'
-                }`}
-              />
-            </div>
+      {/* 1-Second Visual Confirmation Card */}
+      {lastResponse && card && (
+        <div
+          key={cardKey}
+          className="relative overflow-hidden rounded-xl border border-white/[0.09] bg-[#121216]"
+        >
+          <div className="h-[2px] w-full bg-white/[0.04]">
+            <div
+              className={`animate-confirm-progress h-full ${
+                hasAmber ? 'bg-amber-400' : 'bg-emerald-400'
+              }`}
+            />
+          </div>
 
+          <div className="p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  {card.confidenceFlags.some((f) => f.severity === 'amber') ? (
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  {hasAmber ? (
                     <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
                   ) : (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+                    <Check className="h-4 w-4 text-emerald-400 shrink-0" />
                   )}
-                  <h3 className="text-sm font-semibold text-zinc-50 tabular-nums">{card.title}</h3>
-                  <span className="rounded-md border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-400">
+                  <h3 className="text-sm font-semibold text-zinc-100 tabular-nums">{card.title}</h3>
+                  <span className="font-mono text-[10px] text-zinc-500">
                     {lastResponse.providerUsed}
                   </span>
                 </div>
-
-                <p className="text-xs text-zinc-300">{card.subtitle}</p>
+                <p className="text-xs text-zinc-400">{card.subtitle}</p>
                 <p className="font-mono text-[11px] text-zinc-500">
-                  Heard: &ldquo;{lastResponse.transcript}&rdquo;
+                  &ldquo;{lastResponse.transcript}&rdquo;
                 </p>
-
-                {card.selfCorrectionApplied && (
-                  <div className="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] font-medium text-amber-300">
-                    <Wand2 className="h-3.5 w-3.5" />
-                    {card.selfCorrectionApplied}
-                  </div>
-                )}
-
-                {card.fefoNote && (
-                  <p className="font-mono text-[11px] text-emerald-300/90">
-                    Batch Allocation: {card.fefoNote}
-                  </p>
-                )}
-
-                {/* Line item pills */}
-                {card.items && card.items.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    {card.items.map((item, i) => (
-                      <div
-                        key={`${item.sku_id}-${i}`}
-                        className={`rounded-lg border px-2.5 py-1.5 text-xs tabular-nums ${
-                          item.prefer_newest_batch
-                            ? 'border-amber-500/50 bg-amber-500/10 text-amber-100'
-                            : 'border-zinc-800 bg-zinc-900/90 text-zinc-200'
-                        }`}
-                      >
-                        <span className="font-semibold">{item.qty} {item.unit}</span>{' '}
-                        <span>{item.sku_name}</span>{' '}
-                        <span className="font-mono text-emerald-400">₹{item.line_total}</span>
-                        {item.batch_deductions?.map((bd) => (
-                          <span
-                            key={bd.batch_id}
-                            className={`ml-1.5 rounded px-1.5 py-0.5 font-mono text-[10px] ${
-                              bd.strategy === 'NEWEST_OVERRIDE'
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : 'bg-zinc-800 text-zinc-400'
-                            }`}
-                          >
-                            {bd.strategy === 'NEWEST_OVERRIDE' ? 'NEWEST' : 'FEFO'}:{bd.batch_code}
-                          </span>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Amber Review Flags */}
-                {card.confidenceFlags.length > 0 && (
-                  <div className="flex flex-wrap gap-2 pt-1.5">
-                    {card.confidenceFlags.map((flag, idx) => (
-                      <div
-                        key={`${flag.field}-${idx}`}
-                        className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] ${
-                          flag.severity === 'amber'
-                            ? 'border-amber-500/50 bg-amber-500/15 text-amber-200'
-                            : 'border-zinc-700 bg-zinc-900 text-zinc-300'
-                        }`}
-                      >
-                        <span className="font-semibold">{flag.label}:</span>
-                        <span>{flag.value}</span>
-                        <span className="font-mono text-[10px] opacity-75">
-                          ({Math.round(flag.confidence * 100)}%)
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
 
-              {/* Action buttons: Speak Reply + 1-Tap Undo */}
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => speakText(lastResponse.spokenReply)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:border-zinc-500 hover:text-zinc-100 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#17171C] px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-[#1E1E25] cursor-pointer"
                 >
                   <Volume2 className="h-3.5 w-3.5" />
                   Speak
@@ -388,17 +311,68 @@ export function VoiceConsole({
                     type="button"
                     disabled={busy}
                     onClick={() => void onQuickUndo(card.transactionId)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/50 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    Undo Entry
+                    Undo
                   </button>
                 )}
               </div>
             </div>
+
+            {/* Line Items Table */}
+            {card.items && card.items.length > 0 && (
+              <div className="rounded-lg border border-white/[0.06] bg-[#0D0D10] divide-y divide-white/[0.05]">
+                {card.items.map((item, idx) => (
+                  <div
+                    key={`${item.sku_id}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-zinc-300 tabular-nums">
+                        {item.qty} {item.unit}
+                      </span>
+                      <span className="text-zinc-200 font-medium">{item.sku_name}</span>
+                      {item.batch_deductions?.map((bd) => (
+                        <span
+                          key={bd.batch_id}
+                          className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                            bd.strategy === 'NEWEST_OVERRIDE'
+                              ? 'bg-amber-500/15 text-amber-300'
+                              : 'bg-white/[0.05] text-zinc-400'
+                          }`}
+                        >
+                          {bd.strategy === 'NEWEST_OVERRIDE' ? 'NEWEST' : 'FEFO'} · {bd.batch_code}
+                        </span>
+                      ))}
+                    </div>
+                    <span className="font-mono text-zinc-100 tabular-nums">₹{item.line_total}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Amber Review Callouts */}
+            {card.confidenceFlags.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {card.confidenceFlags.map((flag, i) => (
+                  <div
+                    key={`${flag.field}-${i}`}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] ${
+                      flag.severity === 'amber'
+                        ? 'border border-amber-500/35 bg-amber-500/10 text-amber-200'
+                        : 'border border-white/[0.07] bg-white/[0.03] text-zinc-400'
+                    }`}
+                  >
+                    <span className="font-medium">{flag.label}:</span>
+                    <span>{flag.value}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </div>
-    </section>
+        </div>
+      )}
+    </div>
   );
 }

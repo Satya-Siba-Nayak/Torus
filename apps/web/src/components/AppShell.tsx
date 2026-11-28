@@ -1,0 +1,306 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  Boxes,
+  FileScan,
+  Menu,
+  Mic,
+  ReceiptText,
+  RotateCcw,
+  Settings,
+  Sunrise,
+  Terminal,
+  Truck,
+  Users,
+  X,
+} from 'lucide-react';
+import { GlassBoxDrawer } from '@/components/GlassBoxDrawer';
+import { SettingsModal } from '@/components/SettingsModal';
+import { useShop } from '@/components/ShopProvider';
+
+interface NavItem {
+  href: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  badge?: string | number;
+  alertDot?: boolean;
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() || '/';
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const {
+    dashboard,
+    aiStatus,
+    traces,
+    sseConnected,
+    drawerOpen,
+    setDrawerOpen,
+    settingsOpen,
+    setSettingsOpen,
+    toast,
+    busy,
+    handleResetDemo,
+    updateAiStatus,
+  } = useShop();
+
+  const skus = dashboard?.skus ?? [];
+  const customers = dashboard?.customers ?? [];
+  const expiringCount = skus.filter((s) => s.has_expiring_tomorrow).length;
+  const lowStockCount = skus.filter((s) => s.is_low_stock).length;
+
+  const operationsNav: NavItem[] = [
+    { href: '/', label: 'POS Counter', icon: Mic },
+    {
+      href: '/inventory',
+      label: 'Inventory',
+      icon: Boxes,
+      badge: skus.length || undefined,
+      alertDot: expiringCount > 0,
+    },
+    {
+      href: '/crm',
+      label: 'Khata CRM',
+      icon: Users,
+      badge: customers.length || undefined,
+    },
+    { href: '/ledger', label: 'Transactions', icon: ReceiptText },
+  ];
+
+  const intelligenceNav: NavItem[] = [
+    {
+      href: '/briefing',
+      label: 'Morning Briefing',
+      icon: Sunrise,
+      alertDot: expiringCount > 0 || lowStockCount > 0,
+    },
+    { href: '/bills', label: 'Bill Scanner', icon: FileScan },
+    {
+      href: '/restock',
+      label: 'Restock & Suppliers',
+      icon: Truck,
+      badge: lowStockCount || undefined,
+    },
+  ];
+
+  const isActive = (href: string) => {
+    const clean = pathname.replace(/\/+$/, '') || '/';
+    return clean === href;
+  };
+
+  const renderNavList = (items: NavItem[]) => (
+    <ul className="space-y-0.5">
+      {items.map((item) => {
+        const Icon = item.icon;
+        const active = isActive(item.href);
+        return (
+          <li key={item.href}>
+            <Link
+              href={item.href}
+              onClick={() => setMobileNavOpen(false)}
+              className={`group flex items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                active
+                  ? 'bg-white/[0.08] text-zinc-50'
+                  : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Icon
+                  className={`h-4 w-4 ${active ? 'text-zinc-100' : 'text-zinc-500 group-hover:text-zinc-300'}`}
+                  strokeWidth={1.75}
+                />
+                <span>{item.label}</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                {item.alertDot && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                )}
+                {item.badge !== undefined && (
+                  <span className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                    {item.badge}
+                  </span>
+                )}
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-[#0E0E11] border-r border-white/[0.06]">
+      {/* Store Identity */}
+      <div className="flex items-center justify-between px-4 h-14 border-b border-white/[0.06]">
+        <Link
+          href="/"
+          onClick={() => setMobileNavOpen(false)}
+          className="flex items-center gap-2.5"
+        >
+          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-100 text-zinc-950 font-bold text-xs tracking-tight">
+            T
+          </div>
+          <div className="leading-tight">
+            <div className="text-[13px] font-semibold tracking-tight text-zinc-100">
+              Torus KiranaOS
+            </div>
+            <div className="text-[11px] text-zinc-500">Gupta Kirana · Main</div>
+          </div>
+        </Link>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          className="lg:hidden rounded-md p-1 text-zinc-400 hover:text-zinc-100"
+          aria-label="Close navigation"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Navigation Sections */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+        <div>
+          <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Store Operations
+          </div>
+          {renderNavList(operationsNav)}
+        </div>
+
+        <div>
+          <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Intelligence &amp; Supply
+          </div>
+          {renderNavList(intelligenceNav)}
+        </div>
+      </nav>
+
+      {/* Bottom Utility Controls */}
+      <div className="border-t border-white/[0.06] p-3 space-y-2">
+        <button
+          type="button"
+          onClick={() => {
+            setDrawerOpen((o) => !o);
+            setMobileNavOpen(false);
+          }}
+          className="flex w-full items-center justify-between rounded-lg border border-white/[0.07] bg-[#141419] px-2.5 py-2 text-xs text-zinc-300 hover:bg-[#191920] transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-2">
+            <Terminal className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.75} />
+            <span className="font-medium">MCP Trace</span>
+          </span>
+          <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-zinc-400">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                sseConnected ? 'bg-emerald-400' : 'bg-zinc-600'
+              }`}
+            />
+            {traces.length}
+          </span>
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsOpen(true);
+              setMobileNavOpen(false);
+            }}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-transparent px-2.5 py-1.5 text-[11px] font-medium text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200 transition-colors cursor-pointer"
+          >
+            <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
+            <span>{aiStatus.mode === 'live_ai' ? 'Live AI' : 'Demo Mode'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleResetDemo()}
+            title="Reset Demo SQLite Database"
+            className="flex items-center justify-center rounded-lg border border-white/[0.07] bg-transparent px-2.5 py-1.5 text-[11px] font-medium text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200 transition-colors cursor-pointer disabled:opacity-40"
+          >
+            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#0A0A0C] text-zinc-100 flex">
+      {/* Desktop Fixed Sidebar */}
+      <aside className="hidden lg:block fixed inset-y-0 left-0 z-30 w-[236px]">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Slide-Over Sidebar */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <div className="relative z-10 w-[256px] max-w-[82vw]">{sidebarContent}</div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 lg:pl-[236px] min-w-0 flex flex-col min-h-screen">
+        {/* Mobile Header */}
+        <header className="lg:hidden sticky top-0 z-20 flex h-13 items-center justify-between border-b border-white/[0.06] bg-[#0A0A0C]/90 px-4 backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="rounded-md p-1.5 text-zinc-300 hover:bg-white/[0.06]"
+            aria-label="Open menu"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <span className="text-sm font-semibold tracking-tight text-zinc-100">Torus KiranaOS</span>
+          <button
+            type="button"
+            onClick={() => setDrawerOpen(true)}
+            className="flex items-center gap-1.5 rounded-md border border-white/[0.08] px-2 py-1 font-mono text-[11px] text-zinc-300"
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                sseConnected ? 'bg-emerald-400' : 'bg-zinc-600'
+              }`}
+            />
+            MCP {traces.length}
+          </button>
+        </header>
+
+        <main className="flex-1 mx-auto w-full max-w-[1200px] px-4 sm:px-8 py-6 sm:py-8">
+          {children}
+        </main>
+      </div>
+
+      {/* Subtle Bottom-Right Toast */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-white/[0.1] bg-[#17171C] px-4 py-2.5 text-xs text-zinc-200 shadow-2xl shadow-black/60">
+          {toast}
+        </div>
+      )}
+
+      {/* Persistent Collapsible Glass Box MCP Trace Drawer */}
+      <GlassBoxDrawer
+        open={drawerOpen}
+        connected={sseConnected}
+        traces={traces}
+        onClose={() => setDrawerOpen(false)}
+      />
+
+      {/* Persistent Settings Modal */}
+      <SettingsModal
+        open={settingsOpen}
+        aiStatus={aiStatus}
+        onClose={() => setSettingsOpen(false)}
+        onUpdated={updateAiStatus}
+      />
+    </div>
+  );
+}

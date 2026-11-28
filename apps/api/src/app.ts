@@ -1011,6 +1011,79 @@ export function createApp(options: AppFactoryOptions) {
     return c.json({ ok: true, groups: res.data.groups ?? [], summary: res.summary, trace: res.trace });
   });
 
+  // --- CRM & Khata Endpoints ---
+  app.post('/api/crm/payment', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const settings = resolveAiSettings(options.envSettings, c.req.raw.headers);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = new McpOrchestratorClient(db, options.mcpConfig);
+    const traceId = `crm_pay_${Date.now()}`;
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      customer_name?: string;
+      amount?: number;
+      note?: string;
+    };
+    const customerName = String(body.customer_name || '').trim();
+    const amount = Number(body.amount || 0);
+    if (!customerName || amount <= 0) {
+      return c.json({ error: 'Valid customer_name and positive amount required.' }, 400);
+    }
+
+    const res = await mcp.callTool(
+      'billing_khata_mcp',
+      'record_khata_payment',
+      {
+        customer_query: customerName,
+        amount,
+        transcript: body.note || `CRM Payment: ₹${amount} received from ${customerName}`,
+      },
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, data: res.data, summary: res.summary, trace: res.trace });
+  });
+
+  app.post('/api/crm/customers', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      phone?: string;
+      address?: string;
+      credit_limit?: number;
+    };
+    const name = String(body.name || '').trim();
+    const phone = String(body.phone || '').trim() || '+919800000000';
+    const address = String(body.address || '').trim() || 'Local Area';
+    const creditLimit = Math.max(500, Number(body.credit_limit || 3000));
+    if (!name) {
+      return c.json({ error: 'Customer name is required.' }, 400);
+    }
+
+    const aliases = Array.from(
+      new Set([name.toLowerCase(), name.toLowerCase().split(/\s+/)[0]].filter((s) => s.length >= 2))
+    );
+    const res = await db.run(
+      `INSERT INTO khata_customers (name, aliases, phone, address, khata_balance, credit_limit)
+       VALUES (?, ?, ?, ?, 0, ?)`,
+      [name, JSON.stringify(aliases), phone, address, creditLimit]
+    );
+    return c.json({
+      ok: true,
+      customer: {
+        id: res.lastInsertRowid,
+        name,
+        aliases,
+        phone,
+        address,
+        khata_balance: 0,
+        credit_limit: creditLimit,
+        last_transaction_at: null,
+      },
+    });
+  });
+
   // --- One-Click Reset Demo Data ---
   app.post('/api/demo/reset', async (c) => {
     const db = options.getDb();

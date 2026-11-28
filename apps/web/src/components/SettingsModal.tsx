@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { KeyRound, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { AiModeStatus, RuntimeAiSettings } from '@torus/shared';
 import { loadStoredKeys, syncAiSettings } from '@/lib/api';
 
@@ -60,111 +60,106 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-[#111114] p-5 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800 pb-3.5">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-emerald-400" />
-            <h2 className="text-sm font-semibold text-zinc-100">
-              AI Provider Settings (Optional Live AI Keys)
-            </h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+      <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-100">AI Provider Settings</h2>
+            <p className="text-[11px] text-zinc-500">
+              Optional keys — leave empty for Zero-Key Demo Mode
+            </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-zinc-800 p-1 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+            className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Active Pipeline Summary */}
-        <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 text-xs space-y-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-zinc-400">Active Mode</span>
-            <span
-              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                aiStatus.mode === 'live_ai'
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
-                  : 'bg-amber-500/15 text-amber-300 border border-amber-500/40'
-              }`}
-            >
-              {aiStatus.mode === 'live_ai' ? 'LIVE AI MODE' : 'ZERO-KEY DEMO MODE'}
-            </span>
-          </div>
-          <div className="grid grid-cols-2 gap-1.5 pt-1 font-mono text-[10px] text-zinc-400">
-            <div>STT: <span className="text-zinc-200">{aiStatus.sttProvider}</span></div>
-            <div>TTS: <span className="text-zinc-200">{aiStatus.ttsProvider}</span></div>
-            <div>OCR: <span className="text-zinc-200">{aiStatus.ocrProvider}</span></div>
-            <div>LLM: <span className="text-zinc-200">{aiStatus.llmProvider}</span></div>
+        <div className="px-5 pt-4">
+          <div className="rounded-lg border border-white/[0.06] bg-[#0C0C0F] p-3 text-[11px] space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-500">Active Pipeline</span>
+              <span className="font-mono text-zinc-200">
+                {aiStatus.mode === 'live_ai' ? 'Live AI Mode' : 'Zero-Key Demo Mode'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-y-1 gap-x-3 pt-1 font-mono text-[10px] text-zinc-500">
+              <div>
+                STT: <span className="text-zinc-300">{aiStatus.sttProvider}</span>
+              </div>
+              <div>
+                TTS: <span className="text-zinc-300">{aiStatus.ttsProvider}</span>
+              </div>
+              <div>
+                OCR: <span className="text-zinc-300">{aiStatus.ocrProvider}</span>
+              </div>
+              <div>
+                LLM: <span className="text-zinc-300">{aiStatus.llmProvider}</span>
+              </div>
+            </div>
           </div>
         </div>
 
-        <form onSubmit={handleSave} className="mt-4 space-y-3.5">
+        <form onSubmit={handleSave} className="p-5 space-y-3.5">
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1">
-              Sarvam AI API Key <span className="text-zinc-500">(Sarvam Dictate STT · Bulbul v4 Flash TTS · Extract OCR)</span>
+              Sarvam AI Key{' '}
+              <span className="text-zinc-500 font-normal">(Dictate STT · Bulbul v4 · Extract)</span>
             </label>
             <input
               type="password"
               value={sarvamApiKey}
               onChange={(e) => setSarvamApiKey(e.target.value)}
-              placeholder="sk_sarvam_... (optional)"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+              placeholder="sk_sarvam_..."
+              className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
             />
           </div>
 
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1">
-              Google Gemini API Key <span className="text-zinc-500">(gemini-3.8-flash MCP tool caller)</span>
+              Gemini API Key{' '}
+              <span className="text-zinc-500 font-normal">(gemini-3.8-flash)</span>
             </label>
             <input
               type="password"
               value={geminiApiKey}
               onChange={(e) => setGeminiApiKey(e.target.value)}
-              placeholder="AIza... (optional)"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+              placeholder="AIza..."
+              className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
             />
           </div>
 
           <div>
             <label className="block text-xs font-medium text-zinc-300 mb-1">
-              Groq API Key <span className="text-zinc-500">(Automatic fallback tool caller)</span>
+              Groq API Key <span className="text-zinc-500 font-normal">(fallback tool-caller)</span>
             </label>
             <input
               type="password"
               value={groqApiKey}
               onChange={(e) => setGroqApiKey(e.target.value)}
-              placeholder="gsk_... (optional)"
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-emerald-500/60 focus:outline-none"
+              placeholder="gsk_..."
+              className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
             />
           </div>
 
-          <div className="flex items-start gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/50 p-2.5 text-[11px] text-zinc-400">
-            <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
-            <span>
-              Leave blank to run 100% end-to-end in Zero-Key Demo Mode with real MCP servers &amp;
-              SQLite mutations. Keys entered here stay in your browser &amp; are sent via request
-              headers (never committed to disk).
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between pt-2">
+          <div className="flex items-center justify-between pt-3 border-t border-white/[0.06]">
             <button
               type="button"
               disabled={saving}
               onClick={() => void handleClear()}
-              className="rounded-lg border border-zinc-700 px-3 py-2 text-xs text-zinc-300 hover:bg-zinc-900 cursor-pointer"
+              className="text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
             >
-              Revert to Zero-Key Mode
+              Reset to Demo Mode
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 cursor-pointer disabled:opacity-50"
+              className="rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              {saving ? 'Saving...' : 'Save & Apply'}
+              {saving ? 'Saving...' : 'Save Keys'}
             </button>
           </div>
         </form>

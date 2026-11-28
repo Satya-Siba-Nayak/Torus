@@ -147,6 +147,29 @@ export function generateRestockOrders(shopName?: string): Promise<{
   });
 }
 
+export function recordKhataPayment(payload: {
+  customer_name: string;
+  amount: number;
+  note?: string;
+}): Promise<{ ok: boolean; summary: string }> {
+  return apiFetch('/api/crm/payment', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createKhataCustomer(payload: {
+  name: string;
+  phone: string;
+  address: string;
+  credit_limit: number;
+}): Promise<{ ok: boolean; customer: KhataCustomer }> {
+  return apiFetch('/api/crm/customers', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function resetDemoData(): Promise<{ ok: boolean; message: string }> {
   return apiFetch('/api/demo/reset', { method: 'POST', body: '{}' });
 }

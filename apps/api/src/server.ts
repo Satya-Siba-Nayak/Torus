@@ -48,6 +48,18 @@ if (staticRoot) {
   const relRoot = path.relative(process.cwd(), staticRoot) || '.';
   app.use('/*', serveStatic({ root: relRoot }));
   app.get('*', (c) => {
+    const reqPath = new URL(c.req.url).pathname.replace(/\/+$/, '');
+    if (reqPath && reqPath !== '/') {
+      const safeRel = reqPath.replace(/^\/+/, '');
+      const htmlCandidate = path.join(staticRoot, `${safeRel}.html`);
+      const indexCandidate = path.join(staticRoot, safeRel, 'index.html');
+      if (htmlCandidate.startsWith(staticRoot) && fs.existsSync(htmlCandidate)) {
+        return c.html(fs.readFileSync(htmlCandidate, 'utf8'));
+      }
+      if (indexCandidate.startsWith(staticRoot) && fs.existsSync(indexCandidate)) {
+        return c.html(fs.readFileSync(indexCandidate, 'utf8'));
+      }
+    }
     const html = fs.readFileSync(path.join(staticRoot, 'index.html'), 'utf8');
     return c.html(html);
   });

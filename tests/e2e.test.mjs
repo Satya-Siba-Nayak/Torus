@@ -139,7 +139,26 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   assert.ok(restockJson.groups.length >= 2);
   assert.ok(restockJson.groups[0].whatsapp_url.startsWith('https://wa.me/'));
 
-  // 8. One-click Reset Demo Data
+  // 8. CRM Khata Customer creation + Payment recording via billing_khata_mcp
+  const addCustRes = await app.request('/api/crm/customers', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Verma ji', phone: '+919870099999', address: 'Flat 405', credit_limit: 4000 }),
+  });
+  assert.equal(addCustRes.status, 200);
+  const addCustJson = await addCustRes.json();
+  assert.equal(addCustJson.customer.name, 'Verma ji');
+
+  const payRes = await app.request('/api/crm/payment', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ customer_name: 'Sharma ji', amount: 100 }),
+  });
+  assert.equal(payRes.status, 200);
+  const payJson = await payRes.json();
+  assert.equal(payJson.ok, true);
+
+  // 9. One-click Reset Demo Data
   const resetRes = await app.request('/api/demo/reset', { method: 'POST', body: '{}' });
   assert.equal(resetRes.status, 200);
 
