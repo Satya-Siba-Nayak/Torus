@@ -41,7 +41,8 @@ export class D1Adapter implements DbAdapter {
     if (this.seeded) return;
     try {
       const countRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM skus');
-      if (countRow && Number(countRow.cnt) > 0) {
+      const dealsRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM crm_deals');
+      if (countRow && Number(countRow.cnt) > 0 && dealsRow && Number(dealsRow.cnt) > 0) {
         this.seeded = true;
         return;
       }

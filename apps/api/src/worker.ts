@@ -2,7 +2,7 @@ import { D1Adapter, type D1DatabaseLike } from '@torus/db';
 import { createApp } from './app.js';
 
 export interface WorkerEnv {
-  DB: D1DatabaseLike;
+  DB?: D1DatabaseLike;
   ASSETS?: { fetch(request: Request): Promise<Response> };
   SARVAM_API_KEY?: string;
   GEMINI_API_KEY?: string;
@@ -21,9 +21,21 @@ export default {
       if (assetRes.status !== 404) {
         return assetRes;
       }
-      // SPA fallback to index.html for client-side routes
       const indexUrl = new URL('/index.html', url.origin);
       return env.ASSETS.fetch(new Request(indexUrl.toString(), request));
+    }
+
+    if (!env.DB) {
+      return new Response(
+        JSON.stringify({
+          error:
+            'Cloudflare D1 binding "DB" is not configured yet. In Cloudflare Dashboard go to Workers & Pages -> torus -> Settings -> Bindings -> Add D1 Database with variable name "DB" (schema & demo data auto-seed on first request).',
+        }),
+        {
+          status: 503,
+          headers: { 'content-type': 'application/json' },
+        }
+      );
     }
 
     const db = new D1Adapter(env.DB);
