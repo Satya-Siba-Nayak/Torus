@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Boxes,
+  Download,
   ExternalLink,
   FileScan,
   FileSpreadsheet,
@@ -41,16 +42,24 @@ interface NavItem {
   addonId?: AddonId;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const installedAddonIds = useInstalledAddons();
   const { theme, setTheme, toggleTheme } = useTheme();
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalledPwa, setIsInstalledPwa] = useState(false);
 
   const {
     dashboard,
     aiStatus,
+    shopProfile,
     traces,
     sseConnected,
     drawerOpen,
@@ -58,10 +67,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     settingsOpen,
     setSettingsOpen,
     toast,
+    showToast,
     busy,
     handleResetDemo,
     updateAiStatus,
   } = useShop();
+
+  // Dynamic Store Name at top-left (shows "{StoreName}" + subtle "by Torus" when a shop name is configured)
+  const rawShopName = (shopProfile?.shopName || '').trim();
+  const hasCustomStoreName =
+    Boolean(rawShopName) &&
+    rawShopName.toLowerCase() !== 'torus' &&
+    rawShopName.toLowerCase() !== 'torus retail mart';
+  const brandTitle = hasCustomStoreName ? rawShopName : 'Torus';
+  const brandSubtitle = hasCustomStoreName ? 'by Torus' : 'Store OS';
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = hasCustomStoreName ? `${rawShopName} — by Torus` : 'Torus — AI Retail OS';
+    }
+  }, [hasCustomStoreName, rawShopName]);
+
+  // Capture PWA installability on desktop & mobile
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    setIsInstalledPwa(standalone);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setIsInstalledPwa(true);
+      setInstallPrompt(null);
+      showToast('App installed! You can now launch it from your desktop or home screen.');
+    };
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, [showToast]);
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setInstallPrompt(null);
+      }
+    } catch {
+      // ignore dismissed prompt
+    }
+  };
 
   const skus = dashboard?.skus ?? [];
   const customers = dashboard?.customers ?? [];
@@ -188,7 +252,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }}
                 title={`Remove ${item.label}`}
                 aria-label={`Remove ${item.label}`}
-                className="absolute right-7 rounded p-1 text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100 cursor-pointer"
+                className="absolute right-7 rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X className="h-3 w-3" />
               </button>
@@ -210,14 +274,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-hairline)]">
-      {/* Brand */}
-      <div className="flex items-center justify-between px-4 h-15 border-b border-[var(--border-hairline)]">
+      {/* Dynamic Store Brand */}
+      <div className="flex items-center justify-between px-4 min-h-[60px] py-2.5 border-b border-[var(--border-hairline)]">
         <Link
           href="/"
           onClick={() => setMobileNavOpen(false)}
-          className="flex items-center gap-2.5"
+          className="flex items-center gap-2.5 min-w-0"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--accent-solid)] shadow-xs">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-solid)] shadow-xs">
             <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
               <circle
                 cx="12"
@@ -229,9 +293,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <circle cx="12" cy="12" r="2.3" fill="#10B981" />
             </svg>
           </div>
-          <span className="text-[16px] font-bold tracking-[-0.025em] text-[var(--text-primary)]">
-            Torus
-          </span>
+          <div className="min-w-0 leading-tight">
+            <div className="text-[15px] font-bold tracking-[-0.025em] text-[var(--text-primary)] truncate">
+              {brandTitle}
+            </div>
+            <div className="text-[10px] font-medium text-[var(--text-muted)] truncate">
+              {brandSubtitle}
+            </div>
+          </div>
         </Link>
         <button
           type="button"
@@ -278,6 +347,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Bottom Controls */}
       <div className="border-t border-[var(--border-hairline)] p-3 space-y-2">
+        {/* One-Click PWA Install Banner when installable */}
+        {installPrompt && !isInstalledPwa && (
+          <button
+            type="button"
+            onClick={() => void handleInstallPwa()}
+            className="torus-btn-primary flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold shadow-xs cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Install App
+          </button>
+        )}
+
         {/* Persistent Light / Dark Theme Switcher */}
         <div
           className="grid grid-cols-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5"
@@ -342,7 +423,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           >
             <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>{aiStatus.mode === 'live_ai' ? 'Live AI' : 'Settings'}</span>
+            <span>{aiStatus.mode === 'live_ai' ? 'Settings · AI' : 'Settings'}</span>
           </button>
 
           <button
@@ -385,10 +466,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="text-sm font-bold tracking-tight text-[var(--text-primary)]">
-            Torus
-          </span>
+          <div className="text-center leading-tight min-w-0 px-2">
+            <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
+              {brandTitle}
+            </div>
+            {hasCustomStoreName && (
+              <div className="text-[9px] font-medium text-[var(--text-muted)]">by Torus</div>
+            )}
+          </div>
           <div className="flex items-center gap-1.5">
+            {installPrompt && !isInstalledPwa && (
+              <button
+                type="button"
+                onClick={() => void handleInstallPwa()}
+                aria-label="Install app"
+                className="torus-btn-primary rounded-lg p-1.5 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={toggleTheme}

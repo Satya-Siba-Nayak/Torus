@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -10,7 +10,6 @@ import {
   FileScan,
   Loader2,
   Mic,
-  MicOff,
   Phone,
   Play,
   RotateCcw,
@@ -19,11 +18,17 @@ import {
   Terminal,
   Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
 import type { MorningBriefingPayload, RestockOrderGroup, VoiceCommandResponse } from '@torus/shared';
+import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
 import { useShop, type ChatMessage } from '@/components/ShopProvider';
-import { VoiceWaveIndicator } from '@/components/VoiceWaveIndicator';
 import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
+import {
+  formatDurationClock,
+  useGlobalVoiceShortcut,
+  useVoicePrefs,
+} from '@/lib/voice-prefs';
 
 const SUGGESTION_PILLS = [
   {
@@ -614,32 +619,31 @@ export function TorusChatWorkspace() {
       showToast(err instanceof Error ? err.message : 'Could not update model');
     }
   };
+  const [voicePrefs] = useVoicePrefs();
   const [micNote, setMicNote] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false);
-  const [audioLevels, setAudioLevels] = useState<number[] | undefined>(undefined);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [speechPulse, setSpeechPulse] = useState(0);
+  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const recognitionRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const cancelledRef = useRef(false);
 
-  const stopAudioMeter = () => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
+  const stopAudioMeter = useCallback(() => {
+    setAnalyser(null);
     if (audioCtxRef.current) {
       void audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
-    setAudioLevels(undefined);
-  };
+  }, []);
 
   useEffect(() => {
     return () => {
       stopAudioMeter();
     };
-  }, []);
+  }, [stopAudioMeter]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -661,34 +665,61 @@ export function TorusChatWorkspace() {
     };
   }, [dashboard]);
 
-  const stopListening = () => {
-    setListening(false);
-    stopAudioMeter();
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
+  const stopListening = useCallback(
+    (cancel = false) => {
+      cancelledRef.current = cancel;
+      setListening(false);
+      stopAudioMeter();
+      if (recognitionRef.current) {
+        try {
+          if (cancel && recognitionRef.current.abort) recognitionRef.current.abort();
+          else recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
       }
-      recognitionRef.current = null;
-    }
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-      mediaRecorderRef.current = null;
-    }
-  };
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+        mediaRecorderRef.current = null;
+      }
+      if (cancel) {
+        setInput('');
+      }
+    },
+    [stopAudioMeter]
+  );
 
-  const toggleVoice = async () => {
-    if (listening) {
-      stopListening();
+  // Live 1s timer + enforce max duration (default 5 min = 300s)
+  useEffect(() => {
+    if (!listening) {
+      setElapsedSec(0);
       return;
     }
+    const id = window.setInterval(() => {
+      setElapsedSec((prev) => {
+        const next = prev + 1;
+        if (next >= voicePrefs.maxDurationSeconds) {
+          showToast(
+            `Reached ${Math.round(voicePrefs.maxDurationSeconds / 60)}-minute mic limit — sending voice command.`
+          );
+          stopListening(false);
+          return prev;
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [listening, voicePrefs.maxDurationSeconds, showToast, stopListening]);
+
+  const startVoice = useCallback(async () => {
+    if (listening || busy || transcribing) return;
+    cancelledRef.current = false;
     setMicNote(null);
 
     if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        // Real-time audio waveform visualizer via Web Audio AnalyserNode
         try {
           const AudioCtx =
             window.AudioContext ||
@@ -696,25 +727,15 @@ export function TorusChatWorkspace() {
           if (AudioCtx) {
             const ctx = new AudioCtx();
             const source = ctx.createMediaStreamSource(stream);
-            const analyser = ctx.createAnalyser();
-            analyser.fftSize = 64;
-            source.connect(analyser);
+            const node = ctx.createAnalyser();
+            node.fftSize = 128;
+            node.smoothingTimeConstant = 0.78;
+            source.connect(node);
             audioCtxRef.current = ctx;
-            const data = new Uint8Array(analyser.frequencyBinCount);
-            const tick = () => {
-              analyser.getByteFrequencyData(data);
-              const bars: number[] = [];
-              for (let i = 0; i < 12; i++) {
-                const v = data[i + 1] ?? 0;
-                bars.push(Math.max(0.18, Math.min(1, v / 180)));
-              }
-              setAudioLevels(bars);
-              rafRef.current = requestAnimationFrame(tick);
-            };
-            tick();
+            setAnalyser(node);
           }
         } catch {
-          // Fallback to smooth CSS wave bars
+          // Canvas smoothly animates even without Web Audio API
         }
 
         const chunks: BlobPart[] = [];
@@ -727,9 +748,10 @@ export function TorusChatWorkspace() {
         recorder.onstop = () => {
           stopAudioMeter();
           stream.getTracks().forEach((t) => t.stop());
+          if (cancelledRef.current) return;
           const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
           if (blob.size < 500) {
-            setMicNote('Recording was too short — tap mic, speak clearly, then tap Send.');
+            setMicNote('Recording was too short — hold or tap mic, speak clearly, then send.');
             return;
           }
           setTranscribing(true);
@@ -769,6 +791,7 @@ export function TorusChatWorkspace() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const rec = new (SpeechRec as any)();
       rec.lang = 'hi-IN';
+      rec.continuous = true;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
       recognitionRef.current = rec;
@@ -779,10 +802,11 @@ export function TorusChatWorkspace() {
         let interim = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const t = event.results[i][0].transcript;
-          if (event.results[i].isFinal) finalText += t;
+          if (event.results[i].isFinal) finalText += ` ${t}`;
           else interim += t;
         }
-        setInput((finalText || interim).trim());
+        setInput(`${finalText} ${interim}`.trim());
+        setSpeechPulse((p) => p + 1);
       };
       rec.onerror = () => {
         setListening(false);
@@ -791,7 +815,7 @@ export function TorusChatWorkspace() {
       rec.onend = () => {
         setListening(false);
         recognitionRef.current = null;
-        if (finalText.trim()) {
+        if (!cancelledRef.current && finalText.trim()) {
           const spoken = finalText.trim();
           setInput('');
           void sendChatCommand(spoken);
@@ -799,13 +823,34 @@ export function TorusChatWorkspace() {
       };
 
       setListening(true);
-      setMicNote('Listening...');
       rec.start();
     } catch {
       setListening(false);
       setMicNote('Voice capture unavailable — type below or tap a pill.');
     }
-  };
+  }, [
+    listening,
+    busy,
+    transcribing,
+    aiStatus.hasSarvamKey,
+    stopAudioMeter,
+    sendAudioCommand,
+    sendChatCommand,
+  ]);
+
+  const toggleVoice = useCallback(() => {
+    if (listening) stopListening(false);
+    else void startVoice();
+  }, [listening, stopListening, startVoice]);
+
+  // Global keyboard shortcut active while on /assistant
+  useGlobalVoiceShortcut({
+    enabled: true,
+    isListening: listening,
+    busy: busy || transcribing,
+    onStart: () => void startVoice(),
+    onStop: () => stopListening(false),
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -815,70 +860,126 @@ export function TorusChatWorkspace() {
     await sendChatCommand(text);
   };
 
+  const maxClock = formatDurationClock(voicePrefs.maxDurationSeconds);
+  const shortcutHint =
+    voicePrefs.triggerMode === 'push_to_talk'
+      ? `Hold ${voicePrefs.shortcut.label}`
+      : voicePrefs.triggerMode === 'double_tap'
+        ? `2× ${voicePrefs.shortcut.label}`
+        : voicePrefs.shortcut.label;
+
   const composerBox = (
-    <div className="w-full space-y-2.5">
-      {listening ? (
-        <VoiceWaveIndicator
-          mode="listening"
-          liveTranscript={input}
-          levels={audioLevels}
-          onStop={stopListening}
-        />
-      ) : transcribing ? (
-        <VoiceWaveIndicator mode="transcribing" />
-      ) : micNote ? (
+    <div className="w-full space-y-1.5">
+      {micNote && !listening && !transcribing && (
         <div className="flex items-center gap-2 px-2 text-xs text-amber-600 dark:text-amber-400">
           <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
           {micNote}
         </div>
-      ) : null}
+      )}
 
-      <form
-        onSubmit={handleSubmit}
-        className="torus-card flex items-center gap-2 rounded-2xl p-2 pl-3 focus-within:border-[var(--border-strong)] transition-colors"
-      >
-        <Link
-          href="/bills"
-          title="Scan Supplier Bill"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200 transition-colors"
+      {listening ? (
+        /* Native In-Place Morphing Voice Composer (Zero Layout Shift, 60fps Canvas) */
+        <div className="torus-card flex items-center gap-3 rounded-2xl border-emerald-500/45 bg-[var(--bg-surface)] px-3.5 py-2.5 shadow-lg transition-all">
+          <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+            <span className="animate-pulse-subtle absolute inset-0 rounded-xl border border-emerald-500/60" />
+            <Mic className="h-4 w-4" />
+          </span>
+
+          <div className="flex-1 min-w-0 flex flex-col justify-center">
+            <div className="flex items-center gap-3">
+              <div className="w-32 sm:w-44 shrink-0">
+                <FluidVoiceCanvas
+                  mode="listening"
+                  analyser={analyser}
+                  speechPulse={speechPulse}
+                  barCount={24}
+                  height={26}
+                />
+              </div>
+              <span className="text-[13px] text-[var(--text-primary)] truncate">
+                {input || 'Listening... speak naturally'}
+              </span>
+            </div>
+          </div>
+
+          <span className="hidden sm:inline-block font-mono text-[11px] text-[var(--text-muted)] tabular-nums shrink-0">
+            {formatDurationClock(elapsedSec)} / {maxClock}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => stopListening(true)}
+            title="Cancel recording"
+            aria-label="Cancel recording"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-rose-500 transition-colors cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => stopListening(false)}
+            title="Finish & send"
+            aria-label="Finish and send voice"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white hover:bg-emerald-600 transition-colors cursor-pointer"
+          >
+            <ArrowUp className="h-4 w-4" />
+          </button>
+        </div>
+      ) : transcribing ? (
+        <div className="torus-card flex items-center gap-3 rounded-2xl px-4 py-2.5 shadow-lg transition-all">
+          <div className="w-24 shrink-0">
+            <FluidVoiceCanvas mode="transcribing" barCount={16} height={26} />
+          </div>
+          <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+            Transcribing your voice...
+          </span>
+        </div>
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          className="torus-card flex items-center gap-2 rounded-2xl p-2 pl-3 focus-within:border-[var(--border-strong)] transition-colors"
         >
-          <FileScan className="h-4 w-4" strokeWidth={1.75} />
-        </Link>
+          <Link
+            href="/bills"
+            title="Scan Supplier Bill"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors"
+          >
+            <FileScan className="h-4 w-4" strokeWidth={1.75} />
+          </Link>
 
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Message Torus or tap mic to speak..."
-          className="flex-1 bg-transparent py-2 text-[14px] text-zinc-100 placeholder-zinc-500 focus:outline-none min-w-0"
-        />
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={`Message Torus or ${shortcutHint} to speak...`}
+            className="flex-1 bg-transparent py-2 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none min-w-0"
+          />
 
-        <button
-          type="button"
-          onClick={() => void toggleVoice()}
-          disabled={busy}
-          aria-label={listening ? 'Stop voice' : 'Speak command'}
-          className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all cursor-pointer ${
-            listening
-              ? 'bg-emerald-500 text-zinc-950'
-              : 'text-zinc-300 hover:bg-white/[0.07] hover:text-white'
-          }`}
-        >
-          {listening && (
-            <span className="animate-pulse-subtle absolute inset-0 rounded-xl border border-emerald-400" />
-          )}
-          {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-        </button>
+          <button
+            type="button"
+            onClick={() => toggleVoice()}
+            disabled={busy}
+            title={`Speak (${shortcutHint})`}
+            aria-label="Speak command"
+            className="relative flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-all cursor-pointer disabled:opacity-40"
+          >
+            <Mic className="h-4 w-4" />
+            <kbd className="hidden md:inline rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+              {voicePrefs.shortcut.label}
+            </kbd>
+          </button>
 
-        <button
-          type="submit"
-          disabled={busy || !input.trim()}
-          aria-label="Send message"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-950 hover:bg-white transition-colors disabled:opacity-30 cursor-pointer"
-        >
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={busy || !input.trim()}
+            aria-label="Send message"
+            className="torus-btn-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-opacity disabled:opacity-30 cursor-pointer"
+          >
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+          </button>
+        </form>
+      )}
     </div>
   );
 
@@ -1109,8 +1210,11 @@ export function TorusChatWorkspace() {
               ))}
 
               {busy && !transcribing && (
-                <div className="max-w-sm">
-                  <VoiceWaveIndicator mode="processing" compact />
+                <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
+                  <div className="w-16">
+                    <FluidVoiceCanvas mode="processing" barCount={10} height={18} />
+                  </div>
+                  <span>Running MCP tools...</span>
                 </div>
               )}
               <div ref={endRef} />

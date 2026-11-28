@@ -1,18 +1,40 @@
 {
-  "name": "Torus",
+  "id": "/",
+  "name": "Torus — AI Retail OS",
   "short_name": "Torus",
-  "description": "Voice-first AI retail assistant, FEFO inventory intelligence, customer ledger & WhatsApp restock.",
+  "description": "Voice-first AI retail assistant, FEFO inventory intelligence, CBIC GST 2.0 billing, customer CRM & barcode POS.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#0A0A0C",
-  "theme_color": "#0A0A0C",
-  "orientation": "portrait-primary",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "background_color": "#F6F6F4",
+  "theme_color": "#141416",
+  "orientation": "any",
+  "categories": ["business", "finance", "productivity"],
   "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

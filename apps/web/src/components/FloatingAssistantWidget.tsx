@@ -1,59 +1,127 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ArrowUp,
   Maximize2,
   Mic,
-  MicOff,
   Sparkles,
   X,
 } from 'lucide-react';
+import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
 import { useShop } from '@/components/ShopProvider';
-import { VoiceWaveIndicator } from '@/components/VoiceWaveIndicator';
+import {
+  formatDurationClock,
+  useGlobalVoiceShortcut,
+  useVoicePrefs,
+} from '@/lib/voice-prefs';
 
 export function FloatingAssistantWidget() {
   const pathname = usePathname() || '/';
   const router = useRouter();
-  const { aiStatus, busy, messages, sendChatCommand, sendAudioCommand } = useShop();
+  const { aiStatus, busy, messages, sendChatCommand, sendAudioCommand, showToast } = useShop();
+  const [voicePrefs] = useVoicePrefs();
 
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [speechPulse, setSpeechPulse] = useState(0);
+  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const recognitionRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const cancelledRef = useRef(false);
 
-  // Hide on the dedicated /assistant page
-  if (pathname.replace(/\/+$/, '') === '/assistant') {
-    return null;
-  }
+  const isAssistantPage = pathname.replace(/\/+$/, '') === '/assistant';
 
-  const stopVoice = () => {
-    setListening(false);
-    try {
-      recognitionRef.current?.stop();
-    } catch {
-      // ignore
+  const cleanupAudio = useCallback(() => {
+    setAnalyser(null);
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
     }
-    recognitionRef.current = null;
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-      mediaRecorderRef.current = null;
-    }
-  };
+  }, []);
 
-  const toggleVoice = async () => {
-    if (listening) {
-      stopVoice();
+  const stopVoice = useCallback(
+    (cancel = false) => {
+      cancelledRef.current = cancel;
+      setListening(false);
+      cleanupAudio();
+      try {
+        if (cancel && recognitionRef.current?.abort) {
+          recognitionRef.current.abort();
+        } else {
+          recognitionRef.current?.stop();
+        }
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+        mediaRecorderRef.current = null;
+      }
+      if (cancel) setInput('');
+    },
+    [cleanupAudio]
+  );
+
+  // Live 1-second timer + enforce max duration limit (5 min default)
+  useEffect(() => {
+    if (!listening) {
+      setElapsedSec(0);
       return;
     }
-    if (!open) setOpen(true);
+    const id = window.setInterval(() => {
+      setElapsedSec((prev) => {
+        const next = prev + 1;
+        if (next >= voicePrefs.maxDurationSeconds) {
+          showToast(`Reached ${Math.round(voicePrefs.maxDurationSeconds / 60)}-minute mic limit — sending voice command.`);
+          stopVoice(false);
+          return prev;
+        }
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [listening, voicePrefs.maxDurationSeconds, showToast, stopVoice]);
+
+  useEffect(() => {
+    return () => {
+      cleanupAudio();
+    };
+  }, [cleanupAudio]);
+
+  const startVoice = useCallback(async () => {
+    if (listening || busy) return;
+    cancelledRef.current = false;
+    setOpen(true);
 
     if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        try {
+          const AudioCtx =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+          if (AudioCtx) {
+            const ctx = new AudioCtx();
+            const src = ctx.createMediaStreamSource(stream);
+            const node = ctx.createAnalyser();
+            node.fftSize = 128;
+            node.smoothingTimeConstant = 0.78;
+            src.connect(node);
+            audioCtxRef.current = ctx;
+            setAnalyser(node);
+          }
+        } catch {
+          // Canvas smoothly animates without analyser
+        }
+
         const chunks: BlobPart[] = [];
         const rec = new MediaRecorder(stream);
         mediaRecorderRef.current = rec;
@@ -61,7 +129,9 @@ export function FloatingAssistantWidget() {
           if (ev.data.size > 0) chunks.push(ev.data);
         };
         rec.onstop = () => {
+          cleanupAudio();
           stream.getTracks().forEach((t) => t.stop());
+          if (cancelledRef.current) return;
           const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
           if (blob.size < 500) return;
           setTranscribing(true);
@@ -80,6 +150,7 @@ export function FloatingAssistantWidget() {
         setListening(true);
         return;
       } catch {
+        showToast('Microphone access denied.');
         return;
       }
     }
@@ -93,6 +164,7 @@ export function FloatingAssistantWidget() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const rec = new (SpeechRec as any)();
       rec.lang = 'hi-IN';
+      rec.continuous = true;
       rec.interimResults = true;
       recognitionRef.current = rec;
       let finalText = '';
@@ -101,16 +173,17 @@ export function FloatingAssistantWidget() {
         let interim = '';
         for (let i = ev.resultIndex; i < ev.results.length; i++) {
           const t = ev.results[i][0].transcript;
-          if (ev.results[i].isFinal) finalText += t;
+          if (ev.results[i].isFinal) finalText += ` ${t}`;
           else interim += t;
         }
-        setInput((finalText || interim).trim());
+        setInput(`${finalText} ${interim}`.trim());
+        setSpeechPulse((p) => p + 1);
       };
       rec.onerror = () => setListening(false);
       rec.onend = () => {
         setListening(false);
         recognitionRef.current = null;
-        if (finalText.trim()) {
+        if (!cancelledRef.current && finalText.trim()) {
           const spoken = finalText.trim();
           setInput('');
           void sendChatCommand(spoken);
@@ -121,7 +194,20 @@ export function FloatingAssistantWidget() {
     } catch {
       setListening(false);
     }
-  };
+  }, [listening, busy, aiStatus.hasSarvamKey, cleanupAudio, sendAudioCommand, sendChatCommand, showToast]);
+
+  // Global keyboard shortcut active on every non-assistant page
+  useGlobalVoiceShortcut({
+    enabled: !isAssistantPage,
+    isListening: listening,
+    busy: busy || transcribing,
+    onStart: () => void startVoice(),
+    onStop: () => stopVoice(false),
+  });
+
+  if (isAssistantPage) {
+    return null;
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -133,20 +219,23 @@ export function FloatingAssistantWidget() {
 
   if (!open) {
     return (
-      <div className="fixed bottom-5 right-5 z-40 flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#141419]/95 p-1.5 pl-3.5 shadow-2xl shadow-black/70 backdrop-blur-md">
+      <div className="torus-card fixed bottom-5 right-5 z-40 flex items-center gap-1.5 rounded-full p-1.5 pl-3.5 shadow-xl backdrop-blur-md">
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-2 text-xs font-medium text-zinc-200 hover:text-white cursor-pointer pr-1"
+          className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer pr-1"
         >
-          <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+          <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
           <span>Ask Torus</span>
+          <kbd className="hidden sm:inline rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
+            {voicePrefs.shortcut.label}
+          </kbd>
         </button>
         <button
           type="button"
-          onClick={() => void toggleVoice()}
-          title="Dictate command"
-          className="flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.08] text-zinc-200 hover:bg-emerald-500 hover:text-zinc-950 transition-colors cursor-pointer"
+          onClick={() => void startVoice()}
+          title={`Speak (${voicePrefs.shortcut.label})`}
+          className="torus-btn-primary flex h-7 w-7 items-center justify-center rounded-full transition-transform hover:scale-105 cursor-pointer"
         >
           <Mic className="h-3.5 w-3.5" />
         </button>
@@ -154,7 +243,7 @@ export function FloatingAssistantWidget() {
           type="button"
           onClick={() => router.push('/assistant')}
           title="Expand Assistant"
-          className="flex h-7 w-7 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100 transition-colors cursor-pointer"
+          className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
         >
           <Maximize2 className="h-3 w-3" />
         </button>
@@ -163,14 +252,18 @@ export function FloatingAssistantWidget() {
   }
 
   const recentMsgs = messages.slice(-4);
+  const maxClock = formatDurationClock(voicePrefs.maxDurationSeconds);
 
   return (
-    <div className="fixed bottom-5 right-5 z-40 w-[360px] max-w-[calc(100vw-2rem)] rounded-2xl border border-white/[0.11] bg-[#121216] shadow-2xl shadow-black/80 overflow-hidden flex flex-col">
+    <div className="torus-card fixed bottom-5 right-5 z-40 w-[370px] max-w-[calc(100vw-2rem)] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06] bg-[#15151B]">
+      <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
         <div className="flex items-center gap-2">
-          <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="text-xs font-semibold text-zinc-100">Ask Torus</span>
+          <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
+          <span className="text-xs font-semibold text-[var(--text-primary)]">Ask Torus</span>
+          <kbd className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
+            {voicePrefs.shortcut.label}
+          </kbd>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -180,15 +273,18 @@ export function FloatingAssistantWidget() {
               router.push('/assistant');
             }}
             title="Expand full Assistant"
-            className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 cursor-pointer"
+            className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <Maximize2 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => setOpen(false)}
+            onClick={() => {
+              if (listening) stopVoice(true);
+              setOpen(false);
+            }}
             title="Minimize"
-            className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 cursor-pointer"
+            className="rounded-md p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -196,11 +292,11 @@ export function FloatingAssistantWidget() {
       </div>
 
       {/* Mini Chat History */}
-      <div className="p-3 space-y-2.5 max-h-60 overflow-y-auto">
+      <div className="p-3 space-y-2.5 max-h-60 overflow-y-auto bg-[var(--bg-surface)]">
         {recentMsgs.length === 0 ? (
-          <div className="space-y-2 py-2">
-            <p className="text-xs text-zinc-400">
-              Dictate a sale, check stock, or run your daily briefing without leaving this page.
+          <div className="space-y-2 py-1.5">
+            <p className="text-xs text-[var(--text-secondary)]">
+              Speak or type to bill items, add customers, check stock, or run your daily briefing.
             </p>
             <div className="flex flex-wrap gap-1.5">
               {[
@@ -213,7 +309,7 @@ export function FloatingAssistantWidget() {
                   type="button"
                   disabled={busy}
                   onClick={() => void sendChatCommand(p.prompt)}
-                  className="rounded-full border border-white/[0.08] bg-[#17171D] px-2.5 py-1 text-[11px] text-zinc-300 hover:border-white/[0.18] hover:text-white cursor-pointer"
+                  className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   {p.label}
                 </button>
@@ -226,58 +322,98 @@ export function FloatingAssistantWidget() {
               key={m.id}
               className={`text-xs leading-relaxed ${
                 m.role === 'user'
-                  ? 'ml-8 rounded-xl rounded-br-sm bg-white/[0.08] px-3 py-2 text-zinc-100'
-                  : 'mr-4 rounded-xl bg-[#0C0C0F] border border-white/[0.06] px-3 py-2 text-zinc-300'
+                  ? 'ml-8 rounded-2xl rounded-br-sm bg-[var(--accent-solid)] text-[var(--accent-contrast)] px-3 py-2'
+                  : 'mr-4 rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-hairline)] px-3 py-2 text-[var(--text-primary)]'
               }`}
             >
               {m.text}
             </div>
           ))
         )}
-        {listening && (
-          <VoiceWaveIndicator
-            mode="listening"
-            liveTranscript={input}
-            compact
-            onStop={stopVoice}
-          />
-        )}
-        {transcribing && <VoiceWaveIndicator mode="transcribing" compact />}
-        {busy && !transcribing && <VoiceWaveIndicator mode="processing" compact />}
       </div>
 
-      {/* Mini Input */}
-      <form
-        onSubmit={handleSubmit}
-        className="flex items-center gap-1.5 border-t border-white/[0.06] bg-[#0E0E11] p-2"
-      >
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Message or tap mic..."
-          className="flex-1 bg-transparent px-2 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none min-w-0"
-        />
-        <button
-          type="button"
-          onClick={() => void toggleVoice()}
-          disabled={busy}
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer ${
-            listening
-              ? 'bg-emerald-500 text-zinc-950'
-              : 'text-zinc-400 hover:bg-white/[0.07] hover:text-zinc-100'
-          }`}
-        >
-          {listening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
-        </button>
-        <button
-          type="submit"
-          disabled={busy || !input.trim()}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-950 hover:bg-white disabled:opacity-30 cursor-pointer"
-        >
-          <ArrowUp className="h-3.5 w-3.5" />
-        </button>
-      </form>
+      {/* Native In-Place Morphing Composer Bar */}
+      <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-2">
+        {listening ? (
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-[var(--bg-surface)] px-2.5 py-1.5 transition-all">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500 animate-pulse" />
+            <div className="flex-1 min-w-0">
+              <FluidVoiceCanvas
+                mode="listening"
+                analyser={analyser}
+                speechPulse={speechPulse}
+                barCount={18}
+                height={22}
+              />
+              {input && (
+                <div className="truncate text-[10px] text-[var(--text-secondary)] mt-0.5">
+                  {input}
+                </div>
+              )}
+            </div>
+            <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">
+              {formatDurationClock(elapsedSec)}/{maxClock}
+            </span>
+            <button
+              type="button"
+              onClick={() => stopVoice(true)}
+              title="Cancel"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-rose-500 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => stopVoice(false)}
+              title="Finish & Send"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-white hover:bg-emerald-600 cursor-pointer"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ) : transcribing || busy ? (
+          <div className="flex items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5">
+            <div className="w-16 shrink-0">
+              <FluidVoiceCanvas
+                mode={transcribing ? 'transcribing' : 'processing'}
+                barCount={10}
+                height={22}
+              />
+            </div>
+            <span className="text-[11px] font-medium text-[var(--text-secondary)] truncate">
+              {transcribing ? 'Transcribing voice...' : 'Running MCP tools...'}
+            </span>
+          </div>
+        ) : (
+          <form
+            onSubmit={handleSubmit}
+            className="flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1"
+          >
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={`Message or ${voicePrefs.shortcut.label}...`}
+              className="flex-1 bg-transparent px-1.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none min-w-0"
+            />
+            <button
+              type="button"
+              onClick={() => void startVoice()}
+              title={`Speak (${voicePrefs.shortcut.label})`}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Mic className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="submit"
+              disabled={!input.trim()}
+              className="torus-btn-primary flex h-7 w-7 shrink-0 items-center justify-center rounded-lg disabled:opacity-30 cursor-pointer"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

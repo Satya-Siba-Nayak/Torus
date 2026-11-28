@@ -1,10 +1,16 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Building2, KeyRound, X } from 'lucide-react';
+import { Building2, KeyRound, Keyboard, Mic, X } from 'lucide-react';
 import type { AiModeStatus, RuntimeAiSettings, ShopProfile } from '@torus/shared';
 import { useShop } from '@/components/ShopProvider';
 import { loadStoredKeys, syncAiSettings } from '@/lib/api';
+import {
+  VOICE_SHORTCUT_PRESETS,
+  buildShortcutFromKeyEvent,
+  useVoicePrefs,
+  type VoiceTriggerMode,
+} from '@/lib/voice-prefs';
 
 interface SettingsModalProps {
   open: boolean;
@@ -37,9 +43,29 @@ const INDIAN_STATES = [
   'West Bengal (19)',
 ];
 
+const TRIGGER_MODES: Array<{ id: VoiceTriggerMode; title: string; desc: string }> = [
+  {
+    id: 'push_to_talk',
+    title: 'Hold to Talk',
+    desc: 'Press and hold your shortcut while speaking; release to send.',
+  },
+  {
+    id: 'toggle',
+    title: 'Single Press',
+    desc: 'Tap shortcut once to start talking, tap again to finish & send.',
+  },
+  {
+    id: 'double_tap',
+    title: 'Double-Tap',
+    desc: 'Tap shortcut twice quickly to start hands-free dictation; tap once to stop.',
+  },
+];
+
 export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsModalProps) {
-  const { shopProfile, handleSaveShopProfile } = useShop();
-  const [tab, setTab] = useState<'shop' | 'ai'>('shop');
+  const { shopProfile, handleSaveShopProfile, showToast } = useShop();
+  const [voicePrefs, setVoicePrefs] = useVoicePrefs();
+  const [tab, setTab] = useState<'shop' | 'voice' | 'ai'>('shop');
+  const [recordingKey, setRecordingKey] = useState(false);
 
   // Shop & GST Profile fields
   const [shopName, setShopName] = useState('');
@@ -60,6 +86,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
   useEffect(() => {
     if (open) {
       setErrorMsg(null);
+      setRecordingKey(false);
       setShopName(shopProfile.shopName || 'Torus Retail Mart');
       setGstin(shopProfile.gstin || '');
       setShopAddress(shopProfile.address || '');
@@ -74,6 +101,32 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
       setGroqApiKey(saved.groqApiKey || '');
     }
   }, [open, shopProfile]);
+
+  // Interactive shortcut key recorder
+  useEffect(() => {
+    if (!recordingKey) {
+      document.body.removeAttribute('data-recording-shortcut');
+      return;
+    }
+    document.body.setAttribute('data-recording-shortcut', '1');
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code === 'Escape') {
+        setRecordingKey(false);
+        return;
+      }
+      const nextBinding = buildShortcutFromKeyEvent(e);
+      setVoicePrefs({ ...voicePrefs, shortcut: nextBinding });
+      setRecordingKey(false);
+      showToast(`Voice shortcut bound to ${nextBinding.label}`);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.body.removeAttribute('data-recording-shortcut');
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [recordingKey, voicePrefs, setVoicePrefs, showToast]);
 
   if (!open) return null;
 
@@ -163,7 +216,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">Store &amp; System Settings</h2>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Configure your GST Tax Invoice identity and optional AI provider keys
+              Shop identity, voice mic shortcuts, and AI provider keys
             </p>
           </div>
           <button
@@ -175,9 +228,9 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
           </button>
         </div>
 
-        {/* Settings Tab Bar */}
+        {/* 3-Tab Settings Bar */}
         <div className="px-5 pt-4">
-          <div className="grid grid-cols-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
+          <div className="grid grid-cols-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
             <button
               type="button"
               onClick={() => {
@@ -191,7 +244,22 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
               }`}
             >
               <Building2 className="h-3.5 w-3.5" />
-              Shop &amp; GST Profile
+              Shop &amp; GST
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('voice');
+                setErrorMsg(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                tab === 'voice'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Mic className="h-3.5 w-3.5" />
+              Voice Mic
             </button>
             <button
               type="button"
@@ -206,7 +274,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
               }`}
             >
               <KeyRound className="h-3.5 w-3.5" />
-              AI &amp; Voice Keys
+              AI Keys
             </button>
           </div>
         </div>
@@ -222,14 +290,14 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                  Shop / Business Name
+                  Shop / Store Name
                 </label>
                 <input
                   type="text"
                   required
                   value={shopName}
                   onChange={(e) => setShopName(e.target.value)}
-                  placeholder="e.g. Shree Ganesh Supermart"
+                  placeholder="e.g. Shree Ganesh Store"
                   className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
                 />
               </div>
@@ -308,7 +376,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
 
             <div className="flex items-center justify-between pt-3 border-t border-[var(--border-hairline)]">
               <span className="text-[11px] text-[var(--text-muted)]">
-                Appears on every printable GST Tax Invoice PDF
+                Updates app header (“by Torus”) &amp; PDF GST invoices
               </span>
               <button
                 type="submit"
@@ -319,6 +387,132 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
               </button>
             </div>
           </form>
+        ) : tab === 'voice' ? (
+          <div className="p-5 space-y-4">
+            {/* Activation Mode */}
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-[var(--text-primary)]">
+                Microphone Activation Mode
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {TRIGGER_MODES.map((mode) => {
+                  const selected = voicePrefs.triggerMode === mode.id;
+                  return (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      onClick={() => setVoicePrefs({ ...voicePrefs, triggerMode: mode.id })}
+                      className={`rounded-xl border p-3 text-left transition-all cursor-pointer ${
+                        selected
+                          ? 'border-emerald-500/50 bg-emerald-500/[0.08]'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] hover:border-[var(--border-strong)]'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
+                        {mode.title}
+                      </div>
+                      <div className="mt-1 text-[10px] leading-snug text-[var(--text-muted)]">
+                        {mode.desc}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Shortcut Key Binding */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-[var(--text-primary)]">
+                  Keyboard Shortcut
+                </label>
+                <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  Active: {voicePrefs.shortcut.label}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setRecordingKey((r) => !r)}
+                className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-xs font-medium transition-all cursor-pointer ${
+                  recordingKey
+                    ? 'border-emerald-500 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                    : 'border-[var(--border-hairline)] bg-[var(--bg-input)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Keyboard className="h-4 w-4" />
+                  {recordingKey
+                    ? 'Press any key or combo now (Esc to cancel)...'
+                    : 'Click to record custom shortcut key'}
+                </span>
+                <kbd className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px]">
+                  {voicePrefs.shortcut.label}
+                </kbd>
+              </button>
+
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {VOICE_SHORTCUT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setVoicePrefs({ ...voicePrefs, shortcut: preset });
+                      showToast(`Voice shortcut set to ${preset.label}`);
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
+                      voicePrefs.shortcut.label === preset.label
+                        ? 'torus-btn-primary border-transparent'
+                        : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-[var(--text-muted)]">
+                Tip: Unmodified keys like <span className="font-mono">Space</span> automatically
+                pause while you are typing inside a text field.
+              </p>
+            </div>
+
+            {/* Max Talking Duration (5 min default) */}
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-3">
+              <div>
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  Max Mic Recording Limit
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Automatically stops &amp; sends when limit is reached (default 5 minutes)
+                </div>
+              </div>
+              <select
+                value={voicePrefs.maxDurationSeconds}
+                onChange={(e) =>
+                  setVoicePrefs({
+                    ...voicePrefs,
+                    maxDurationSeconds: Number(e.target.value),
+                  })
+                }
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--text-primary)] cursor-pointer"
+              >
+                <option value={60}>1 min</option>
+                <option value={180}>3 min</option>
+                <option value={300}>5 min (Default)</option>
+                <option value={600}>10 min</option>
+              </select>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[var(--border-hairline)]">
+              <button
+                type="button"
+                onClick={onClose}
+                className="torus-btn-primary rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="p-5 space-y-4">
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-[11px] space-y-1.5">
