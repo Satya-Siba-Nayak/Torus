@@ -4,9 +4,9 @@ import { ShopProvider } from '@/components/ShopProvider';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Torus KiranaOS — Shop OS & Inventory Intelligence',
+  title: 'Torus — AI Retail Assistant & Inventory Intelligence',
   description:
-    'Voice-first Indian Kirana Shop OS with FEFO Inventory, Khata CRM, Bill OCR, WhatsApp Restock & live MCP Glass Box tracing.',
+    'Voice-first AI retail assistant with FEFO inventory, customer Khata ledger, Bill OCR, WhatsApp Restock & live MCP tracing.',
   manifest: '/manifest.webmanifest',
   icons: {
     icon: '/icons/icon.svg',

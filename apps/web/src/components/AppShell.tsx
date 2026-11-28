@@ -7,11 +7,10 @@ import {
   Boxes,
   FileScan,
   Menu,
-  Mic,
+  MessageSquare,
   ReceiptText,
   RotateCcw,
   Settings,
-  Sunrise,
   Terminal,
   Truck,
   Users,
@@ -53,8 +52,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const expiringCount = skus.filter((s) => s.has_expiring_tomorrow).length;
   const lowStockCount = skus.filter((s) => s.is_low_stock).length;
 
-  const operationsNav: NavItem[] = [
-    { href: '/', label: 'POS Counter', icon: Mic },
+  const workspaceNav: NavItem[] = [
+    { href: '/', label: 'Assistant', icon: MessageSquare },
     {
       href: '/inventory',
       label: 'Inventory',
@@ -64,24 +63,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     },
     {
       href: '/crm',
-      label: 'Khata CRM',
+      label: 'Customers',
       icon: Users,
       badge: customers.length || undefined,
     },
     { href: '/ledger', label: 'Transactions', icon: ReceiptText },
   ];
 
-  const intelligenceNav: NavItem[] = [
-    {
-      href: '/briefing',
-      label: 'Morning Briefing',
-      icon: Sunrise,
-      alertDot: expiringCount > 0 || lowStockCount > 0,
-    },
+  const supplyNav: NavItem[] = [
     { href: '/bills', label: 'Bill Scanner', icon: FileScan },
     {
       href: '/restock',
-      label: 'Restock & Suppliers',
+      label: 'Suppliers',
       icon: Truck,
       badge: lowStockCount || undefined,
     },
@@ -134,22 +127,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[#0E0E11] border-r border-white/[0.06]">
-      {/* Store Identity */}
+      {/* Brand */}
       <div className="flex items-center justify-between px-4 h-14 border-b border-white/[0.06]">
         <Link
           href="/"
           onClick={() => setMobileNavOpen(false)}
           className="flex items-center gap-2.5"
         >
-          <div className="flex h-7 w-7 items-center justify-center rounded-md bg-zinc-100 text-zinc-950 font-bold text-xs tracking-tight">
-            T
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.12] bg-[#16161B]">
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
+              <circle cx="12" cy="12" r="7.5" stroke="#F4F4F5" strokeWidth="2.6" />
+              <circle cx="12" cy="12" r="2.2" fill="#10B981" />
+            </svg>
           </div>
-          <div className="leading-tight">
-            <div className="text-[13px] font-semibold tracking-tight text-zinc-100">
-              Torus KiranaOS
-            </div>
-            <div className="text-[11px] text-zinc-500">Gupta Kirana · Main</div>
-          </div>
+          <span className="text-[15px] font-semibold tracking-[-0.02em] text-zinc-100">
+            Torus
+          </span>
         </Link>
         <button
           type="button"
@@ -161,24 +154,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      {/* Navigation Sections */}
+      {/* Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
         <div>
           <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Store Operations
+            Workspace
           </div>
-          {renderNavList(operationsNav)}
+          {renderNavList(workspaceNav)}
         </div>
 
         <div>
           <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Intelligence &amp; Supply
+            Supply Chain
           </div>
-          {renderNavList(intelligenceNav)}
+          {renderNavList(supplyNav)}
         </div>
       </nav>
 
-      {/* Bottom Utility Controls */}
+      {/* Bottom Controls */}
       <div className="border-t border-white/[0.06] p-3 space-y-2">
         <button
           type="button"
@@ -212,14 +205,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/[0.07] bg-transparent px-2.5 py-1.5 text-[11px] font-medium text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200 transition-colors cursor-pointer"
           >
             <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>{aiStatus.mode === 'live_ai' ? 'Live AI' : 'Demo Mode'}</span>
+            <span>{aiStatus.mode === 'live_ai' ? 'Live AI' : 'Settings'}</span>
           </button>
 
           <button
             type="button"
             disabled={busy}
             onClick={() => void handleResetDemo()}
-            title="Reset Demo SQLite Database"
+            title="Reset Demo Data"
             className="flex items-center justify-center rounded-lg border border-white/[0.07] bg-transparent px-2.5 py-1.5 text-[11px] font-medium text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200 transition-colors cursor-pointer disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
@@ -231,25 +224,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[#0A0A0C] text-zinc-100 flex">
-      {/* Desktop Fixed Sidebar */}
-      <aside className="hidden lg:block fixed inset-y-0 left-0 z-30 w-[236px]">
+      <aside className="hidden lg:block fixed inset-y-0 left-0 z-30 w-[228px]">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Slide-Over Sidebar */}
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
             className="fixed inset-0 bg-black/70 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
           />
-          <div className="relative z-10 w-[256px] max-w-[82vw]">{sidebarContent}</div>
+          <div className="relative z-10 w-[252px] max-w-[82vw]">{sidebarContent}</div>
         </div>
       )}
 
-      {/* Main Content Area */}
-      <div className="flex-1 lg:pl-[236px] min-w-0 flex flex-col min-h-screen">
-        {/* Mobile Header */}
+      <div className="flex-1 lg:pl-[228px] min-w-0 flex flex-col min-h-screen">
         <header className="lg:hidden sticky top-0 z-20 flex h-13 items-center justify-between border-b border-white/[0.06] bg-[#0A0A0C]/90 px-4 backdrop-blur-md">
           <button
             type="button"
@@ -259,7 +248,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <span className="text-sm font-semibold tracking-tight text-zinc-100">Torus KiranaOS</span>
+          <span className="text-sm font-semibold tracking-tight text-zinc-100">Torus</span>
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -274,19 +263,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </header>
 
-        <main className="flex-1 mx-auto w-full max-w-[1200px] px-4 sm:px-8 py-6 sm:py-8">
+        <main className="flex-1 mx-auto w-full max-w-[1180px] px-4 sm:px-8 py-6 sm:py-8">
           {children}
         </main>
       </div>
 
-      {/* Subtle Bottom-Right Toast */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-white/[0.1] bg-[#17171C] px-4 py-2.5 text-xs text-zinc-200 shadow-2xl shadow-black/60">
           {toast}
         </div>
       )}
 
-      {/* Persistent Collapsible Glass Box MCP Trace Drawer */}
       <GlassBoxDrawer
         open={drawerOpen}
         connected={sseConnected}
@@ -294,7 +281,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onClose={() => setDrawerOpen(false)}
       />
 
-      {/* Persistent Settings Modal */}
       <SettingsModal
         open={settingsOpen}
         aiStatus={aiStatus}

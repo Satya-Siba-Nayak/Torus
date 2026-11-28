@@ -15,7 +15,7 @@
 
   <text x="56" y="162" font-family="monospace" font-size="14" font-weight="700" fill="#0F172A">TAX INVOICE / CHALLAN</text>
   <text x="390" y="162" font-family="monospace" font-size="13" fill="#334155">Inv No: MDB-2026-4418</text>
-  <text x="56" y="186" font-family="monospace" font-size="13" fill="#334155">Bill To: Gupta Kirana &amp; General Store</text>
+  <text x="56" y="186" font-family="monospace" font-size="13" fill="#334155">Bill To: Torus Retail Store</text>
   <text x="390" y="186" font-family="monospace" font-size="13" fill="#334155">Mode: Morning Van Delivery</text>
   <line x1="52" y1="208" x2="588" y2="208" stroke="#CBD5E1" stroke-width="2"/>
 
@@ -67,5 +67,5 @@
     <text x="26" y="52" font-family="monospace" font-size="12" fill="#1D4ED8">DISPATCHED · 06:15 AM</text>
   </g>
   <text x="360" y="690" font-family="monospace" font-size="12" fill="#475569">Authorized Signatory: R. Agarwal</text>
-  <text x="56" y="762" font-family="monospace" font-size="11" fill="#64748B">Sample Wholesale Invoice #1 · Bundled for Torus KiranaOS Zero-Key Demo OCR</text>
+  <text x="56" y="762" font-family="monospace" font-size="11" fill="#64748B">Sample Wholesale Invoice #1 · Bundled for Torus Zero-Key Demo OCR</text>
 </svg>

@@ -232,6 +232,12 @@ export interface VoiceCommandResponse {
   } | null;
   briefing?: MorningBriefingPayload | null;
   restockGroups?: RestockOrderGroup[] | null;
+  queryData?: {
+    kind: 'sku_lookup' | 'khata_lookup';
+    skus?: SkuRecord[];
+    customers?: KhataCustomer[];
+    totalOutstanding?: number;
+  } | null;
   traces: McpTraceEvent[];
 }
 

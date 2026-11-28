@@ -117,7 +117,7 @@ export default function CrmKhataPage() {
   const buildReminderUrl = () => {
     if (!activeCustomer) return '#';
     const digits = activeCustomer.phone.replace(/[^0-9]/g, '');
-    const msg = `Namaste ${activeCustomer.name} 🙏\nGupta Kirana & General Store se reminder: Aapka current Khata balance ₹${activeCustomer.khata_balance.toLocaleString('en-IN')} hai.\nSuvidha anusar UPI ya counter pe settle kar dijiye. Dhanyavaad!`;
+    const msg = `Namaste ${activeCustomer.name} 🙏\nPayment reminder: Aapka current Khata balance ₹${activeCustomer.khata_balance.toLocaleString('en-IN')} hai.\nSuvidha anusar UPI ya counter pe settle kar dijiye. Dhanyavaad!`;
     return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
   };
 

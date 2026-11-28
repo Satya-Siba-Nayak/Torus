@@ -686,6 +686,80 @@ export function createApp(options: AppFactoryOptions) {
       return c.json(response);
     }
 
+    // --- Intent 4.5: Natural Language Store Queries (Stock / Batches / Khata Balances) ---
+    if (effectiveIntent === 'query') {
+      const qKind = llmPlan?.queryKind ?? deterministic.queryKind ?? 'sku_lookup';
+      const qTarget = llmPlan?.queryTarget ?? deterministic.queryTarget;
+
+      if (qKind === 'khata_lookup') {
+        const khataRes = await mcp.callTool<{
+          customers: KhataCustomer[];
+          matched_customer: KhataCustomer | null;
+          total_outstanding: number;
+        }>(
+          'billing_khata_mcp',
+          'get_khata_ledger',
+          qTarget ? { customer_query: qTarget } : {},
+          { traceId, mode: modeUsed }
+        );
+        traces.push(khataRes.trace);
+        const matched = khataRes.data.matched_customer;
+        const list = khataRes.data.customers ?? [];
+        const total = Number(khataRes.data.total_outstanding ?? 0);
+
+        const reply = matched
+          ? `${matched.name} ka current Khata balance ₹${matched.khata_balance.toLocaleString('en-IN')} hai (credit limit ₹${matched.credit_limit.toLocaleString('en-IN')}).`
+          : `Total Khata outstanding ₹${total.toLocaleString('en-IN')} hai across ${list.length} customers. Sabse zyada ${list[0]?.name || 'customer'} (₹${list[0]?.khata_balance ?? 0}) ka baaki hai.`;
+
+        return c.json<VoiceCommandResponse>({
+          traceId,
+          mode: modeUsed,
+          providerUsed,
+          transcript,
+          intent: 'query',
+          headline: matched ? `${matched.name} · ₹${matched.khata_balance}` : `Total Khata · ₹${total}`,
+          spokenReply: reply,
+          queryData: {
+            kind: 'khata_lookup',
+            customers: list,
+            totalOutstanding: total,
+          },
+          traces,
+        });
+      }
+
+      const lookupQuery = qTarget || transcript;
+      const skuRes = await mcp.callTool<{
+        matches: Array<{ sku: SkuRecord; score: number }>;
+      }>('inventory_mcp', 'lookup_sku', { query: lookupQuery, limit: 4 }, { traceId, mode: modeUsed });
+      traces.push(skuRes.trace);
+      const matchedSkus = (skuRes.data.matches ?? []).map((m) => m.sku);
+      const top = matchedSkus[0];
+
+      const reply = top
+        ? `${top.name}: ${top.total_stock} ${top.base_unit} stock mein hai (MRP ₹${top.selling_price}). ${
+            top.batches.length > 0
+              ? `Batches: ${top.batches.map((b) => `${b.batch_code} (${b.qty_remaining}, exp ${b.expiry_date})`).join(', ')}.`
+              : 'Filhaal out of stock hai.'
+          }`
+        : `Matching items nahi mile. Store mein total ${skus.length} SKUs tracked hain — ${skus.filter((s) => s.is_low_stock).length} low stock aur ${skus.filter((s) => s.has_expiring_tomorrow).length} kal expire ho rahe hain.`;
+
+      return c.json<VoiceCommandResponse>({
+        traceId,
+        mode: modeUsed,
+        providerUsed,
+        transcript,
+        intent: 'query',
+        headline: top ? `${top.name} · ${top.total_stock} ${top.base_unit}` : 'Inventory Snapshot',
+        spokenReply: reply,
+        queryData: {
+          kind: 'sku_lookup',
+          skus: matchedSkus.length > 0 ? matchedSkus : skus.filter((s) => s.is_low_stock).slice(0, 5),
+        },
+        traces,
+      });
+    }
+
     // --- Intent 5: Voice Billing & FEFO / Override Stock Deduction ---
     if (effectiveIntent === 'sale') {
       const plannedItems = llmPlan?.items?.length

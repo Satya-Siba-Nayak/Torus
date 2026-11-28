@@ -1,0 +1,860 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  ArrowUp,
+  Check,
+  Copy,
+  ExternalLink,
+  FileScan,
+  Loader2,
+  Mic,
+  MicOff,
+  Play,
+  RotateCcw,
+  Square,
+  Terminal,
+  Trash2,
+  Volume2,
+} from 'lucide-react';
+import type { MorningBriefingPayload, RestockOrderGroup, VoiceCommandResponse } from '@torus/shared';
+import { useShop, type ChatMessage } from '@/components/ShopProvider';
+import { speakText } from '@/lib/api';
+
+const SUGGESTION_PILLS = [
+  {
+    label: 'Morning Briefing',
+    prompt: 'Aaj kya dhyan rakhna hai?',
+  },
+  {
+    label: 'Bill Sharma ji (FEFO override)',
+    prompt:
+      'Sharma ji ko teen nahi do aaj wala Amul doodh aur ek darjan ande khate mein likh do',
+  },
+  {
+    label: '2 paav chawal + 1 patta shampoo',
+    prompt: '2 paav basmati chawal aur 1 patta Clinic Plus shampoo cash',
+  },
+  {
+    label: 'Check Amul milk stock',
+    prompt: 'Amul doodh kitna bacha hai?',
+  },
+  {
+    label: 'WhatsApp Restock',
+    prompt: 'WhatsApp restock order bana do',
+  },
+  {
+    label: 'Undo Last Entry',
+    prompt: 'Last entry undo kar do',
+  },
+];
+
+function InlineBriefingCard({
+  briefing,
+  onTriggerRestock,
+}: {
+  briefing: MorningBriefingPayload;
+  onTriggerRestock: () => void;
+}) {
+  const [speaking, setSpeaking] = useState(false);
+  const stopRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      stopRef.current?.();
+    };
+  }, []);
+
+  const togglePlay = () => {
+    if (speaking) {
+      stopRef.current?.();
+      stopRef.current = null;
+      setSpeaking(false);
+      return;
+    }
+    setSpeaking(true);
+    stopRef.current = speakText(briefing.spoken_script, briefing.audio_base64, () => {
+      setSpeaking(false);
+      stopRef.current = null;
+    });
+  };
+
+  const riskValue = briefing.expiring_tomorrow.reduce((s, e) => s + e.value_at_risk, 0);
+  const deadCapital = briefing.dead_stock.reduce((s, d) => s + d.tied_up_capital, 0);
+
+  return (
+    <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.06]">
+        <div>
+          <div className="text-xs font-semibold text-zinc-100">Morning Briefing</div>
+          <div className="text-[11px] text-zinc-500">
+            {briefing.expiring_tomorrow.length} expiring tomorrow · {briefing.low_stock.length} low
+            stock · ₹{briefing.total_khata_outstanding.toLocaleString('en-IN')} Khata due
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={togglePlay}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              speaking
+                ? 'bg-rose-500 text-zinc-950'
+                : 'bg-zinc-100 text-zinc-950 hover:bg-white'
+            }`}
+          >
+            {speaking ? <Square className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+            {speaking ? 'Stop Audio' : 'Listen'}
+          </button>
+          <button
+            type="button"
+            onClick={onTriggerRestock}
+            className="rounded-lg border border-white/[0.08] bg-[#17171C] px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-[#1E1E25] cursor-pointer"
+          >
+            Draft Restock
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
+        {/* Expiring Tomorrow */}
+        <div className="p-3.5 space-y-2">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-amber-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+              Expiring Tomorrow
+            </span>
+            <span className="font-mono text-zinc-500 tabular-nums">₹{riskValue}</span>
+          </div>
+          <div className="space-y-1.5">
+            {briefing.expiring_tomorrow.map((e) => (
+              <div
+                key={`${e.sku_id}-${e.batch_code}`}
+                className="flex items-center justify-between text-xs"
+              >
+                <span className="truncate pr-2 text-zinc-300">
+                  {e.sku_name.split(' ').slice(0, 3).join(' ')}
+                </span>
+                <span className="shrink-0 font-mono text-amber-300 tabular-nums">
+                  {e.qty_remaining} {e.base_unit}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Low Stock */}
+        <div className="p-3.5 space-y-2">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-rose-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+              Low Stock ({briefing.low_stock.length})
+            </span>
+            <Link href="/inventory" className="text-zinc-500 hover:text-zinc-300">
+              View →
+            </Link>
+          </div>
+          <div className="space-y-1.5">
+            {briefing.low_stock.slice(0, 4).map((l) => (
+              <div key={l.sku_id} className="flex items-center justify-between text-xs">
+                <span className="truncate pr-2 text-zinc-300">
+                  {l.sku_name.split(' ').slice(0, 3).join(' ')}
+                </span>
+                <span className="shrink-0 font-mono text-rose-400 tabular-nums">
+                  {l.total_stock}/{l.reorder_point}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Dead Stock */}
+        <div className="p-3.5 space-y-2">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-medium text-zinc-300">
+              <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
+              Dead Stock (30d+)
+            </span>
+            <span className="font-mono text-zinc-500 tabular-nums">
+              ₹{deadCapital.toLocaleString('en-IN')}
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {briefing.dead_stock.map((d) => (
+              <div key={d.sku_id} className="flex items-center justify-between text-xs">
+                <span className="truncate pr-2 text-zinc-400">
+                  {d.sku_name.split(' ').slice(0, 3).join(' ')}
+                </span>
+                <span className="shrink-0 font-mono text-zinc-400 tabular-nums">
+                  {d.days_since_last_sale}d idle
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function InlineRestockCards({ groups }: { groups: RestockOrderGroup[] }) {
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+
+  const copy = async (id: number, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1500);
+    } catch {
+      // ignore
+    }
+  };
+
+  return (
+    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {groups.map((g) => (
+        <div
+          key={g.supplier_id}
+          className="rounded-xl border border-white/[0.08] bg-[#121216] p-3.5 flex flex-col justify-between gap-3"
+        >
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-zinc-100 truncate">
+                  {g.supplier_name}
+                </div>
+                <div className="font-mono text-[10px] text-zinc-500">
+                  {g.items.length} low-stock SKUs
+                </div>
+              </div>
+              <span className="font-mono text-xs font-semibold text-zinc-200 tabular-nums">
+                ~₹{g.estimated_total.toLocaleString('en-IN')}
+              </span>
+            </div>
+            <pre className="mt-2.5 whitespace-pre-wrap rounded-lg border border-white/[0.06] bg-[#0B0B0E] p-2.5 font-mono text-[10px] leading-relaxed text-zinc-300 max-h-40 overflow-y-auto">
+              {g.whatsapp_message}
+            </pre>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void copy(g.supplier_id, g.whatsapp_message)}
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#17171C] px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-[#1E1E25] cursor-pointer"
+            >
+              {copiedId === g.supplier_id ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-400" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  Copy
+                </>
+              )}
+            </button>
+            <a
+              href={g.whatsapp_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400"
+            >
+              <ExternalLink className="h-3 w-3" />
+              WhatsApp
+            </a>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function InlineConfirmationCard({
+  res,
+  busy,
+  onUndo,
+}: {
+  res: VoiceCommandResponse;
+  busy: boolean;
+  onUndo: (txId?: number) => Promise<void>;
+}) {
+  const card = res.confirmationCard;
+  if (!card) return null;
+  const hasAmber = card.confidenceFlags.some((f) => f.severity === 'amber');
+
+  return (
+    <div className="mt-3 relative overflow-hidden rounded-xl border border-white/[0.09] bg-[#121216]">
+      <div className="h-[2px] w-full bg-white/[0.04]">
+        <div
+          className={`animate-confirm-progress h-full ${
+            hasAmber ? 'bg-amber-400' : 'bg-emerald-400'
+          }`}
+        />
+      </div>
+
+      <div className="p-3.5 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              {hasAmber ? (
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              ) : (
+                <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              )}
+              <span className="text-xs font-semibold text-zinc-100 tabular-nums">{card.title}</span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-zinc-400">{card.subtitle}</p>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => speakText(res.spokenReply)}
+              className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-[#17171C] px-2 py-1 text-[11px] text-zinc-300 hover:bg-[#1E1E25] cursor-pointer"
+            >
+              <Volume2 className="h-3 w-3" />
+              Speak
+            </button>
+            {card.canUndo && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onUndo(card.transactionId)}
+                className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" />
+                Undo
+              </button>
+            )}
+          </div>
+        </div>
+
+        {card.items && card.items.length > 0 && (
+          <div className="rounded-lg border border-white/[0.06] bg-[#0B0B0E] divide-y divide-white/[0.05]">
+            {card.items.map((item, idx) => (
+              <div
+                key={`${item.sku_id}-${idx}`}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-zinc-300 tabular-nums">
+                    {item.qty} {item.unit}
+                  </span>
+                  <span className="text-zinc-200 font-medium">{item.sku_name}</span>
+                  {item.batch_deductions?.map((bd) => (
+                    <span
+                      key={bd.batch_id}
+                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                        bd.strategy === 'NEWEST_OVERRIDE'
+                          ? 'bg-amber-500/15 text-amber-300'
+                          : 'bg-white/[0.05] text-zinc-400'
+                      }`}
+                    >
+                      {bd.strategy === 'NEWEST_OVERRIDE' ? 'NEWEST' : 'FEFO'} · {bd.batch_code}
+                    </span>
+                  ))}
+                </div>
+                <span className="font-mono text-zinc-100 tabular-nums">₹{item.line_total}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {card.confidenceFlags.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {card.confidenceFlags.map((flag, i) => (
+              <span
+                key={`${flag.field}-${i}`}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] ${
+                  flag.severity === 'amber'
+                    ? 'border border-amber-500/35 bg-amber-500/10 text-amber-200'
+                    : 'border border-white/[0.07] bg-white/[0.03] text-zinc-400'
+                }`}
+              >
+                <span className="font-medium">{flag.label}:</span> {flag.value}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
+  const q = res.queryData;
+  if (!q) return null;
+
+  if (q.kind === 'khata_lookup' && q.customers) {
+    return (
+      <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06] text-xs">
+          <span className="font-medium text-zinc-200">Customer Balances</span>
+          <Link href="/crm" className="text-[11px] text-zinc-400 hover:text-zinc-100">
+            Open Customers →
+          </Link>
+        </div>
+        <div className="divide-y divide-white/[0.05]">
+          {q.customers.slice(0, 5).map((c) => (
+            <div key={c.id} className="flex items-center justify-between px-3.5 py-2.5 text-xs">
+              <div>
+                <div className="font-medium text-zinc-200">{c.name}</div>
+                <div className="text-[11px] text-zinc-500">{c.address}</div>
+              </div>
+              <div className="font-mono font-semibold text-zinc-100 tabular-nums">
+                ₹{c.khata_balance.toLocaleString('en-IN')}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (q.kind === 'sku_lookup' && q.skus) {
+    return (
+      <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06] text-xs">
+          <span className="font-medium text-zinc-200">Live Stock &amp; Batches</span>
+          <Link href="/inventory" className="text-[11px] text-zinc-400 hover:text-zinc-100">
+            Open Inventory →
+          </Link>
+        </div>
+        <div className="divide-y divide-white/[0.05]">
+          {q.skus.map((s) => (
+            <div key={s.id} className="px-3.5 py-2.5 text-xs space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-100">{s.name}</span>
+                <span className="font-mono text-zinc-200 tabular-nums">
+                  {s.total_stock} {s.base_unit} · ₹{s.selling_price}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {s.batches.map((b) => (
+                  <span
+                    key={b.id}
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                      (b.days_to_expiry ?? 99) <= 1
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : 'bg-white/[0.05] text-zinc-400'
+                    }`}
+                  >
+                    {b.batch_code}: {b.qty_remaining} (exp {b.expiry_date})
+                  </span>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+export function TorusChatWorkspace() {
+  const {
+    dashboard,
+    aiStatus,
+    busy,
+    messages,
+    clearMessages,
+    sendChatCommand,
+    sendAudioCommand,
+    handleUndo,
+    setDrawerOpen,
+  } = useShop();
+
+  const [input, setInput] = useState('');
+  const [listening, setListening] = useState(false);
+  const [micNote, setMicNote] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, busy]);
+
+  const greeting = useMemo(() => {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }, []);
+
+  const pulse = useMemo(() => {
+    const skus = dashboard?.skus ?? [];
+    return {
+      expiring: skus.filter((s) => s.has_expiring_tomorrow).length,
+      low: skus.filter((s) => s.is_low_stock).length,
+      khataDue: dashboard?.totalKhataOutstanding ?? 0,
+    };
+  }, [dashboard]);
+
+  const stopListening = () => {
+    setListening(false);
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+      mediaRecorderRef.current = null;
+    }
+  };
+
+  const toggleVoice = async () => {
+    if (listening) {
+      stopListening();
+      return;
+    }
+    setMicNote(null);
+
+    if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const chunks: BlobPart[] = [];
+        const recorder = new MediaRecorder(stream);
+        mediaRecorderRef.current = recorder;
+
+        recorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) chunks.push(ev.data);
+        };
+        recorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          const reader = new FileReader();
+          reader.onloadend = async () => {
+            const base64 = String(reader.result || '').split(',')[1] || '';
+            if (base64) await sendAudioCommand(base64, blob.type || 'audio/webm');
+          };
+          reader.readAsDataURL(blob);
+        };
+
+        recorder.start();
+        setListening(true);
+        setMicNote('Recording via Sarvam Dictate — tap mic again to send');
+        return;
+      } catch {
+        setMicNote('Microphone access denied — type below or tap a suggestion.');
+        return;
+      }
+    }
+
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      setMicNote('Browser voice capture unavailable — type below or tap a pill.');
+      return;
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rec = new (SpeechRec as any)();
+      rec.lang = 'hi-IN';
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      recognitionRef.current = rec;
+
+      let finalText = '';
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rec.onresult = (event: any) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalText += t;
+          else interim += t;
+        }
+        setInput((finalText || interim).trim());
+      };
+      rec.onerror = () => {
+        setListening(false);
+        setMicNote('Could not hear clearly — try again or type below.');
+      };
+      rec.onend = () => {
+        setListening(false);
+        recognitionRef.current = null;
+        if (finalText.trim()) {
+          const spoken = finalText.trim();
+          setInput('');
+          void sendChatCommand(spoken);
+        }
+      };
+
+      setListening(true);
+      setMicNote('Listening (Hinglish / English)...');
+      rec.start();
+    } catch {
+      setListening(false);
+      setMicNote('Voice capture unavailable — type below or tap a pill.');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!input.trim() || busy) return;
+    const text = input.trim();
+    setInput('');
+    await sendChatCommand(text);
+  };
+
+  const composerBox = (
+    <div className="w-full">
+      {micNote && (
+        <div className="mb-2 flex items-center gap-2 px-2 text-xs text-zinc-400">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+          {micNote}
+        </div>
+      )}
+
+      <form
+        onSubmit={handleSubmit}
+        className="flex items-center gap-2 rounded-2xl border border-white/[0.1] bg-[#141418] p-2 pl-3 shadow-2xl shadow-black/40 focus-within:border-white/[0.2] transition-colors"
+      >
+        <Link
+          href="/bills"
+          title="Scan Supplier Bill"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-200 transition-colors"
+        >
+          <FileScan className="h-4 w-4" strokeWidth={1.75} />
+        </Link>
+
+        <input
+          type="text"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Ask Torus anything or speak a bill in Hinglish..."
+          className="flex-1 bg-transparent py-2 text-[14px] text-zinc-100 placeholder-zinc-500 focus:outline-none min-w-0"
+        />
+
+        <button
+          type="button"
+          onClick={() => void toggleVoice()}
+          disabled={busy}
+          aria-label={listening ? 'Stop voice' : 'Speak command'}
+          className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all cursor-pointer ${
+            listening
+              ? 'bg-emerald-500 text-zinc-950'
+              : 'text-zinc-300 hover:bg-white/[0.07] hover:text-white'
+          }`}
+        >
+          {listening && (
+            <span className="animate-pulse-subtle absolute inset-0 rounded-xl border border-emerald-400" />
+          )}
+          {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+        </button>
+
+        <button
+          type="submit"
+          disabled={busy || !input.trim()}
+          aria-label="Send message"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-950 hover:bg-white transition-colors disabled:opacity-30 cursor-pointer"
+        >
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+        </button>
+      </form>
+    </div>
+  );
+
+  const hasConversation = messages.length > 0;
+
+  return (
+    <div className="flex flex-col h-[calc(100vh-3.25rem)] lg:h-screen -my-6 sm:-my-8">
+      {/* Subtle Top Store Pulse Header */}
+      <div className="shrink-0 flex items-center justify-between gap-3 py-3.5 border-b border-white/[0.06]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
+          <Link
+            href="/inventory"
+            className="inline-flex items-center gap-1.5 hover:text-zinc-100 transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+            <span className="font-mono tabular-nums text-zinc-200">{pulse.expiring}</span>
+            <span>expiring tomorrow</span>
+          </Link>
+          <Link
+            href="/restock"
+            className="inline-flex items-center gap-1.5 hover:text-zinc-100 transition-colors"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+            <span className="font-mono tabular-nums text-zinc-200">{pulse.low}</span>
+            <span>low stock</span>
+          </Link>
+          <Link
+            href="/crm"
+            className="inline-flex items-center gap-1.5 hover:text-zinc-100 transition-colors"
+          >
+            <span className="font-mono tabular-nums text-zinc-200">
+              ₹{pulse.khataDue.toLocaleString('en-IN')}
+            </span>
+            <span>Khata due</span>
+          </Link>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="hidden sm:inline font-mono text-[11px] text-zinc-500">
+            {aiStatus.llmProvider}
+          </span>
+          {hasConversation && (
+            <button
+              type="button"
+              onClick={clearMessages}
+              className="inline-flex items-center gap-1 rounded-md border border-white/[0.07] px-2 py-1 text-[11px] text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200 cursor-pointer"
+              title="New conversation"
+            >
+              <Trash2 className="h-3 w-3" />
+              Clear
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Scrollable Chat Stream or Centered Welcome Hero */}
+      {!hasConversation ? (
+        <div className="flex-1 flex flex-col items-center justify-center px-2 pb-12">
+          <div className="w-full max-w-[680px] space-y-6">
+            {/* Minimalist Welcome */}
+            <div className="text-center space-y-2">
+              <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/[0.09] bg-[#141418] mb-1">
+                <svg viewBox="0 0 32 32" className="h-5 w-5" fill="none">
+                  <circle cx="16" cy="16" r="10" stroke="#F4F4F5" strokeWidth="3.2" />
+                  <circle cx="16" cy="16" r="3" fill="#10B981" />
+                </svg>
+              </div>
+              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-zinc-100">
+                {greeting}. What&apos;s on the counter?
+              </h1>
+              <p className="text-xs sm:text-[13px] text-zinc-500">
+                Speak or type in Hinglish or English to bill items, check stock, update Khata, get
+                your morning briefing, or draft WhatsApp restock orders.
+              </p>
+            </div>
+
+            {composerBox}
+
+            {/* Suggestion Pills */}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {SUGGESTION_PILLS.map((pill) => (
+                <button
+                  key={pill.label}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void sendChatCommand(pill.prompt)}
+                  className="rounded-full border border-white/[0.08] bg-[#121216] px-3.5 py-1.5 text-xs text-zinc-300 hover:border-white/[0.18] hover:bg-[#191920] hover:text-zinc-50 transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex-1 overflow-y-auto py-6">
+            <div className="mx-auto max-w-[740px] space-y-6">
+              {messages.map((msg: ChatMessage) => (
+                <div
+                  key={msg.id}
+                  className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                >
+                  {msg.role === 'user' ? (
+                    <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-white/[0.08] border border-white/[0.08] px-4 py-2.5 text-[13.5px] text-zinc-100">
+                      {msg.text}
+                    </div>
+                  ) : (
+                    <div className="w-full space-y-1">
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-500">
+                        <span className="font-semibold text-zinc-300">Torus</span>
+                        <span>·</span>
+                        <span className="font-mono">{msg.timestamp}</span>
+                        {msg.response?.traces && msg.response.traces.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setDrawerOpen(true)}
+                            className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                          >
+                            <Terminal className="h-3 w-3" />
+                            {msg.response.traces.length} MCP ·{' '}
+                            {msg.response.traces.reduce((s, t) => s + t.latencyMs, 0)}ms
+                          </button>
+                        )}
+                      </div>
+
+                      <p
+                        className={`text-[14px] leading-relaxed ${
+                          msg.isError ? 'text-rose-400' : 'text-zinc-200'
+                        }`}
+                      >
+                        {msg.text}
+                      </p>
+
+                      {msg.response?.confirmationCard && (
+                        <InlineConfirmationCard
+                          res={msg.response}
+                          busy={busy}
+                          onUndo={handleUndo}
+                        />
+                      )}
+
+                      {msg.response?.briefing && (
+                        <InlineBriefingCard
+                          briefing={msg.response.briefing}
+                          onTriggerRestock={() =>
+                            void sendChatCommand('WhatsApp restock order bana do')
+                          }
+                        />
+                      )}
+
+                      {msg.response?.restockGroups && msg.response.restockGroups.length > 0 && (
+                        <InlineRestockCards groups={msg.response.restockGroups} />
+                      )}
+
+                      {msg.response?.queryData && <InlineQueryCard res={msg.response} />}
+                    </div>
+                  )}
+                </div>
+              ))}
+
+              {busy && (
+                <div className="flex items-center gap-2 text-xs text-zinc-500">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-400" />
+                  <span>Torus is running MCP tools...</span>
+                </div>
+              )}
+              <div ref={endRef} />
+            </div>
+          </div>
+
+          {/* Bottom-Docked Composer + Quick Action Pills */}
+          <div className="shrink-0 border-t border-white/[0.06] bg-[#0A0A0C] pt-3 pb-4">
+            <div className="mx-auto max-w-[740px] space-y-2.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                {SUGGESTION_PILLS.slice(0, 5).map((pill) => (
+                  <button
+                    key={pill.label}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void sendChatCommand(pill.prompt)}
+                    className="shrink-0 rounded-full border border-white/[0.07] bg-[#121216] px-3 py-1 text-[11px] text-zinc-400 hover:border-white/[0.16] hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-40"
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+              {composerBox}
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

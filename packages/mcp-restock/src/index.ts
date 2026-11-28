@@ -105,7 +105,7 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
     },
     async ({ supplier_id, shop_name }) => {
       await db.ensureSeeded();
-      const storeLabel = shop_name || 'Gupta Kirana & General Store';
+      const storeLabel = shop_name || 'Torus Store';
 
       const rows = await db.all<LowStockRow>(`
         SELECT

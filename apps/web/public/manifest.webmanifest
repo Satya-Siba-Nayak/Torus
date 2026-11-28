@@ -1,11 +1,11 @@
 {
-  "name": "Torus KiranaOS — Voice-First Shop OS",
-  "short_name": "KiranaOS",
-  "description": "Voice-first Indian Kirana Shop OS, FEFO Inventory Intelligence, Khata Ledger & WhatsApp Restock powered by MCP.",
+  "name": "Torus",
+  "short_name": "Torus",
+  "description": "Voice-first AI retail assistant, FEFO inventory intelligence, customer ledger & WhatsApp restock.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#09090B",
-  "theme_color": "#09090B",
+  "background_color": "#0A0A0C",
+  "theme_color": "#0A0A0C",
   "orientation": "portrait-primary",
   "icons": [
     {

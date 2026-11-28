@@ -2,7 +2,9 @@ import type { KhataCustomer, SkuRecord } from '@torus/shared';
 
 export interface LlmPlannedAction {
   provider: string;
-  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment';
+  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query';
+  queryKind?: 'sku_lookup' | 'khata_lookup';
+  queryTarget?: string;
   selfCorrectionNote?: string | null;
   paymentMode?: 'sale_cash' | 'sale_upi' | 'sale_khata';
   customerName?: string | null;
@@ -25,12 +27,12 @@ function buildSystemPrompt(skus: SkuRecord[], customers: KhataCustomer[]): strin
     .join('\n');
   const custList = customers.map((c) => `#${c.id} ${c.name}`).join(', ');
 
-  return `You are Torus KiranaOS, a voice-first Indian retail AI orchestrator.
-Convert messy Hinglish shopkeeper voice commands into ONE structured tool call.
-Handle mid-sentence self-corrections (e.g., "teen nahi do"), colloquial Indian units (paav, darjan, patta, peti, aadha kilo), and newest-batch FEFO overrides ("aaj wala doodh", "fresh batch" -> prefer_newest_batch: true).
-Shop SKUs:
+  return `You are Torus, a voice-first retail AI assistant for Indian shopkeepers.
+Convert natural Hinglish or English voice/chat commands into ONE structured tool call.
+Handle mid-sentence self-corrections (e.g., "teen nahi do"), colloquial Indian units (paav, darjan, patta, peti, aadha kilo), newest-batch FEFO overrides ("aaj wala doodh", "fresh batch" -> prefer_newest_batch: true), and stock/Khata balance questions.
+Store SKUs:
 ${skuList}
-Khata Customers: ${custList}`;
+Customers: ${custList}`;
 }
 
 const TOOL_DECLARATIONS = [
@@ -89,6 +91,18 @@ const TOOL_DECLARATIONS = [
       required: ['customer_name', 'amount'],
     },
   },
+  {
+    name: 'query_store_data',
+    description: 'Answer a shopkeeper question about current stock/batches of a SKU or Khata customer balances.',
+    parameters: {
+      type: 'object',
+      properties: {
+        query_kind: { type: 'string', enum: ['sku_lookup', 'khata_lookup'] },
+        query_target: { type: 'string' },
+      },
+      required: ['query_kind'],
+    },
+  },
 ];
 
 function mapToolCallToPlan(
@@ -99,6 +113,14 @@ function mapToolCallToPlan(
   if (name === 'undo_last_entry') return { provider, intent: 'undo' };
   if (name === 'run_morning_briefing') return { provider, intent: 'briefing' };
   if (name === 'generate_whatsapp_restock') return { provider, intent: 'restock' };
+  if (name === 'query_store_data') {
+    return {
+      provider,
+      intent: 'query',
+      queryKind: (args.query_kind as 'sku_lookup' | 'khata_lookup') || 'sku_lookup',
+      queryTarget: args.query_target ? String(args.query_target) : undefined,
+    };
+  }
   if (name === 'record_khata_payment') {
     return {
       provider,

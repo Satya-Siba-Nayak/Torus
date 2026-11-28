@@ -158,6 +158,28 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   const payJson = await payRes.json();
   assert.equal(payJson.ok, true);
 
+  // 8.5 Natural-language stock & Khata queries for Unified Assistant chat
+  const stockQueryRes = await app.request('/api/voice/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript: 'Amul doodh kitna bacha hai?' }),
+  });
+  assert.equal(stockQueryRes.status, 200);
+  const stockQueryJson = await stockQueryRes.json();
+  assert.equal(stockQueryJson.intent, 'query');
+  assert.equal(stockQueryJson.queryData.kind, 'sku_lookup');
+  assert.ok(stockQueryJson.queryData.skus.length >= 1);
+
+  const khataQueryRes = await app.request('/api/voice/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript: 'Sharma ji ka kitna baaki hai?' }),
+  });
+  assert.equal(khataQueryRes.status, 200);
+  const khataQueryJson = await khataQueryRes.json();
+  assert.equal(khataQueryJson.intent, 'query');
+  assert.equal(khataQueryJson.queryData.kind, 'khata_lookup');
+
   // 9. One-click Reset Demo Data
   const resetRes = await app.request('/api/demo/reset', { method: 'POST', body: '{}' });
   assert.equal(resetRes.status, 200);

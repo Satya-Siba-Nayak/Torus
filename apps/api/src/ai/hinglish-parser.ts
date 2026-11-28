@@ -11,6 +11,8 @@ export interface ParsedSaleItem {
 
 export interface HinglishParseResult {
   intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'unknown';
+  queryKind?: 'sku_lookup' | 'khata_lookup';
+  queryTarget?: string;
   cleanedTranscript: string;
   selfCorrectionApplied: string | null;
   items: ParsedSaleItem[];
@@ -268,6 +270,47 @@ export function parseHinglishCommand(
       customer: null,
       confidenceFlags: [],
     };
+  }
+
+  // 3.5 Natural Language Shop Queries ("kitna bacha hai", "stock check", "kitna baaki", "who owes")
+  const isQuestion =
+    /\b(kitna|kitne|how\s+much|how\s+many|check|show|batao|bacha|bache|available|stock\s+of|balance|baaki|baki|owes|owe|pending|dues|total\s+khata)\b/i.test(
+      lower
+    ) || raw.endsWith('?');
+
+  if (isQuestion) {
+    const qCustomer = findBestCustomer(raw, customers);
+    if (
+      qCustomer ||
+      /\b(khata|baaki|baki|udhaar|udhar|owes|owe|dues|receivable|customers?)\b/i.test(lower)
+    ) {
+      return {
+        intent: 'query',
+        queryKind: 'khata_lookup',
+        queryTarget: qCustomer?.name,
+        cleanedTranscript: raw,
+        selfCorrectionApplied: null,
+        items: [],
+        paymentMode: 'sale_cash',
+        customer: qCustomer,
+        confidenceFlags: [],
+      };
+    }
+
+    const qSku = matchBestSkuInSegment(raw, skus);
+    if (qSku || /\b(stock|inventory|bacha|bache|batch|available|price|rate|mrp)\b/i.test(lower)) {
+      return {
+        intent: 'query',
+        queryKind: 'sku_lookup',
+        queryTarget: qSku?.sku.name || raw,
+        cleanedTranscript: raw,
+        selfCorrectionApplied: null,
+        items: [],
+        paymentMode: 'sale_cash',
+        customer: null,
+        confidenceFlags: [],
+      };
+    }
   }
 
   // Apply mid-sentence self-corrections before parsing sales / khata

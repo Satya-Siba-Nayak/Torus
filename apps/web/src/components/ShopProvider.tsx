@@ -11,13 +11,11 @@ import React, {
 import type {
   AiModeStatus,
   McpTraceEvent,
-  MorningBriefingPayload,
   RestockOrderGroup,
   VoiceCommandResponse,
 } from '@torus/shared';
 import {
   fetchDashboard,
-  fetchMorningBriefing,
   generateRestockOrders,
   resetDemoData,
   runVoiceCommand,
@@ -38,6 +36,15 @@ const DEFAULT_AI: AiModeStatus = {
   llmProvider: 'Deterministic Hinglish Parser',
 };
 
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  timestamp: string;
+  response?: VoiceCommandResponse;
+  isError?: boolean;
+}
+
 interface ShopContextValue {
   dashboard: DashboardData | null;
   loading: boolean;
@@ -45,9 +52,8 @@ interface ShopContextValue {
   aiStatus: AiModeStatus;
   traces: McpTraceEvent[];
   sseConnected: boolean;
-  lastVoiceResponse: VoiceCommandResponse | null;
-  briefing: MorningBriefingPayload | null;
-  briefingLoading: boolean;
+  messages: ChatMessage[];
+  clearMessages: () => void;
   restockGroups: RestockOrderGroup[];
   restockLoading: boolean;
   drawerOpen: boolean;
@@ -57,10 +63,9 @@ interface ShopContextValue {
   toast: string | null;
   showToast: (msg: string) => void;
   refreshDashboard: () => Promise<void>;
-  executeVoiceTranscript: (transcript: string) => Promise<VoiceCommandResponse | null>;
-  executeVoiceAudio: (audioBase64: string, mimeType: string) => Promise<VoiceCommandResponse | null>;
+  sendChatCommand: (transcript: string) => Promise<VoiceCommandResponse | null>;
+  sendAudioCommand: (audioBase64: string, mimeType: string) => Promise<VoiceCommandResponse | null>;
   handleUndo: (transactionId?: number) => Promise<void>;
-  handleRunBriefing: () => Promise<MorningBriefingPayload | null>;
   handleGenerateRestock: () => Promise<RestockOrderGroup[]>;
   handleResetDemo: () => Promise<void>;
   updateAiStatus: (nextAi: AiModeStatus) => void;
@@ -68,15 +73,17 @@ interface ShopContextValue {
 
 const ShopContext = createContext<ShopContextValue | null>(null);
 
+function nowTimeLabel(): string {
+  return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
 export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [briefingLoading, setBriefingLoading] = useState(false);
   const [restockLoading, setRestockLoading] = useState(false);
 
-  const [lastVoiceResponse, setLastVoiceResponse] = useState<VoiceCommandResponse | null>(null);
-  const [briefing, setBriefing] = useState<MorningBriefingPayload | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [restockGroups, setRestockGroups] = useState<RestockOrderGroup[]>([]);
 
   const [traces, setTraces] = useState<McpTraceEvent[]>([]);
@@ -89,7 +96,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     setToast(msg);
     setTimeout(() => {
       setToast((cur) => (cur === msg ? null : cur));
-    }, 3600);
+    }, 3500);
   }, []);
 
   const refreshDashboard = useCallback(async () => {
@@ -127,44 +134,89 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, []);
 
-  const executeVoiceTranscript = useCallback(
+  const clearMessages = useCallback(() => {
+    setMessages([]);
+  }, []);
+
+  const sendChatCommand = useCallback(
     async (transcript: string): Promise<VoiceCommandResponse | null> => {
+      const clean = transcript.trim();
+      if (!clean) return null;
+
+      const userMsg: ChatMessage = {
+        id: `u_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        role: 'user',
+        text: clean,
+        timestamp: nowTimeLabel(),
+      };
+      setMessages((prev) => [...prev, userMsg]);
       setBusy(true);
+
       try {
-        const res = await runVoiceCommand({ transcript });
-        setLastVoiceResponse(res);
-        if (res.briefing) {
-          setBriefing(res.briefing);
-          speakText(res.briefing.spoken_script, res.briefing.audio_base64);
-        }
+        const res = await runVoiceCommand({ transcript: clean });
         if (res.restockGroups) {
           setRestockGroups(res.restockGroups);
         }
+        if (res.briefing) {
+          speakText(res.briefing.spoken_script, res.briefing.audio_base64);
+        }
+        const assistantMsg: ChatMessage = {
+          id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          role: 'assistant',
+          text: res.spokenReply,
+          timestamp: nowTimeLabel(),
+          response: res,
+        };
+        setMessages((prev) => [...prev, assistantMsg]);
         await refreshDashboard();
         return res;
       } catch (err) {
-        showToast(err instanceof Error ? err.message : String(err));
+        const errText = err instanceof Error ? err.message : String(err);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `e_${Date.now()}`,
+            role: 'assistant',
+            text: `Could not complete that request: ${errText}`,
+            timestamp: nowTimeLabel(),
+            isError: true,
+          },
+        ]);
         return null;
       } finally {
         setBusy(false);
       }
     },
-    [refreshDashboard, showToast]
+    [refreshDashboard]
   );
 
-  const executeVoiceAudio = useCallback(
+  const sendAudioCommand = useCallback(
     async (audioBase64: string, mimeType: string): Promise<VoiceCommandResponse | null> => {
       setBusy(true);
       try {
         const res = await runVoiceCommand({ audioBase64, mimeType });
-        setLastVoiceResponse(res);
-        if (res.briefing) {
-          setBriefing(res.briefing);
-          speakText(res.briefing.spoken_script, res.briefing.audio_base64);
-        }
         if (res.restockGroups) {
           setRestockGroups(res.restockGroups);
         }
+        if (res.briefing) {
+          speakText(res.briefing.spoken_script, res.briefing.audio_base64);
+        }
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `u_${Date.now()}_v`,
+            role: 'user',
+            text: res.transcript,
+            timestamp: nowTimeLabel(),
+          },
+          {
+            id: `a_${Date.now()}_v`,
+            role: 'assistant',
+            text: res.spokenReply,
+            timestamp: nowTimeLabel(),
+            response: res,
+          },
+        ]);
         await refreshDashboard();
         return res;
       } catch (err) {
@@ -183,19 +235,15 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await undoTransaction(transactionId);
         showToast(res.summary);
-        setLastVoiceResponse((prev) =>
-          prev
-            ? {
-                ...prev,
-                confirmationCard: {
-                  title: 'Entry Rolled Back',
-                  subtitle: res.summary,
-                  confidenceFlags: [],
-                  canUndo: false,
-                },
-              }
-            : null
-        );
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a_undo_${Date.now()}`,
+            role: 'assistant',
+            text: res.summary,
+            timestamp: nowTimeLabel(),
+          },
+        ]);
         await refreshDashboard();
       } catch (err) {
         showToast(err instanceof Error ? err.message : String(err));
@@ -205,21 +253,6 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     },
     [refreshDashboard, showToast]
   );
-
-  const handleRunBriefing = useCallback(async () => {
-    setBriefingLoading(true);
-    try {
-      const res = await fetchMorningBriefing();
-      setBriefing(res.briefing);
-      await refreshDashboard();
-      return res.briefing;
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
-      return null;
-    } finally {
-      setBriefingLoading(false);
-    }
-  }, [refreshDashboard, showToast]);
 
   const handleGenerateRestock = useCallback(async () => {
     setRestockLoading(true);
@@ -241,12 +274,11 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     setBusy(true);
     try {
       await resetDemoData();
-      setLastVoiceResponse(null);
-      setBriefing(null);
+      setMessages([]);
       setRestockGroups([]);
       setTraces([]);
       await refreshDashboard();
-      showToast('Demo data reset to clean 20-SKU Kirana baseline.');
+      showToast('Demo data reset to fresh 20-SKU baseline.');
     } finally {
       setBusy(false);
     }
@@ -272,9 +304,8 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       aiStatus: dashboard?.ai ?? DEFAULT_AI,
       traces,
       sseConnected,
-      lastVoiceResponse,
-      briefing,
-      briefingLoading,
+      messages,
+      clearMessages,
       restockGroups,
       restockLoading,
       drawerOpen,
@@ -284,10 +315,9 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       toast,
       showToast,
       refreshDashboard,
-      executeVoiceTranscript,
-      executeVoiceAudio,
+      sendChatCommand,
+      sendAudioCommand,
       handleUndo,
-      handleRunBriefing,
       handleGenerateRestock,
       handleResetDemo,
       updateAiStatus,
@@ -298,9 +328,8 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       busy,
       traces,
       sseConnected,
-      lastVoiceResponse,
-      briefing,
-      briefingLoading,
+      messages,
+      clearMessages,
       restockGroups,
       restockLoading,
       drawerOpen,
@@ -308,10 +337,9 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       toast,
       showToast,
       refreshDashboard,
-      executeVoiceTranscript,
-      executeVoiceAudio,
+      sendChatCommand,
+      sendAudioCommand,
       handleUndo,
-      handleRunBriefing,
       handleGenerateRestock,
       handleResetDemo,
       updateAiStatus,
