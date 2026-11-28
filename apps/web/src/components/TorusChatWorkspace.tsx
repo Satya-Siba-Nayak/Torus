@@ -25,24 +25,24 @@ import { speakText } from '@/lib/api';
 
 const SUGGESTION_PILLS = [
   {
-    label: 'Morning Briefing',
+    label: 'Daily Briefing',
     prompt: 'Aaj kya dhyan rakhna hai?',
   },
   {
-    label: 'Bill Sharma ji (FEFO override)',
+    label: 'Credit Sale (Fresh Batch)',
     prompt:
       'Sharma ji ko teen nahi do aaj wala Amul doodh aur ek darjan ande khate mein likh do',
   },
   {
-    label: '2 paav chawal + 1 patta shampoo',
+    label: 'Mixed Units Cash Sale',
     prompt: '2 paav basmati chawal aur 1 patta Clinic Plus shampoo cash',
   },
   {
-    label: 'Check Amul milk stock',
+    label: 'Check Milk Stock',
     prompt: 'Amul doodh kitna bacha hai?',
   },
   {
-    label: 'WhatsApp Restock',
+    label: 'Draft Restock Orders',
     prompt: 'WhatsApp restock order bana do',
   },
   {
@@ -88,10 +88,10 @@ function InlineBriefingCard({
     <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.06]">
         <div>
-          <div className="text-xs font-semibold text-zinc-100">Morning Briefing</div>
+          <div className="text-xs font-semibold text-zinc-100">Daily Briefing</div>
           <div className="text-[11px] text-zinc-500">
             {briefing.expiring_tomorrow.length} expiring tomorrow · {briefing.low_stock.length} low
-            stock · ₹{briefing.total_khata_outstanding.toLocaleString('en-IN')} Khata due
+            stock · ₹{briefing.total_khata_outstanding.toLocaleString('en-IN')} receivables
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -592,7 +592,7 @@ export function TorusChatWorkspace() {
       };
 
       setListening(true);
-      setMicNote('Listening (Hinglish / English)...');
+      setMicNote('Listening...');
       rec.start();
     } catch {
       setListening(false);
@@ -633,7 +633,7 @@ export function TorusChatWorkspace() {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask Torus anything or speak a bill in Hinglish..."
+          placeholder="Message Torus or tap mic to speak..."
           className="flex-1 bg-transparent py-2 text-[14px] text-zinc-100 placeholder-zinc-500 focus:outline-none min-w-0"
         />
 
@@ -696,7 +696,7 @@ export function TorusChatWorkspace() {
             <span className="font-mono tabular-nums text-zinc-200">
               ₹{pulse.khataDue.toLocaleString('en-IN')}
             </span>
-            <span>Khata due</span>
+            <span>receivables</span>
           </Link>
         </div>
 
@@ -731,11 +731,11 @@ export function TorusChatWorkspace() {
                 </svg>
               </div>
               <h1 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-zinc-100">
-                {greeting}. What&apos;s on the counter?
+                {greeting}. How can I help?
               </h1>
               <p className="text-xs sm:text-[13px] text-zinc-500">
-                Speak or type in Hinglish or English to bill items, check stock, update Khata, get
-                your morning briefing, or draft WhatsApp restock orders.
+                Speak or type naturally to log sales, check stock, update customer balances, get
+                your daily briefing, or draft supplier restock orders.
               </p>
             </div>
 

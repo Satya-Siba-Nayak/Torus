@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import {
   Boxes,
   FileScan,
+  LayoutDashboard,
   Menu,
   MessageSquare,
   ReceiptText,
@@ -53,7 +54,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const lowStockCount = skus.filter((s) => s.is_low_stock).length;
 
   const workspaceNav: NavItem[] = [
-    { href: '/', label: 'Assistant', icon: MessageSquare },
+    { href: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { href: '/assistant', label: 'Assistant', icon: MessageSquare },
     {
       href: '/inventory',
       label: 'Inventory',

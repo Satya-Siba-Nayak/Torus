@@ -148,7 +148,7 @@ export default function InventoryPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter SKU, supplier, Hinglish..."
+              placeholder="Search SKU, brand, supplier..."
               className="w-full rounded-lg border border-white/[0.07] bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
             />
           </div>
@@ -274,8 +274,8 @@ export default function InventoryPage() {
                       <tr className="bg-[#0D0D10]">
                         <td colSpan={6} className="px-4 py-3 pl-10">
                           <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500 mb-2">
-                            FEFO Batch Queue (Deducted top-to-bottom unless &ldquo;aaj wala&rdquo;
-                            override spoken)
+                            FEFO Batch Queue (Deducted earliest-expiry first unless fresh-batch
+                            override requested)
                           </div>
                           {sku.batches.length === 0 ? (
                             <div className="text-xs text-rose-400">No active stock batches.</div>

@@ -117,7 +117,7 @@ export default function CrmKhataPage() {
   const buildReminderUrl = () => {
     if (!activeCustomer) return '#';
     const digits = activeCustomer.phone.replace(/[^0-9]/g, '');
-    const msg = `Namaste ${activeCustomer.name} 🙏\nPayment reminder: Aapka current Khata balance ₹${activeCustomer.khata_balance.toLocaleString('en-IN')} hai.\nSuvidha anusar UPI ya counter pe settle kar dijiye. Dhanyavaad!`;
+    const msg = `Hi ${activeCustomer.name}, friendly payment reminder from Torus Store: your current account balance is ₹${activeCustomer.khata_balance.toLocaleString('en-IN')}. Please settle via UPI or at the counter when convenient. Thank you!`;
     return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
   };
 
@@ -127,10 +127,10 @@ export default function CrmKhataPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
-            Khata CRM &amp; Customers
+            Customers &amp; Credit
           </h1>
           <p className="mt-1 text-xs text-zinc-500">
-            Manage neighborhood credit accounts, settle udhaar via MCP, and send WhatsApp reminders
+            Manage regular customer accounts, record payments, and send WhatsApp balance reminders
           </p>
         </div>
         <button
@@ -146,7 +146,7 @@ export default function CrmKhataPage() {
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 rounded-xl border border-white/[0.07] bg-[#121216] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Total Khata Receivables</div>
+          <div className="text-[11px] text-zinc-500">Total Receivables</div>
           <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
             ₹{totals.outstanding.toLocaleString('en-IN')}
           </div>
@@ -410,7 +410,7 @@ export default function CrmKhataPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
           <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-zinc-100">New Khata Customer</h2>
+              <h2 className="text-sm font-semibold text-zinc-100">New Customer Account</h2>
               <button
                 type="button"
                 onClick={() => setAddModalOpen(false)}

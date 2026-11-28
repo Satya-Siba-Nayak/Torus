@@ -117,28 +117,28 @@ async function buildMorningBriefing(
 
   const expSummary =
     exp.length > 0
-      ? `Kal expire hone wale ${exp.length} batch hain: ${exp
+      ? `${exp.length} batch${exp.length > 1 ? 'es' : ''} expiring tomorrow: ${exp
           .slice(0, 3)
           .map((e) => `${e.qty_remaining} ${e.base_unit} ${e.sku_name.split(' ').slice(0, 3).join(' ')}`)
-          .join(', ')}. Inhe pehle counter pe bechiye.`
-      : 'Kal koi bhi batch expire nahi ho raha.';
+          .join(', ')}. Prioritize selling these first.`
+      : 'No batches are expiring tomorrow.';
 
   const lowSummary =
     low.length > 0
-      ? `${low.length} item low stock mein hain, jaise ${low
+      ? `${low.length} item${low.length > 1 ? 's are' : ' is'} below reorder threshold, including ${low
           .slice(0, 3)
-          .map((l) => `${l.sku_name.split(' ').slice(0, 2).join(' ')} (sirf ${l.total_stock} ${l.base_unit})`)
+          .map((l) => `${l.sku_name.split(' ').slice(0, 2).join(' ')} (${l.total_stock} ${l.base_unit} left)`)
           .join(', ')}.`
-      : 'Sabhi zaroori items stock mein hain.';
+      : 'All staple items are well stocked.';
 
   const deadSummary =
     dead.length > 0
-      ? `${dead.length} dead stock items 30 din se nahi bike (${dead
-          .map((d) => `${d.sku_name.split(' ').slice(0, 2).join(' ')} ₹${d.tied_up_capital}`)
-          .join(', ')}) — discount bundle lagaiye.`
-      : 'Koi 30-day dead stock nahi hai.';
+      ? `${dead.length} slow-moving items haven't sold in 30+ days (${dead
+          .map((d) => `${d.sku_name.split(' ').slice(0, 2).join(' ')} — ₹${d.tied_up_capital}`)
+          .join(', ')}). Consider discounting or bundling them.`
+      : 'No slow-moving dead stock over 30 days.';
 
-  const spokenScript = `Suprabhat Seth ji! Aaj ka Morning Galla Briefing: ${expSummary} ${lowSummary} ${deadSummary} Total Khata baaki ₹${Math.round(totalKhata)} hai.`;
+  const spokenScript = `Daily Store Briefing: ${expSummary} ${lowSummary} ${deadSummary} Total customer receivables stand at ₹${Math.round(totalKhata).toLocaleString('en-IN')}.`;
 
   let audioBase64: string | null = null;
   let ttsProvider: 'sarvam_bulbul_v4_flash' | 'browser_web_speech' = 'browser_web_speech';
@@ -152,7 +152,7 @@ async function buildMorningBriefing(
   return {
     briefing: {
       generated_at: new Date().toISOString(),
-      greeting_hinglish: 'Suprabhat! Aaj ka Galla & Inventory Briefing',
+      greeting_hinglish: 'Daily Store Briefing',
       spoken_script: spokenScript,
       expiring_tomorrow: exp,
       low_stock: low,

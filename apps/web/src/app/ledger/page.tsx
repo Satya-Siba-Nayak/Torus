@@ -31,11 +31,11 @@ export default function TransactionsLedgerPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
-          Transactions &amp; Galla Ledger
+          Transactions
         </h1>
         <p className="mt-1 text-xs text-zinc-500">
-          Complete audit log of Cash, UPI, Khata sales, payments, and supplier bill ingestions with
-          1-click atomic rollback
+          Complete audit log of Cash, UPI, Credit sales, payments, and supplier stock receipts with
+          1-click rollback
         </p>
       </div>
 
@@ -46,9 +46,9 @@ export default function TransactionsLedgerPage() {
             { id: 'all', label: 'All' },
             { id: 'sale_cash', label: 'Cash' },
             { id: 'sale_upi', label: 'UPI' },
-            { id: 'sale_khata', label: 'Khata Sale' },
-            { id: 'khata_payment', label: 'Khata Payment' },
-            { id: 'bill_ingest', label: 'Bill Ingest' },
+            { id: 'sale_khata', label: 'Credit Sale' },
+            { id: 'khata_payment', label: 'Payment' },
+            { id: 'bill_ingest', label: 'Stock Receipt' },
           ].map((tab) => (
             <button
               key={tab.id}
