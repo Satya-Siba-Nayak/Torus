@@ -192,3 +192,30 @@ CREATE TABLE IF NOT EXISTS cctv_alerts (
 
 CREATE INDEX IF NOT EXISTS idx_cctv_events_created ON cctv_events(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cctv_alerts_status ON cctv_alerts(status, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS employees (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS employee_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS fridges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  location TEXT NOT NULL,
+  target_min REAL NOT NULL,
+  target_max REAL NOT NULL,
+  temperature_c REAL NOT NULL,
+  door_open INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_employee_logs_created ON employee_logs(created_at DESC);

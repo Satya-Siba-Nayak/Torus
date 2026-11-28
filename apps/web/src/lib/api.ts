@@ -284,6 +284,70 @@ export function payInvoice(id: number): Promise<{ ok: boolean; summary: string }
   return apiFetch(`/api/invoices/${id}/pay`, { method: 'POST', body: '{}' });
 }
 
+export interface StaffMember {
+  id: number;
+  name: string;
+  role: string;
+  status: 'in' | 'out' | 'none';
+  last_at: string | null;
+}
+
+export interface StaffLog {
+  id: number;
+  employee_id: number;
+  name: string;
+  role: string;
+  action: 'in' | 'out';
+  created_at: string;
+}
+
+export interface StaffBoard {
+  employees: StaffMember[];
+  logs: StaffLog[];
+}
+
+export interface FridgeUnit {
+  id: number;
+  name: string;
+  location: string;
+  target_min: number;
+  target_max: number;
+  temperature_c: number;
+  door_open: boolean;
+  updated_at: string;
+  alert: string | null;
+}
+
+export function fetchStaff(): Promise<StaffBoard> {
+  return apiFetch('/api/addons/staff', { method: 'GET' });
+}
+
+export function addStaffMember(name: string, role: string): Promise<StaffBoard & { ok: boolean }> {
+  return apiFetch('/api/addons/staff', { method: 'POST', body: JSON.stringify({ name, role }) });
+}
+
+export function punchStaff(id: number, action: 'in' | 'out'): Promise<StaffBoard & { ok: boolean }> {
+  return apiFetch(`/api/addons/staff/${id}/punch`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  });
+}
+
+export function fetchFridges(): Promise<{ fridges: FridgeUnit[] }> {
+  return apiFetch('/api/addons/fridges', { method: 'GET' });
+}
+
+export function readFridges(): Promise<{ ok: boolean; fridges: FridgeUnit[] }> {
+  return apiFetch('/api/addons/fridges/read', { method: 'POST', body: '{}' });
+}
+
+export function setFridgeDoor(id: number, open: boolean): Promise<{ ok: boolean; fridges: FridgeUnit[] }> {
+  return apiFetch(`/api/addons/fridges/${id}/door`, {
+    method: 'POST',
+    body: JSON.stringify({ open }),
+  });
+}
+
 export function fetchCctv(): Promise<CctvSnapshot> {
   return apiFetch('/api/addons/cctv', { method: 'GET' });
 }

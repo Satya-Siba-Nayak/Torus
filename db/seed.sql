@@ -1,6 +1,9 @@
 -- Torus KiranaOS Seed Data (20 realistic Indian Kirana SKUs, multi-batch perishables, dead stock, suppliers, Khata customers)
 -- Uses relative SQLite date('now', ...) expressions so demo dates stay fresh in both local SQLite and Cloudflare D1.
 
+DELETE FROM employee_logs;
+DELETE FROM employees;
+DELETE FROM fridges;
 DELETE FROM cctv_alerts;
 DELETE FROM cctv_events;
 DELETE FROM cctv_zones;
@@ -162,3 +165,21 @@ INSERT INTO cctv_events (camera_id, zone_id, track_label, event_type, dwell_seco
 
 INSERT INTO cctv_alerts (camera_id, zone_id, track_label, sku_id, sku_name, status, reason, transaction_id, created_at) VALUES
   (3, 6, 'Visitor D', 12, 'Maggi 2-Minute Masala Noodles 70g', 'open', 'Picked Maggi from the rack and left through the door with no matching counter bill.', NULL, datetime('now', '-2 minutes'));
+
+INSERT INTO employees (id, name, role) VALUES
+  (1, 'Ramesh', 'Counter'),
+  (2, 'Sunita', 'Billing'),
+  (3, 'Imran', 'Stock');
+
+INSERT INTO employee_logs (employee_id, action, created_at) VALUES
+  (1, 'in', datetime('now', '-8 hours')),
+  (1, 'out', datetime('now', '-3 hours')),
+  (1, 'in', datetime('now', '-2 hours')),
+  (2, 'in', datetime('now', '-7 hours')),
+  (3, 'in', datetime('now', '-6 hours')),
+  (3, 'out', datetime('now', '-40 minutes'));
+
+INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open) VALUES
+  (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0),
+  (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1),
+  (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0);

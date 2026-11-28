@@ -42,6 +42,7 @@ import { synthesizeWithBulbulV4Flash, transcribeWithSarvamDictate } from './ai/s
 import { McpOrchestratorClient, type McpEndpointsConfig } from './mcp-client.js';
 import { clearTraceHistory, getTraceHistory, subscribeTrace } from './trace-bus.js';
 import { loadCctvSnapshot, runCctvScan, setCctvAlertStatus } from './addons/cctv.js';
+import { addEmployee, loadFridges, loadStaff, punchEmployee, readFridgeSensors, setFridgeDoor } from './addons/shop-ops.js';
 
 export interface AppFactoryOptions {
   getDb: () => DbAdapter;
@@ -1893,6 +1894,54 @@ export function createApp(options: AppFactoryOptions) {
     const alert = await setCctvAlertStatus(db, id, status);
     if (!alert) return c.json({ ok: false, error: 'Alert not found' }, 404);
     return c.json({ ok: true, alert, snapshot: await loadCctvSnapshot(db) });
+  });
+
+  app.get('/api/addons/staff', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    return c.json(await loadStaff(db));
+  });
+
+  app.post('/api/addons/staff', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as { name?: string; role?: string };
+    try {
+      return c.json({ ok: true, ...(await addEmployee(db, body.name || '', body.role || 'Staff')) });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : 'Could not add employee' }, 400);
+    }
+  });
+
+  app.post('/api/addons/staff/:id/punch', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as { action?: string };
+    const action = body.action === 'out' ? 'out' : 'in';
+    const board = await punchEmployee(db, Number(c.req.param('id')), action);
+    if (!board) return c.json({ ok: false, error: 'Employee not found' }, 404);
+    return c.json({ ok: true, ...board });
+  });
+
+  app.get('/api/addons/fridges', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    return c.json({ fridges: await loadFridges(db) });
+  });
+
+  app.post('/api/addons/fridges/read', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    return c.json({ ok: true, fridges: await readFridgeSensors(db) });
+  });
+
+  app.post('/api/addons/fridges/:id/door', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as { open?: boolean };
+    const fridges = await setFridgeDoor(db, Number(c.req.param('id')), Boolean(body.open));
+    if (!fridges) return c.json({ ok: false, error: 'Fridge not found' }, 404);
+    return c.json({ ok: true, fridges });
   });
 
   // --- One-Click Reset Demo Data ---

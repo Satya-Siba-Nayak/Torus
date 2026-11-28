@@ -2,10 +2,9 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   Boxes,
-  Cctv,
   ExternalLink,
   FileScan,
   FileSpreadsheet,
@@ -17,6 +16,7 @@ import {
   RotateCcw,
   Settings,
   ShoppingBag,
+  Store,
   Terminal,
   Truck,
   Users,
@@ -26,6 +26,7 @@ import { FloatingAssistantWidget } from '@/components/FloatingAssistantWidget';
 import { GlassBoxDrawer } from '@/components/GlassBoxDrawer';
 import { SettingsModal } from '@/components/SettingsModal';
 import { useShop } from '@/components/ShopProvider';
+import { ADDON_CATALOG, removeAddon, useInstalledAddons, type AddonId } from '@/lib/addon-catalog';
 
 interface NavItem {
   href: string;
@@ -33,11 +34,14 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   badge?: string | number;
   alertDot?: boolean;
+  addonId?: AddonId;
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
+  const router = useRouter();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const installedAddonIds = useInstalledAddons();
 
   const {
     dashboard,
@@ -108,8 +112,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       badge: lowStockCount || undefined,
     },
     { href: '/topology', label: 'MCP Topology', icon: Network },
-    { href: '/addons', label: 'Addons', icon: Cctv },
+    { href: '/addons', label: 'Marketplace', icon: Store },
   ];
+
+  const installedNav: NavItem[] = ADDON_CATALOG.filter((addon) =>
+    installedAddonIds.includes(addon.id)
+  ).map((addon) => ({
+    href: addon.href,
+    label: addon.sidebarLabel,
+    icon: addon.icon,
+    addonId: addon.id,
+  }));
 
   const isActive = (href: string) => {
     const clean = pathname.replace(/\/+$/, '') || '/';
@@ -132,7 +145,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Link
               href={item.href}
               onClick={() => setMobileNavOpen(false)}
-              className={`flex flex-1 items-center justify-between rounded-lg px-2.5 py-2 pr-8 text-[13px] font-medium transition-colors ${
+              className={`flex flex-1 items-center justify-between rounded-lg px-2.5 py-2 ${
+                item.addonId ? 'pr-14' : 'pr-8'
+              } text-[13px] font-medium transition-colors ${
                 active
                   ? 'bg-white/[0.08] text-zinc-50'
                   : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
@@ -156,6 +171,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               </span>
             </Link>
+            {item.addonId && (
+              <button
+                type="button"
+                onClick={() => {
+                  const id = item.addonId;
+                  if (!id) return;
+                  removeAddon(id);
+                  const clean = pathname.replace(/\/+$/, '') || '/';
+                  if (clean === item.href) router.push('/addons');
+                  setMobileNavOpen(false);
+                }}
+                title={`Remove ${item.label}`}
+                aria-label={`Remove ${item.label}`}
+                className="absolute right-7 rounded p-1 text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100 cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => openInSeparateWindow(e, item.href)}
@@ -222,6 +255,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           {renderNavList(supplyNav)}
         </div>
+
+        {installedNav.length > 0 && (
+          <div>
+            <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+              Installed
+            </div>
+            {renderNavList(installedNav)}
+          </div>
+        )}
       </nav>
 
       {/* Bottom Controls */}
