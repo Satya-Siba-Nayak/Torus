@@ -7,8 +7,10 @@ export interface WorkerEnv {
   SARVAM_API_KEY?: string;
   GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
   GEMINI_MODEL?: string;
   GROQ_MODEL?: string;
+  OPENROUTER_MODEL?: string;
 }
 
 export default {
@@ -48,8 +50,10 @@ export default {
         sarvamApiKey: env.SARVAM_API_KEY,
         geminiApiKey: env.GEMINI_API_KEY,
         groqApiKey: env.GROQ_API_KEY,
+        openrouterApiKey: env.OPENROUTER_API_KEY,
         geminiModel: env.GEMINI_MODEL || 'gemini-3.8-flash',
         groqModel: env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+        openrouterModel: env.OPENROUTER_MODEL || 'openrouter/free',
       },
     });
 

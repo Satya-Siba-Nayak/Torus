@@ -30,6 +30,7 @@ const DEFAULT_AI: AiModeStatus = {
   hasSarvamKey: false,
   hasGeminiKey: false,
   hasGroqKey: false,
+  hasOpenRouterKey: false,
   sttProvider: 'Browser Web Speech API',
   ttsProvider: 'Browser SpeechSynthesis',
   ocrProvider: 'Demo Bill Parser',

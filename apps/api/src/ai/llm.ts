@@ -269,3 +269,90 @@ export async function planWithGroq(
     clearTimeout(timer);
   }
 }
+
+export const OPENROUTER_FREE_TOOL_MODELS = [
+  'openrouter/free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'google/gemma-4-31b-it:free',
+] as const;
+
+export async function planWithOpenRouter(
+  transcript: string,
+  skus: SkuRecord[],
+  customers: KhataCustomer[],
+  apiKey: string,
+  model = 'openrouter/free'
+): Promise<LlmPlannedAction | null> {
+  const candidates = Array.from(
+    new Set([model, ...OPENROUTER_FREE_TOOL_MODELS].filter(Boolean))
+  );
+
+  let lastErr: Error | null = null;
+
+  for (const candidateModel of candidates) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'HTTP-Referer': 'https://torus.workers.dev',
+          'X-Title': 'Torus',
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: candidateModel,
+          temperature: 0.1,
+          tool_choice: 'auto',
+          messages: [
+            { role: 'system', content: buildSystemPrompt(skus, customers) },
+            { role: 'user', content: transcript },
+          ],
+          tools: TOOL_DECLARATIONS.map((t) => ({
+            type: 'function',
+            function: t,
+          })),
+        }),
+      });
+
+      if (!res.ok) {
+        lastErr = new Error(`OpenRouter (${candidateModel}) HTTP ${res.status}`);
+        if ([400, 404, 429, 500, 502, 503, 504].includes(res.status)) {
+          continue;
+        }
+        throw lastErr;
+      }
+
+      const json = (await res.json()) as {
+        model?: string;
+        choices?: Array<{
+          message?: {
+            tool_calls?: Array<{ function?: { name: string; arguments: string } }>;
+          };
+        }>;
+      };
+      const call = json.choices?.[0]?.message?.tool_calls?.[0]?.function;
+      if (!call) continue;
+
+      let args: Record<string, unknown> = {};
+      try {
+        args = JSON.parse(call.arguments || '{}');
+      } catch {
+        args = {};
+      }
+      const actualModel = json.model || candidateModel;
+      return mapToolCallToPlan(call.name, args, `openrouter:${actualModel}`);
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (lastErr) throw lastErr;
+  return null;
+}

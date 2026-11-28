@@ -245,8 +245,11 @@ export interface RuntimeAiSettings {
   sarvamApiKey?: string;
   geminiApiKey?: string;
   groqApiKey?: string;
+  openrouterApiKey?: string;
   geminiModel?: string;
   groqModel?: string;
+  openrouterModel?: string;
+  preferredProvider?: 'auto' | 'gemini' | 'groq' | 'openrouter';
 }
 
 export interface AiModeStatus {
@@ -254,6 +257,7 @@ export interface AiModeStatus {
   hasSarvamKey: boolean;
   hasGeminiKey: boolean;
   hasGroqKey: boolean;
+  hasOpenRouterKey: boolean;
   sttProvider: string;
   ttsProvider: string;
   ocrProvider: string;

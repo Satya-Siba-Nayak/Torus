@@ -17,6 +17,7 @@
   ],
   "vars": {
     "GEMINI_MODEL": "gemini-3.8-flash",
-    "GROQ_MODEL": "llama-3.3-70b-versatile"
+    "GROQ_MODEL": "llama-3.3-70b-versatile",
+    "OPENROUTER_MODEL": "openrouter/free"
   }
 }

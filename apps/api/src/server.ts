@@ -29,8 +29,10 @@ const app = createApp({
     sarvamApiKey: process.env.SARVAM_API_KEY,
     geminiApiKey: process.env.GEMINI_API_KEY,
     groqApiKey: process.env.GROQ_API_KEY,
+    openrouterApiKey: process.env.OPENROUTER_API_KEY,
     geminiModel: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
     groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
+    openrouterModel: process.env.OPENROUTER_MODEL || 'openrouter/free',
   },
 });
 

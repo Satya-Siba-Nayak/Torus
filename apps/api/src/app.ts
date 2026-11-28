@@ -32,7 +32,12 @@ import {
 } from '@torus/shared';
 import { BUNDLED_SAMPLE_BILLS, parseSupplierBill } from './ai/bill-ocr.js';
 import { parseHinglishCommand } from './ai/hinglish-parser.js';
-import { planWithGemini, planWithGroq, type LlmPlannedAction } from './ai/llm.js';
+import {
+  planWithGemini,
+  planWithGroq,
+  planWithOpenRouter,
+  type LlmPlannedAction,
+} from './ai/llm.js';
 import { synthesizeWithBulbulV4Flash, transcribeWithSarvamDictate } from './ai/sarvam.js';
 import { McpOrchestratorClient, type McpEndpointsConfig } from './mcp-client.js';
 import { clearTraceHistory, getTraceHistory, subscribeTrace } from './trace-bus.js';
@@ -67,10 +72,19 @@ function resolveAiSettings(
     runtimeOverrides.groqApiKey ||
     envSettings?.groqApiKey ||
     '';
+  const openrouterApiKey =
+    headers.get('x-openrouter-key')?.trim() ||
+    runtimeOverrides.openrouterApiKey ||
+    envSettings?.openrouterApiKey ||
+    '';
+  const preferredHeader = headers.get('x-preferred-provider')?.trim() as
+    | RuntimeAiSettings['preferredProvider']
+    | undefined;
   return {
     sarvamApiKey: sarvamApiKey || undefined,
     geminiApiKey: geminiApiKey || undefined,
     groqApiKey: groqApiKey || undefined,
+    openrouterApiKey: openrouterApiKey || undefined,
     geminiModel:
       headers.get('x-gemini-model')?.trim() ||
       runtimeOverrides.geminiModel ||
@@ -81,6 +95,13 @@ function resolveAiSettings(
       runtimeOverrides.groqModel ||
       envSettings?.groqModel ||
       'llama-3.3-70b-versatile',
+    openrouterModel:
+      headers.get('x-openrouter-model')?.trim() ||
+      runtimeOverrides.openrouterModel ||
+      envSettings?.openrouterModel ||
+      'openrouter/free',
+    preferredProvider:
+      preferredHeader || runtimeOverrides.preferredProvider || envSettings?.preferredProvider || 'auto',
   };
 }
 
@@ -88,21 +109,34 @@ function computeAiStatus(settings: RuntimeAiSettings): AiModeStatus {
   const hasSarvamKey = Boolean(settings.sarvamApiKey);
   const hasGeminiKey = Boolean(settings.geminiApiKey);
   const hasGroqKey = Boolean(settings.groqApiKey);
-  const isLive = hasSarvamKey || hasGeminiKey || hasGroqKey;
+  const hasOpenRouterKey = Boolean(settings.openrouterApiKey);
+  const isLive = hasSarvamKey || hasGeminiKey || hasGroqKey || hasOpenRouterKey;
+
+  let llmProvider = 'Built-in Fast Engine';
+  if (settings.preferredProvider === 'openrouter' && hasOpenRouterKey) {
+    llmProvider = `OpenRouter (${settings.openrouterModel || 'openrouter/free'})`;
+  } else if (settings.preferredProvider === 'groq' && hasGroqKey) {
+    llmProvider = `Groq ${settings.groqModel || 'llama-3.3-70b-versatile'}`;
+  } else if (hasGeminiKey) {
+    llmProvider = `${settings.geminiModel || 'gemini-3.8-flash'}${
+      hasOpenRouterKey ? ' + OpenRouter' : hasGroqKey ? ' + Groq' : ''
+    }`;
+  } else if (hasOpenRouterKey) {
+    llmProvider = `OpenRouter (${settings.openrouterModel || 'openrouter/free'})`;
+  } else if (hasGroqKey) {
+    llmProvider = `Groq ${settings.groqModel || 'llama-3.3-70b-versatile'}`;
+  }
 
   return {
     mode: isLive ? 'live_ai' : 'zero_key_demo',
     hasSarvamKey,
     hasGeminiKey,
     hasGroqKey,
+    hasOpenRouterKey,
     sttProvider: hasSarvamKey ? 'Sarvam Dictate (Custom Vocab)' : 'Browser Web Speech API',
     ttsProvider: hasSarvamKey ? 'Sarvam Bulbul v4 Flash' : 'Browser SpeechSynthesis',
-    ocrProvider: hasSarvamKey ? 'Sarvam Extract OCR' : 'Zero-Key Demo Bill Parser',
-    llmProvider: hasGeminiKey
-      ? `${settings.geminiModel || 'gemini-3.8-flash'}${hasGroqKey ? ' + Groq' : ''}`
-      : hasGroqKey
-        ? `Groq ${settings.groqModel || 'llama-3.3-70b-versatile'}`
-        : 'Built-in Fast Engine',
+    ocrProvider: hasSarvamKey ? 'Sarvam Extract OCR' : 'Demo Bill Parser',
+    llmProvider,
   };
 }
 
@@ -253,6 +287,8 @@ export function createApp(options: AppFactoryOptions) {
       ai: computeAiStatus(settings),
       geminiModel: settings.geminiModel,
       groqModel: settings.groqModel,
+      openrouterModel: settings.openrouterModel,
+      preferredProvider: settings.preferredProvider,
     });
   });
 
@@ -261,8 +297,13 @@ export function createApp(options: AppFactoryOptions) {
     if (body.sarvamApiKey !== undefined) runtimeOverrides.sarvamApiKey = body.sarvamApiKey.trim();
     if (body.geminiApiKey !== undefined) runtimeOverrides.geminiApiKey = body.geminiApiKey.trim();
     if (body.groqApiKey !== undefined) runtimeOverrides.groqApiKey = body.groqApiKey.trim();
+    if (body.openrouterApiKey !== undefined) {
+      runtimeOverrides.openrouterApiKey = body.openrouterApiKey.trim();
+    }
     if (body.geminiModel) runtimeOverrides.geminiModel = body.geminiModel.trim();
     if (body.groqModel) runtimeOverrides.groqModel = body.groqModel.trim();
+    if (body.openrouterModel) runtimeOverrides.openrouterModel = body.openrouterModel.trim();
+    if (body.preferredProvider) runtimeOverrides.preferredProvider = body.preferredProvider;
 
     const resolved = resolveAiSettings(options.envSettings, c.req.raw.headers);
     return c.json({ ok: true, ai: computeAiStatus(resolved) });
@@ -612,34 +653,56 @@ export function createApp(options: AppFactoryOptions) {
       return c.json({ error: 'No voice transcript or audio provided.' }, 400);
     }
 
-    // Dual-Mode Planning: Try Gemini 3.8 Flash -> Groq Fallback in Live AI Mode, otherwise deterministic Hinglish parser
+    // Dual-Mode Planning: respects preferredProvider, with automatic fallback across OpenRouter / Gemini / Groq / Built-in Fast
     let llmPlan: LlmPlannedAction | null = null;
-    if (settings.geminiApiKey) {
-      try {
-        llmPlan = await planWithGemini(
-          transcript,
-          skus,
-          customers,
-          settings.geminiApiKey,
-          settings.geminiModel
-        );
-        if (llmPlan) providerUsed = llmPlan.provider;
-      } catch {
-        // Fallback to Groq if available
-      }
-    }
-    if (!llmPlan && settings.groqApiKey) {
-      try {
-        llmPlan = await planWithGroq(
-          transcript,
-          skus,
-          customers,
-          settings.groqApiKey,
-          settings.groqModel
-        );
-        if (llmPlan) providerUsed = llmPlan.provider;
-      } catch {
-        // Fall through to deterministic Hinglish parser
+    const providerOrder: Array<'openrouter' | 'gemini' | 'groq'> =
+      settings.preferredProvider === 'openrouter'
+        ? ['openrouter', 'gemini', 'groq']
+        : settings.preferredProvider === 'groq'
+          ? ['groq', 'openrouter', 'gemini']
+          : ['gemini', 'openrouter', 'groq'];
+
+    for (const provider of providerOrder) {
+      if (llmPlan) break;
+      if (provider === 'openrouter' && settings.openrouterApiKey) {
+        try {
+          llmPlan = await planWithOpenRouter(
+            transcript,
+            skus,
+            customers,
+            settings.openrouterApiKey,
+            settings.openrouterModel
+          );
+          if (llmPlan) providerUsed = llmPlan.provider;
+        } catch {
+          // Try next provider
+        }
+      } else if (provider === 'gemini' && settings.geminiApiKey) {
+        try {
+          llmPlan = await planWithGemini(
+            transcript,
+            skus,
+            customers,
+            settings.geminiApiKey,
+            settings.geminiModel
+          );
+          if (llmPlan) providerUsed = llmPlan.provider;
+        } catch {
+          // Try next provider
+        }
+      } else if (provider === 'groq' && settings.groqApiKey) {
+        try {
+          llmPlan = await planWithGroq(
+            transcript,
+            skus,
+            customers,
+            settings.groqApiKey,
+            settings.groqModel
+          );
+          if (llmPlan) providerUsed = llmPlan.provider;
+        } catch {
+          // Try next provider
+        }
       }
     }
 

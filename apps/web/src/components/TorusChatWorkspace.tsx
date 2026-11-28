@@ -469,31 +469,44 @@ export function TorusChatWorkspace() {
     showToast,
   } = useShop();
 
+  type ModelOptionValue =
+    | 'auto'
+    | 'or:openrouter/free'
+    | 'or:nvidia/nemotron-3.5-lightning:free'
+    | 'or:nvidia/nemotron-3-ultra-550b-a55b:free'
+    | 'or:google/gemma-4-31b-it:free'
+    | 'gemini:gemini-3.8-flash'
+    | 'gemini:gemini-2.5-flash'
+    | 'groq:llama-3.3-70b-versatile';
+
   const [input, setInput] = useState('');
-  const [selectedModel, setSelectedModel] = useState<
-    'auto' | 'gemini-3.8-flash' | 'gemini-2.5-flash' | 'llama-3.3-70b-versatile'
-  >('auto');
+  const [selectedModel, setSelectedModel] = useState<ModelOptionValue>('auto');
   const [listening, setListening] = useState(false);
 
-  const handleModelChange = async (
-    next: 'auto' | 'gemini-3.8-flash' | 'gemini-2.5-flash' | 'llama-3.3-70b-versatile'
-  ) => {
+  useEffect(() => {
+    const saved = loadStoredKeys();
+    if (saved.preferredProvider === 'openrouter' && saved.openrouterModel) {
+      setSelectedModel(`or:${saved.openrouterModel}` as ModelOptionValue);
+    } else if (saved.preferredProvider === 'gemini' && saved.geminiModel) {
+      setSelectedModel(`gemini:${saved.geminiModel}` as ModelOptionValue);
+    } else if (saved.preferredProvider === 'groq') {
+      setSelectedModel('groq:llama-3.3-70b-versatile');
+    }
+  }, []);
+
+  const handleModelChange = async (next: ModelOptionValue) => {
     setSelectedModel(next);
     try {
       const saved = loadStoredKeys();
-      const res = await syncAiSettings({
-        ...saved,
-        geminiModel:
-          next === 'gemini-2.5-flash'
-            ? 'gemini-2.5-flash'
-            : next === 'gemini-3.8-flash'
-              ? 'gemini-3.8-flash'
-              : 'gemini-3.8-flash',
-        groqModel:
-          next === 'llama-3.3-70b-versatile'
-            ? 'llama-3.3-70b-versatile'
-            : saved.groqModel || 'llama-3.3-70b-versatile',
-      });
+      let patch: Partial<typeof saved> = { preferredProvider: 'auto' };
+      if (next.startsWith('or:')) {
+        patch = { preferredProvider: 'openrouter', openrouterModel: next.slice(3) };
+      } else if (next.startsWith('gemini:')) {
+        patch = { preferredProvider: 'gemini', geminiModel: next.slice(7) };
+      } else if (next.startsWith('groq:')) {
+        patch = { preferredProvider: 'groq', groqModel: next.slice(5) };
+      }
+      const res = await syncAiSettings({ ...saved, ...patch });
       updateAiStatus(res.ai);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not update model');
@@ -743,29 +756,48 @@ export function TorusChatWorkspace() {
             <select
               aria-label="Select AI Model"
               value={selectedModel}
-              onChange={(e) =>
-                void handleModelChange(
-                  e.target.value as
-                    | 'auto'
-                    | 'gemini-3.8-flash'
-                    | 'gemini-2.5-flash'
-                    | 'llama-3.3-70b-versatile'
-                )
-              }
+              onChange={(e) => void handleModelChange(e.target.value as ModelOptionValue)}
               className="bg-transparent text-[11px] text-zinc-300 focus:outline-none cursor-pointer"
             >
               <option value="auto" className="bg-[#121216]">
                 Auto
               </option>
-              <option value="gemini-3.8-flash" className="bg-[#121216]">
-                Gemini 3.8 Flash
-              </option>
-              <option value="gemini-2.5-flash" className="bg-[#121216]">
-                Gemini 2.5 Flash
-              </option>
-              <option value="llama-3.3-70b-versatile" className="bg-[#121216]">
-                Groq Llama 3.3
-              </option>
+              <optgroup label="OpenRouter (Free MCP)" className="bg-[#121216] text-zinc-400">
+                <option value="or:openrouter/free" className="bg-[#121216] text-zinc-100">
+                  OpenRouter Free Auto
+                </option>
+                <option
+                  value="or:nvidia/nemotron-3.5-lightning:free"
+                  className="bg-[#121216] text-zinc-100"
+                >
+                  Nemotron 3.5 Lightning (Free)
+                </option>
+                <option
+                  value="or:nvidia/nemotron-3-ultra-550b-a55b:free"
+                  className="bg-[#121216] text-zinc-100"
+                >
+                  Nemotron 3 Ultra 550B (Free)
+                </option>
+                <option
+                  value="or:google/gemma-4-31b-it:free"
+                  className="bg-[#121216] text-zinc-100"
+                >
+                  Gemma 4 31B (Free)
+                </option>
+              </optgroup>
+              <optgroup label="Google Gemini" className="bg-[#121216] text-zinc-400">
+                <option value="gemini:gemini-3.8-flash" className="bg-[#121216] text-zinc-100">
+                  Gemini 3.8 Flash
+                </option>
+                <option value="gemini:gemini-2.5-flash" className="bg-[#121216] text-zinc-100">
+                  Gemini 2.5 Flash
+                </option>
+              </optgroup>
+              <optgroup label="Groq" className="bg-[#121216] text-zinc-400">
+                <option value="groq:llama-3.3-70b-versatile" className="bg-[#121216] text-zinc-100">
+                  Groq Llama 3.3 70B
+                </option>
+              </optgroup>
             </select>
           </label>
           {hasConversation && (

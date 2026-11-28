@@ -14,6 +14,7 @@ interface SettingsModalProps {
 
 export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsModalProps) {
   const [sarvamApiKey, setSarvamApiKey] = useState('');
+  const [openrouterApiKey, setOpenrouterApiKey] = useState('');
   const [geminiApiKey, setGeminiApiKey] = useState('');
   const [groqApiKey, setGroqApiKey] = useState('');
   const [saving, setSaving] = useState(false);
@@ -24,6 +25,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
       setErrorMsg(null);
       const saved = loadStoredKeys();
       setSarvamApiKey(saved.sarvamApiKey || '');
+      setOpenrouterApiKey(saved.openrouterApiKey || '');
       setGeminiApiKey(saved.geminiApiKey || '');
       setGroqApiKey(saved.groqApiKey || '');
     }
@@ -36,8 +38,11 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
     setSaving(true);
     setErrorMsg(null);
     try {
+      const saved = loadStoredKeys();
       const payload: RuntimeAiSettings = {
+        ...saved,
         sarvamApiKey: sarvamApiKey.trim(),
+        openrouterApiKey: openrouterApiKey.trim(),
         geminiApiKey: geminiApiKey.trim(),
         groqApiKey: groqApiKey.trim(),
       };
@@ -56,9 +61,16 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
     setErrorMsg(null);
     try {
       setSarvamApiKey('');
+      setOpenrouterApiKey('');
       setGeminiApiKey('');
       setGroqApiKey('');
-      const res = await syncAiSettings({ sarvamApiKey: '', geminiApiKey: '', groqApiKey: '' });
+      const res = await syncAiSettings({
+        sarvamApiKey: '',
+        openrouterApiKey: '',
+        geminiApiKey: '',
+        groqApiKey: '',
+        preferredProvider: 'auto',
+      });
       onUpdated(res.ai);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to reset settings.');
@@ -127,6 +139,22 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
               value={sarvamApiKey}
               onChange={(e) => setSarvamApiKey(e.target.value)}
               placeholder="sk_sarvam_..."
+              className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-zinc-300 mb-1">
+              OpenRouter API Key{' '}
+              <span className="text-zinc-500 font-normal">
+                (Free MCP models: openrouter/free · Nemotron 3.5 · Gemma 4)
+              </span>
+            </label>
+            <input
+              type="password"
+              value={openrouterApiKey}
+              onChange={(e) => setOpenrouterApiKey(e.target.value)}
+              placeholder="sk-or-v1-..."
               className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
             />
           </div>

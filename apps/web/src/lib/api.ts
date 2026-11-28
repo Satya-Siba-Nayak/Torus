@@ -74,8 +74,11 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
   if (keys.sarvamApiKey) headers['x-sarvam-key'] = keys.sarvamApiKey;
   if (keys.geminiApiKey) headers['x-gemini-key'] = keys.geminiApiKey;
   if (keys.groqApiKey) headers['x-groq-key'] = keys.groqApiKey;
+  if (keys.openrouterApiKey) headers['x-openrouter-key'] = keys.openrouterApiKey;
   if (keys.geminiModel) headers['x-gemini-model'] = keys.geminiModel;
   if (keys.groqModel) headers['x-groq-model'] = keys.groqModel;
+  if (keys.openrouterModel) headers['x-openrouter-model'] = keys.openrouterModel;
+  if (keys.preferredProvider) headers['x-preferred-provider'] = keys.preferredProvider;
   return headers;
 }
 
