@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 820" width="640" height="820">
+  <defs>
+    <filter id="paper" x="0" y="0" width="100%" height="100%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="640" height="820" fill="#18181B"/>
+  <g filter="url(#paper)">
+    <rect x="28" y="24" width="584" height="772" rx="8" fill="#FAF7F0"/>
+  </g>
+  <rect x="28" y="24" width="584" height="106" rx="8" fill="#1E293B"/>
+  <text x="56" y="64" font-family="monospace" font-size="22" font-weight="700" fill="#F8FAFC">MAHAVIR DAIRY &amp; BAKERY DISTRIBUTORS</text>
+  <text x="56" y="88" font-family="monospace" font-size="13" fill="#CBD5E1">Wholesale Milk, Bread &amp; Cold-Chain Supply · New Delhi</text>
+  <text x="56" y="110" font-family="monospace" font-size="12" fill="#94A3B8">GSTIN: 07AABCM4418K1Z4  |  Ph: +91 98201 12233</text>
+
+  <text x="56" y="162" font-family="monospace" font-size="14" font-weight="700" fill="#0F172A">TAX INVOICE / CHALLAN</text>
+  <text x="390" y="162" font-family="monospace" font-size="13" fill="#334155">Inv No: MDB-2026-4418</text>
+  <text x="56" y="186" font-family="monospace" font-size="13" fill="#334155">Bill To: Gupta Kirana &amp; General Store</text>
+  <text x="390" y="186" font-family="monospace" font-size="13" fill="#334155">Mode: Morning Van Delivery</text>
+  <line x1="52" y1="208" x2="588" y2="208" stroke="#CBD5E1" stroke-width="2"/>
+
+  <rect x="52" y="218" width="536" height="32" fill="#E2E8F0"/>
+  <text x="62" y="239" font-family="monospace" font-size="12" font-weight="700" fill="#0F172A">ITEM DESCRIPTION</text>
+  <text x="330" y="239" font-family="monospace" font-size="12" font-weight="700" fill="#0F172A">QTY</text>
+  <text x="425" y="239" font-family="monospace" font-size="12" font-weight="700" fill="#0F172A">RATE</text>
+  <text x="515" y="239" font-family="monospace" font-size="12" font-weight="700" fill="#0F172A">AMT (₹)</text>
+
+  <!-- Row 1 -->
+  <text x="62" y="282" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">1. Amul Taaza Toned 500ml</text>
+  <text x="62" y="300" font-family="monospace" font-size="11" fill="#B45309">   [Expiry not stamped on crate slip]</text>
+  <text x="330" y="282" font-family="monospace" font-size="13" fill="#0F172A">1 Crate (24)</text>
+  <text x="425" y="282" font-family="monospace" font-size="13" fill="#0F172A">25.00</text>
+  <text x="515" y="282" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">600.00</text>
+  <line x1="52" y1="316" x2="588" y2="316" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 2 -->
+  <text x="62" y="346" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">2. Mother Dairy Full Cream 1L</text>
+  <text x="62" y="364" font-family="monospace" font-size="11" fill="#15803D">   Exp: +3 Days (Printed)</text>
+  <text x="330" y="346" font-family="monospace" font-size="13" fill="#0F172A">10 Pch</text>
+  <text x="425" y="346" font-family="monospace" font-size="13" fill="#0F172A">62.00</text>
+  <text x="515" y="346" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">620.00</text>
+  <line x1="52" y1="380" x2="588" y2="380" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 3 -->
+  <text x="62" y="410" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">3. Britannia Brown Bread 400g</text>
+  <text x="62" y="428" font-family="monospace" font-size="11" fill="#B45309">   *Handwritten qty correction: ~8</text>
+  <text x="330" y="410" font-family="monospace" font-size="13" fill="#B45309" font-weight="700">8 Loaves</text>
+  <text x="425" y="410" font-family="monospace" font-size="13" fill="#0F172A">42.00</text>
+  <text x="515" y="410" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">336.00</text>
+  <line x1="52" y1="444" x2="588" y2="444" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 4 -->
+  <text x="62" y="474" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">4. Fresh Farm White Eggs</text>
+  <text x="62" y="492" font-family="monospace" font-size="11" fill="#475569">   1 Tray = 30 pcs</text>
+  <text x="330" y="474" font-family="monospace" font-size="13" fill="#0F172A">1 Tray</text>
+  <text x="425" y="474" font-family="monospace" font-size="13" fill="#0F172A">5.50</text>
+  <text x="515" y="474" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">165.00</text>
+  <line x1="52" y1="514" x2="588" y2="514" stroke="#0F172A" stroke-width="2"/>
+
+  <text x="340" y="556" font-family="monospace" font-size="16" font-weight="700" fill="#0F172A">GRAND TOTAL:</text>
+  <text x="498" y="556" font-family="monospace" font-size="18" font-weight="700" fill="#0F172A">₹1,721.00</text>
+
+  <!-- Rubber stamp -->
+  <g transform="translate(80, 620) rotate(-7)">
+    <rect x="0" y="0" width="210" height="74" rx="8" fill="none" stroke="#1D4ED8" stroke-width="3" stroke-dasharray="6,3"/>
+    <text x="16" y="30" font-family="monospace" font-size="14" font-weight="700" fill="#1D4ED8">MAHAVIR DAIRY DIST.</text>
+    <text x="26" y="52" font-family="monospace" font-size="12" fill="#1D4ED8">DISPATCHED · 06:15 AM</text>
+  </g>
+  <text x="360" y="690" font-family="monospace" font-size="12" fill="#475569">Authorized Signatory: R. Agarwal</text>
+  <text x="56" y="762" font-family="monospace" font-size="11" fill="#64748B">Sample Wholesale Invoice #1 · Bundled for Torus KiranaOS Zero-Key Demo OCR</text>
+</svg>

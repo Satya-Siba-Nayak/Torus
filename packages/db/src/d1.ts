@@ -1,0 +1,60 @@
+import { SCHEMA_SQL, SEED_SQL } from './sql.js';
+import { splitSqlStatements, type D1DatabaseLike, type DbAdapter, type SqlParam, type SqlRunResult } from './types.js';
+
+export class D1Adapter implements DbAdapter {
+  readonly dialect = 'd1' as const;
+  private seeded = false;
+
+  constructor(private readonly d1: D1DatabaseLike) {}
+
+  async all<T = Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<T[]> {
+    const stmt = this.d1.prepare(sql);
+    const bound = params.length > 0 ? stmt.bind(...params) : stmt;
+    const res = await bound.all<T>();
+    return res.results ?? [];
+  }
+
+  async get<T = Record<string, unknown>>(sql: string, params: SqlParam[] = []): Promise<T | null> {
+    const stmt = this.d1.prepare(sql);
+    const bound = params.length > 0 ? stmt.bind(...params) : stmt;
+    const row = await bound.first<T>();
+    return row ?? null;
+  }
+
+  async run(sql: string, params: SqlParam[] = []): Promise<SqlRunResult> {
+    const stmt = this.d1.prepare(sql);
+    const bound = params.length > 0 ? stmt.bind(...params) : stmt;
+    const res = await bound.run();
+    return {
+      changes: Number(res.meta?.changes ?? 0),
+      lastInsertRowid: Number(res.meta?.last_row_id ?? 0),
+    };
+  }
+
+  async exec(sqlScript: string): Promise<void> {
+    const stmts = splitSqlStatements(sqlScript);
+    if (stmts.length === 0) return;
+    await this.d1.batch(stmts.map((s) => this.d1.prepare(s)));
+  }
+
+  async ensureSeeded(): Promise<void> {
+    if (this.seeded) return;
+    try {
+      const countRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM skus');
+      if (countRow && Number(countRow.cnt) > 0) {
+        this.seeded = true;
+        return;
+      }
+    } catch {
+      // Schema not created yet
+    }
+    await this.resetDemoData();
+    this.seeded = true;
+  }
+
+  async resetDemoData(): Promise<void> {
+    await this.exec(SCHEMA_SQL);
+    await this.exec(SEED_SQL);
+    this.seeded = true;
+  }
+}

@@ -1,0 +1,510 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { z } from 'zod';
+import type { DbAdapter } from '@torus/db';
+import {
+  roundMoney,
+  roundQty,
+  type BatchDeduction,
+  type ConfidenceFlag,
+  type KhataCustomer,
+  type SqliteDiffEntry,
+  type TransactionLineItem,
+} from '@torus/shared';
+
+interface RawCustomerRow {
+  id: number;
+  name: string;
+  aliases: string;
+  phone: string;
+  address: string;
+  khata_balance: number;
+  credit_limit: number;
+  last_transaction_at: string | null;
+}
+
+interface RawTxRow {
+  id: number;
+  tx_type: string;
+  customer_id: number | null;
+  customer_name?: string | null;
+  total_amount: number;
+  transcript: string | null;
+  summary: string;
+  items_json: string;
+  confidence_flags_json: string;
+  undone: number;
+  created_at: string;
+}
+
+function parseCustomer(row: RawCustomerRow): KhataCustomer {
+  let aliases: string[] = [];
+  try {
+    aliases = JSON.parse(row.aliases);
+  } catch {
+    aliases = [];
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    aliases,
+    phone: row.phone,
+    address: row.address,
+    khata_balance: roundMoney(Number(row.khata_balance)),
+    credit_limit: roundMoney(Number(row.credit_limit)),
+    last_transaction_at: row.last_transaction_at,
+  };
+}
+
+function matchCustomer(query: string, customers: KhataCustomer[]): KhataCustomer | null {
+  const q = query.trim().toLowerCase();
+  if (!q) return null;
+  for (const c of customers) {
+    if (c.name.toLowerCase() === q) return c;
+    if (c.aliases.some((a) => a.toLowerCase() === q)) return c;
+  }
+  for (const c of customers) {
+    if (
+      q.includes(c.name.toLowerCase()) ||
+      c.name.toLowerCase().includes(q) ||
+      c.aliases.some((a) => q.includes(a.toLowerCase()) || a.toLowerCase().includes(q))
+    ) {
+      return c;
+    }
+  }
+  return null;
+}
+
+export function createBillingMcpServer(db: DbAdapter): McpServer {
+  const server = new McpServer({
+    name: 'billing_khata_mcp',
+    version: '1.0.0',
+  });
+
+  server.tool(
+    'get_khata_ledger',
+    'Fetch Khata customer accounts, credit balances, and optionally filter by customer name (e.g., "Sharma ji").',
+    {
+      customer_query: z.string().optional(),
+    },
+    async ({ customer_query }) => {
+      await db.ensureSeeded();
+      const rows = await db.all<RawCustomerRow>(
+        'SELECT * FROM khata_customers ORDER BY khata_balance DESC, id ASC'
+      );
+      const customers = rows.map(parseCustomer);
+      const matched = customer_query ? matchCustomer(customer_query, customers) : null;
+      const totalOutstanding = roundMoney(customers.reduce((sum, c) => sum + c.khata_balance, 0));
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: matched
+                ? `Found Khata account ${matched.name} (₹${matched.khata_balance} due)`
+                : `Loaded ${customers.length} Khata accounts (₹${totalOutstanding} total outstanding)`,
+              sqliteDiff: [],
+              data: {
+                customers: matched ? [matched] : customers,
+                matched_customer: matched,
+                total_outstanding: totalOutstanding,
+              },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'create_bill_entry',
+    'Create a billing / Khata transaction record, update Khata balance for credit sales, and store exact batch deductions for atomic undo.',
+    {
+      tx_type: z.enum(['sale_cash', 'sale_upi', 'sale_khata']),
+      customer_id: z.number().int().nullable().optional(),
+      customer_name: z.string().nullable().optional(),
+      transcript: z.string().optional(),
+      summary: z.string(),
+      items: z.array(z.record(z.unknown())),
+      confidence_flags: z.array(z.record(z.unknown())).optional(),
+    },
+    async ({ tx_type, customer_id, customer_name, transcript, summary, items, confidence_flags }) => {
+      await db.ensureSeeded();
+      const sqliteDiff: SqliteDiffEntry[] = [];
+
+      const lineItems = items as unknown as TransactionLineItem[];
+      const flags = (confidence_flags ?? []) as unknown as ConfidenceFlag[];
+      const totalAmount = roundMoney(
+        lineItems.reduce((sum, item) => sum + Number(item.line_total ?? 0), 0)
+      );
+
+      let resolvedCustomer: KhataCustomer | null = null;
+      if (customer_id) {
+        const row = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
+          customer_id,
+        ]);
+        if (row) resolvedCustomer = parseCustomer(row);
+      } else if (customer_name) {
+        const rows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
+        resolvedCustomer = matchCustomer(customer_name, rows.map(parseCustomer));
+      }
+
+      const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+      if (tx_type === 'sale_khata' && resolvedCustomer) {
+        const prevBalance = resolvedCustomer.khata_balance;
+        const nextBalance = roundMoney(prevBalance + totalAmount);
+        await db.run(
+          'UPDATE khata_customers SET khata_balance = ?, last_transaction_at = ? WHERE id = ?',
+          [nextBalance, nowIso, resolvedCustomer.id]
+        );
+        sqliteDiff.push({
+          table: 'khata_customers',
+          action: 'UPDATE',
+          rowKey: `id=${resolvedCustomer.id} (${resolvedCustomer.name})`,
+          before: { khata_balance: prevBalance },
+          after: { khata_balance: nextBalance },
+        });
+        resolvedCustomer = { ...resolvedCustomer, khata_balance: nextBalance };
+      }
+
+      const res = await db.run(
+        `INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+        [
+          tx_type,
+          resolvedCustomer?.id ?? null,
+          totalAmount,
+          transcript ?? null,
+          summary,
+          JSON.stringify(lineItems),
+          JSON.stringify(flags),
+          nowIso,
+        ]
+      );
+
+      sqliteDiff.push({
+        table: 'transactions',
+        action: 'INSERT',
+        rowKey: `id=${res.lastInsertRowid}`,
+        before: null,
+        after: {
+          id: res.lastInsertRowid,
+          tx_type,
+          customer: resolvedCustomer?.name ?? 'Walk-in',
+          total_amount: totalAmount,
+          summary,
+        },
+      });
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Recorded ${tx_type} #${res.lastInsertRowid} for ₹${totalAmount}${resolvedCustomer ? ` (${resolvedCustomer.name})` : ''}`,
+              sqliteDiff,
+              data: {
+                transaction: {
+                  id: res.lastInsertRowid,
+                  tx_type,
+                  customer_id: resolvedCustomer?.id ?? null,
+                  customer_name: resolvedCustomer?.name ?? null,
+                  total_amount: totalAmount,
+                  transcript: transcript ?? null,
+                  summary,
+                  items: lineItems,
+                  confidence_flags: flags,
+                  undone: false,
+                  created_at: nowIso,
+                },
+                customer_updated: resolvedCustomer,
+              },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'record_khata_payment',
+    'Record a Khata udhaar payment received from a regular customer and decrease their balance.',
+    {
+      customer_query: z.string(),
+      amount: z.number().positive(),
+      transcript: z.string().optional(),
+    },
+    async ({ customer_query, amount, transcript }) => {
+      await db.ensureSeeded();
+      const rows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
+      const customer = matchCustomer(customer_query, rows.map(parseCustomer));
+      if (!customer) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: `Khata customer "${customer_query}" not found`, sqliteDiff: [] }),
+            },
+          ],
+        };
+      }
+
+      const sqliteDiff: SqliteDiffEntry[] = [];
+      const prevBal = customer.khata_balance;
+      const nextBal = roundMoney(Math.max(0, prevBal - amount));
+      const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+      await db.run(
+        'UPDATE khata_customers SET khata_balance = ?, last_transaction_at = ? WHERE id = ?',
+        [nextBal, nowIso, customer.id]
+      );
+      sqliteDiff.push({
+        table: 'khata_customers',
+        action: 'UPDATE',
+        rowKey: `id=${customer.id} (${customer.name})`,
+        before: { khata_balance: prevBal },
+        after: { khata_balance: nextBal },
+      });
+
+      const summary = `Received ₹${amount} Khata payment from ${customer.name} (new balance ₹${nextBal})`;
+      const res = await db.run(
+        `INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at)
+         VALUES ('khata_payment', ?, ?, ?, ?, '[]', '[]', 0, ?)`,
+        [customer.id, roundMoney(amount), transcript ?? null, summary, nowIso]
+      );
+
+      sqliteDiff.push({
+        table: 'transactions',
+        action: 'INSERT',
+        rowKey: `id=${res.lastInsertRowid}`,
+        before: null,
+        after: { tx_type: 'khata_payment', customer: customer.name, amount },
+      });
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary,
+              sqliteDiff,
+              data: {
+                transaction_id: res.lastInsertRowid,
+                customer: { ...customer, khata_balance: nextBal },
+                amount_paid: roundMoney(amount),
+                previous_balance: prevBal,
+                new_balance: nextBal,
+              },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'undo_last_transaction',
+    'Atomically roll back the latest active bill/Khata entry (or a specific transaction_id): restores exact FEFO/override batch stock and reverts Khata balance.',
+    {
+      transaction_id: z.number().int().optional(),
+    },
+    async ({ transaction_id }) => {
+      await db.ensureSeeded();
+      const tx = transaction_id
+        ? await db.get<RawTxRow>(
+            `SELECT t.*, c.name AS customer_name
+             FROM transactions t
+             LEFT JOIN khata_customers c ON c.id = t.customer_id
+             WHERE t.id = ? AND t.undone = 0`,
+            [transaction_id]
+          )
+        : await db.get<RawTxRow>(
+            `SELECT t.*, c.name AS customer_name
+             FROM transactions t
+             LEFT JOIN khata_customers c ON c.id = t.customer_id
+             WHERE t.undone = 0 AND t.tx_type IN ('sale_cash', 'sale_upi', 'sale_khata', 'khata_payment')
+             ORDER BY t.id DESC
+             LIMIT 1`
+          );
+
+      if (!tx) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                summary: 'No active transaction available to undo.',
+                sqliteDiff: [],
+                data: { undone: false, reason: 'No active transaction found' },
+              }),
+            },
+          ],
+        };
+      }
+
+      const sqliteDiff: SqliteDiffEntry[] = [];
+      let items: TransactionLineItem[] = [];
+      try {
+        items = JSON.parse(tx.items_json);
+      } catch {
+        items = [];
+      }
+
+      // Restore deducted batches
+      const restoredBatches: BatchDeduction[] = [];
+      for (const item of items) {
+        if (item.batch_deductions && Array.isArray(item.batch_deductions)) {
+          for (const ded of item.batch_deductions) {
+            const batchRow = await db.get<{ id: number; batch_code: string; qty_remaining: number }>(
+              'SELECT id, batch_code, qty_remaining FROM inventory_batches WHERE id = ?',
+              [ded.batch_id]
+            );
+            if (batchRow) {
+              const beforeQty = roundQty(Number(batchRow.qty_remaining));
+              const afterQty = roundQty(beforeQty + Number(ded.qty_deducted));
+              await db.run('UPDATE inventory_batches SET qty_remaining = ? WHERE id = ?', [
+                afterQty,
+                batchRow.id,
+              ]);
+              sqliteDiff.push({
+                table: 'inventory_batches',
+                action: 'UPDATE',
+                rowKey: `id=${batchRow.id} (${batchRow.batch_code})`,
+                before: { qty_remaining: beforeQty },
+                after: { qty_remaining: afterQty },
+              });
+              restoredBatches.push(ded);
+            }
+          }
+        }
+      }
+
+      // Revert Khata balance if credit sale or khata payment
+      if (tx.customer_id && (tx.tx_type === 'sale_khata' || tx.tx_type === 'khata_payment')) {
+        const cust = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
+          tx.customer_id,
+        ]);
+        if (cust) {
+          const prevBal = roundMoney(Number(cust.khata_balance));
+          const delta = tx.tx_type === 'sale_khata' ? -Number(tx.total_amount) : Number(tx.total_amount);
+          const nextBal = roundMoney(Math.max(0, prevBal + delta));
+          await db.run('UPDATE khata_customers SET khata_balance = ? WHERE id = ?', [
+            nextBal,
+            cust.id,
+          ]);
+          sqliteDiff.push({
+            table: 'khata_customers',
+            action: 'UPDATE',
+            rowKey: `id=${cust.id} (${cust.name})`,
+            before: { khata_balance: prevBal },
+            after: { khata_balance: nextBal },
+          });
+        }
+      }
+
+      await db.run('UPDATE transactions SET undone = 1 WHERE id = ?', [tx.id]);
+      sqliteDiff.push({
+        table: 'transactions',
+        action: 'UPDATE',
+        rowKey: `id=${tx.id}`,
+        before: { undone: 0, summary: tx.summary },
+        after: { undone: 1, summary: tx.summary },
+      });
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Rolled back transaction #${tx.id} (${tx.summary}) — restored ${restoredBatches.length} batch deduction(s)`,
+              sqliteDiff,
+              data: {
+                undone: true,
+                transaction_id: tx.id,
+                reverted_summary: tx.summary,
+                reverted_amount: Number(tx.total_amount),
+                restored_batches: restoredBatches,
+              },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'list_recent_transactions',
+    'List recent billing, Khata, and bill-ingest transactions.',
+    {
+      limit: z.number().int().min(1).max(50).optional(),
+    },
+    async ({ limit }) => {
+      await db.ensureSeeded();
+      const rows = await db.all<RawTxRow>(
+        `SELECT t.*, c.name AS customer_name
+         FROM transactions t
+         LEFT JOIN khata_customers c ON c.id = t.customer_id
+         ORDER BY t.id DESC
+         LIMIT ?`,
+        [limit ?? 20]
+      );
+      const txs = rows.map((r) => ({
+        id: r.id,
+        tx_type: r.tx_type,
+        customer_id: r.customer_id,
+        customer_name: r.customer_name ?? null,
+        total_amount: roundMoney(Number(r.total_amount)),
+        transcript: r.transcript,
+        summary: r.summary,
+        items: (() => {
+          try {
+            return JSON.parse(r.items_json);
+          } catch {
+            return [];
+          }
+        })(),
+        confidence_flags: (() => {
+          try {
+            return JSON.parse(r.confidence_flags_json);
+          } catch {
+            return [];
+          }
+        })(),
+        undone: Boolean(r.undone),
+        created_at: r.created_at,
+      }));
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Loaded ${txs.length} recent transactions`,
+              sqliteDiff: [],
+              data: { transactions: txs },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  return server;
+}
+
+export async function handleBillingMcpRequest(request: Request, db: DbAdapter): Promise<Response> {
+  const server = createBillingMcpServer(db);
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(request);
+  } finally {
+    await server.close();
+  }
+}

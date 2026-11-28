@@ -1,0 +1,102 @@
+-- Torus KiranaOS Seed Data (20 realistic Indian Kirana SKUs, multi-batch perishables, dead stock, suppliers, Khata customers)
+-- Uses relative SQLite date('now', ...) expressions so demo dates stay fresh in both local SQLite and Cloudflare D1.
+
+DELETE FROM restock_orders;
+DELETE FROM transactions;
+DELETE FROM inventory_batches;
+DELETE FROM skus;
+DELETE FROM khata_customers;
+DELETE FROM suppliers;
+
+-- 1. Suppliers (4 realistic Indian distributors)
+INSERT INTO suppliers (id, name, contact_name, whatsapp_phone, category, lead_time_days) VALUES
+  (1, 'Mahavir Dairy & Bakery Distributors', 'Rajesh Agarwal', '+919820112233', 'Dairy & Bakery', 1),
+  (2, 'Shree Ganesh Kirana & Staples Wholesale', 'Suresh Bansal', '+919811445566', 'Staples & Grains', 1),
+  (3, 'Balaji FMCG Agencies', 'Vikram Mehta', '+919833778899', 'FMCG & Packaged', 2),
+  (4, 'Metro Cold Drinks Depot', 'Imran Khan', '+919845990011', 'Beverages', 1);
+
+-- 2. 20 Realistic Indian Kirana SKUs
+INSERT INTO skus (
+  id, sku_code, name, hinglish_aliases, category, base_unit,
+  selling_price, cost_price, reorder_point, reorder_qty,
+  default_shelf_life_days, units_per_patta, units_per_peti, supplier_id, last_sold_at
+) VALUES
+  (1,  'MLK-AMUL-500', 'Amul Taaza Toned Milk 500ml', '["amul milk","amul doodh","taaza doodh","doodh","milk","amul taaza","thaili doodh"]', 'Dairy', 'pouch', 28, 25, 12, 24, 3, NULL, 24, 1, datetime('now', '-2 hours')),
+  (2,  'MLK-MD-1000',  'Mother Dairy Full Cream Milk 1L', '["mother dairy","full cream doodh","full cream milk","md milk","bada doodh"]', 'Dairy', 'pouch', 68, 62, 6, 12, 3, NULL, 12, 1, datetime('now', '-4 hours')),
+  (3,  'BRD-BRIT-400', 'Britannia Brown Bread 400g', '["bread","brown bread","britannia bread","double roti"]', 'Bakery', 'loaf', 50, 42, 6, 12, 4, NULL, 10, 1, datetime('now', '-5 hours')),
+  (4,  'BTR-AMUL-100', 'Amul Pasteurised Butter 100g', '["butter","amul butter","makkhan","amul makkhan"]', 'Dairy', 'pack', 60, 52, 6, 12, 90, NULL, 20, 1, datetime('now', '-1 day')),
+  (5,  'EGG-FARM-001', 'Fresh Farm White Eggs', '["egg","eggs","anda","ande","anday"]', 'Dairy', 'pcs', 7, 5.5, 24, 60, 12, NULL, 30, 1, datetime('now', '-3 hours')),
+  (6,  'ATT-AASH-5KG', 'Aashirvaad Shudh Chakki Atta 5kg', '["atta","aashirvaad atta","gehun atta","chakki atta","flour"]', 'Staples', 'bag', 245, 215, 5, 10, 90, NULL, 4, 2, datetime('now', '-6 hours')),
+  (7,  'OIL-FORT-1L',  'Fortune Sunlite Refined Oil 1L', '["oil","tel","fortune oil","refined oil","sunlite oil","cooking oil"]', 'Staples', 'pouch', 135, 120, 8, 16, 180, NULL, 12, 2, datetime('now', '-3 hours')),
+  (8,  'SLT-TATA-1KG', 'Tata Salt Iodised 1kg', '["namak","tata namak","salt","tata salt"]', 'Staples', 'pack', 28, 24, 8, 20, 365, NULL, 25, 2, datetime('now', '-1 day')),
+  (9,  'RIC-IG-LOOSE', 'India Gate Basmati Rice (Loose)', '["chawal","basmati","basmati rice","rice","india gate chawal"]', 'Grains', 'kg', 120, 98, 8, 25, 180, NULL, 25, 2, datetime('now', '-4 hours')),
+  (10, 'DAL-TOOR-LSE', 'Toor Dal Arhar (Loose)', '["toor dal","arhar dal","dal","daal","tuvar dal"]', 'Grains', 'kg', 160, 136, 6, 20, 180, NULL, 25, 2, datetime('now', '-7 hours')),
+  (11, 'SUG-CHNI-LSE', 'Refined Sugar / Cheeni (Loose)', '["cheeni","chini","sugar","shakkar"]', 'Staples', 'kg', 46, 40, 10, 25, 365, NULL, 50, 2, datetime('now', '-2 hours')),
+  (12, 'NOD-MAG-70G',  'Maggi 2-Minute Masala Noodles 70g', '["maggi","maggie","noodles","masala maggi"]', 'Snacks', 'pack', 14, 12, 15, 48, 270, 6, 24, 3, datetime('now', '-1 hour')),
+  (13, 'BIS-PARL-100', 'Parle-G Gold Biscuits 100g', '["parle","parle g","parleg","biscuit","biskut"]', 'Snacks', 'pack', 10, 8.5, 12, 48, 180, 12, 24, 3, datetime('now', '-2 hours')),
+  (14, 'SHM-CLNC-SCH', 'Clinic Plus Shampoo Sachet 6ml', '["clinic plus","shampoo","shampoo sachet","shampoo patta"]', 'Personal Care', 'sachet', 2, 1.5, 32, 64, 365, 16, 160, 3, datetime('now', '-1 day')),
+  (15, 'ENO-LEMN-SCH', 'Eno Lemon Fruit Salt Sachet', '["eno","eno sachet","eno patta","fruit salt"]', 'OTC', 'sachet', 10, 8, 12, 30, 365, 6, 60, 3, datetime('now', '-2 days')),
+  (16, 'TEA-TATA-250', 'Tata Tea Gold 250g', '["chai","chai patti","tata tea","tea","tata tea gold"]', 'Beverages', 'pack', 165, 142, 6, 12, 365, NULL, 20, 2, datetime('now', '-5 hours')),
+  (17, 'DET-SURF-1KG', 'Surf Excel Quick Wash 1kg', '["surf","surf excel","detergent","washing powder","sarf"]', 'Household', 'pack', 140, 122, 5, 10, 365, NULL, 12, 3, datetime('now', '-1 day')),
+  (18, 'BEV-THUM-750', 'Thums Up Cold Drink 750ml', '["thums up","thumbs up","cold drink","coke","thanda","bottle"]', 'Beverages', 'bottle', 42, 34, 12, 24, 150, NULL, 12, 4, datetime('now', '-3 hours')),
+  (19, 'SPC-QUIN-500', 'Organic Quinoa Flakes 500g', '["quinoa","quinoa flakes","organic quinoa"]', 'Gourmet', 'pack', 250, 205, 2, 6, 240, NULL, 12, 3, datetime('now', '-42 days')),
+  (20, 'SPC-PICK-300', 'Gourmet Olive & Rosemary Pickle 300g', '["olive pickle","gourmet pickle","rosemary pickle","achaar"]', 'Gourmet', 'jar', 240, 195, 2, 6, 180, NULL, 12, 3, datetime('now', '-38 days'));
+
+-- 3. Multi-Batch Inventory (with FEFO perishables expiring tomorrow vs next week + low stock + dead stock)
+INSERT INTO inventory_batches (sku_id, batch_code, qty_remaining, qty_initial, cost_price, received_at, expiry_date, source, notes) VALUES
+  -- Amul Taaza Milk: Batch A expiring TOMORROW (+1 day), Batch B fresh expiring NEXT WEEK (+6 days)
+  (1, 'AMUL-OLD-01', 8,  20, 25, datetime('now', '-2 days'), date('now', '+1 day'),  'seed', 'Expiring tomorrow — sell first (FEFO)'),
+  (1, 'AMUL-NEW-02', 24, 24, 25, datetime('now', '-3 hours'), date('now', '+6 days'), 'seed', 'Aaj wala fresh morning crate'),
+  -- Mother Dairy Milk: Batch A expiring TOMORROW (+1 day), Batch B fresh (+5 days)
+  (2, 'MD-OLD-01',   4,  12, 62, datetime('now', '-2 days'), date('now', '+1 day'),  'seed', 'Expiring tomorrow — sell first (FEFO)'),
+  (2, 'MD-NEW-02',   12, 12, 62, datetime('now', '-3 hours'), date('now', '+5 days'), 'seed', 'Fresh morning delivery'),
+  -- Britannia Brown Bread: Batch A expiring TOMORROW (+1 day), Batch B (+4 days)
+  (3, 'BRIT-OLD-01', 6,  10, 42, datetime('now', '-3 days'), date('now', '+1 day'),  'seed', 'Expiring tomorrow — push at counter'),
+  (3, 'BRIT-NEW-02', 10, 10, 42, datetime('now', '-4 hours'), date('now', '+4 days'), 'seed', 'Fresh bakery drop'),
+  -- Amul Butter
+  (4, 'BTR-2026-A',  18, 24, 52, datetime('now', '-10 days'), date('now', '+65 days'), 'seed', NULL),
+  -- Farm Eggs (48 pcs = 4 darjan)
+  (5, 'EGG-2026-A',  48, 60, 5.5, datetime('now', '-2 days'), date('now', '+10 days'), 'seed', '2 crates'),
+  -- Aashirvaad Atta (LOW STOCK: 2 < reorder_point 5)
+  (6, 'ATT-2026-A',  2,  10, 215, datetime('now', '-15 days'), date('now', '+75 days'), 'seed', 'Low stock'),
+  -- Fortune Oil (LOW STOCK: 3 < reorder_point 8)
+  (7, 'OIL-2026-A',  3,  16, 120, datetime('now', '-20 days'), date('now', '+150 days'), 'seed', 'Low stock'),
+  -- Tata Salt
+  (8, 'SLT-2026-A',  22, 25, 24, datetime('now', '-12 days'), date('now', '+320 days'), 'seed', NULL),
+  -- India Gate Basmati Rice (Loose kg)
+  (9, 'RIC-2026-A',  18.5, 25, 98, datetime('now', '-8 days'), date('now', '+170 days'), 'seed', 'Loose sack'),
+  -- Toor Dal (Loose kg)
+  (10, 'DAL-2026-A', 12, 20, 136, datetime('now', '-10 days'), date('now', '+160 days'), 'seed', 'Loose sack'),
+  -- Sugar / Cheeni (LOW STOCK: 4.5 kg < reorder_point 10)
+  (11, 'SUG-2026-A', 4.5, 25, 40, datetime('now', '-14 days'), date('now', '+340 days'), 'seed', 'Low stock'),
+  -- Maggi 70g (LOW STOCK: 6 packs < reorder_point 15)
+  (12, 'MAG-2026-A', 6, 48, 12, datetime('now', '-18 days'), date('now', '+210 days'), 'seed', 'Low stock'),
+  -- Parle-G Gold
+  (13, 'PRL-2026-A', 32, 48, 8.5, datetime('now', '-9 days'), date('now', '+160 days'), 'seed', NULL),
+  -- Clinic Plus Sachet (48 sachets = 3 pattas of 16)
+  (14, 'CLN-2026-A', 48, 64, 1.5, datetime('now', '-20 days'), date('now', '+300 days'), 'seed', '3 pattas (16 sachets/patta)'),
+  -- Eno Lemon Sachet (24 sachets = 4 pattas of 6)
+  (15, 'ENO-2026-A', 24, 30, 8, datetime('now', '-15 days'), date('now', '+310 days'), 'seed', '4 pattas (6 sachets/patta)'),
+  -- Tata Tea Gold (LOW STOCK: 2 packs < reorder_point 6)
+  (16, 'TEA-2026-A', 2, 12, 142, datetime('now', '-22 days'), date('now', '+290 days'), 'seed', 'Low stock'),
+  -- Surf Excel
+  (17, 'SRF-2026-A', 11, 15, 122, datetime('now', '-14 days'), date('now', '+320 days'), 'seed', NULL),
+  -- Thums Up 750ml
+  (18, 'THM-2026-A', 16, 24, 34, datetime('now', '-6 days'), date('now', '+120 days'), 'seed', '1+ peti in chiller'),
+  -- Dead stock: Organic Quinoa Flakes (no sale in 42 days)
+  (19, 'QUN-DEAD-01', 9, 10, 205, datetime('now', '-65 days'), date('now', '+110 days'), 'seed', 'Dead stock — 42 days idle'),
+  -- Dead stock: Gourmet Olive Pickle (no sale in 38 days)
+  (20, 'PCK-DEAD-01', 7, 8, 195, datetime('now', '-60 days'), date('now', '+95 days'), 'seed', 'Dead stock — 38 days idle');
+
+-- 4. Regular Khata Customers
+INSERT INTO khata_customers (id, name, aliases, phone, address, khata_balance, credit_limit, last_transaction_at) VALUES
+  (1, 'Sharma ji',    '["sharma","sharma ji","ramesh sharma","sharmaji"]', '+919870011122', 'Flat 302, Shanti Niketan', 485, 5000, datetime('now', '-1 day')),
+  (2, 'Sunita Aunty', '["sunita","sunita aunty","sunita ji","verma ji"]',  '+919870022233', 'House 14, Lane 4',         210, 3000, datetime('now', '-2 days')),
+  (3, 'Patel Bhai',   '["patel","patel bhai","kiran patel","patelji"]',    '+919870033344', 'Near Auto Stand',          840, 5000, datetime('now', '-6 hours')),
+  (4, 'Mehta Family', '["mehta","mehta ji","anil mehta","mehta family"]',  '+919870044455', 'Block B, Tower 2',         120, 4000, datetime('now', '-3 days')),
+  (5, 'Raju Chaiwala','["raju","raju bhai","raju chaiwala","chaiwala"]',   '+919870055566', 'Corner Tea Stall',         650, 3500, datetime('now', '-5 hours'));
+
+-- 5. Initial realistic historical transactions
+INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at) VALUES
+  ('sale_khata', 1, 146, 'Sharma ji ko 2 Amul milk aur 1 Britannia bread khate mein', 'Sold 2 pouch Amul Taaza Milk + 1 loaf Britannia Bread to Sharma ji (Khata)', '[{"sku_id":1,"sku_name":"Amul Taaza Toned Milk 500ml","qty":2,"unit":"pouch","line_total":56},{"sku_id":3,"sku_name":"Britannia Brown Bread 400g","qty":1,"unit":"loaf","line_total":50}]', '[]', 0, datetime('now', '-6 hours')),
+  ('sale_cash', NULL, 84, '1 darjan ande cash', 'Sold 12 pcs Fresh Farm White Eggs (Cash)', '[{"sku_id":5,"sku_name":"Fresh Farm White Eggs","qty":12,"unit":"pcs","line_total":84}]', '[]', 0, datetime('now', '-3 hours'));

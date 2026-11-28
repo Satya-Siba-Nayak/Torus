@@ -1,0 +1,235 @@
+import type {
+  AiModeStatus,
+  KhataCustomer,
+  McpTraceEvent,
+  MorningBriefingPayload,
+  OcrBillParseResult,
+  RestockOrderGroup,
+  RuntimeAiSettings,
+  SkuRecord,
+  Supplier,
+  TransactionRecord,
+  VoiceCommandResponse,
+} from '@torus/shared';
+
+export interface SampleBillMeta {
+  id: string;
+  title: string;
+  supplier_name: string;
+  invoice_no: string;
+  image_url: string;
+  description: string;
+}
+
+export interface DashboardData {
+  ai: AiModeStatus;
+  skus: SkuRecord[];
+  customers: KhataCustomer[];
+  totalKhataOutstanding: number;
+  transactions: TransactionRecord[];
+  suppliers: Supplier[];
+  sampleBills: SampleBillMeta[];
+  traces: McpTraceEvent[];
+}
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
+const STORAGE_KEY = 'torus_kirana_ai_keys_v1';
+
+export function loadStoredKeys(): RuntimeAiSettings {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as RuntimeAiSettings) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredKeys(keys: RuntimeAiSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(keys));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function buildHeaders(extra?: Record<string, string>): Record<string, string> {
+  const keys = loadStoredKeys();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...extra,
+  };
+  if (keys.sarvamApiKey) headers['x-sarvam-key'] = keys.sarvamApiKey;
+  if (keys.geminiApiKey) headers['x-gemini-key'] = keys.geminiApiKey;
+  if (keys.groqApiKey) headers['x-groq-key'] = keys.groqApiKey;
+  return headers;
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: buildHeaders((init?.headers as Record<string, string>) || {}),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => res.statusText);
+    throw new Error(text || `HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export function fetchDashboard(): Promise<DashboardData> {
+  return apiFetch<DashboardData>('/api/dashboard', { method: 'GET' });
+}
+
+export function runVoiceCommand(payload: {
+  transcript?: string;
+  audioBase64?: string;
+  mimeType?: string;
+}): Promise<VoiceCommandResponse> {
+  return apiFetch<VoiceCommandResponse>('/api/voice/command', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function undoTransaction(transactionId?: number): Promise<{ ok: boolean; summary: string }> {
+  return apiFetch('/api/transactions/undo', {
+    method: 'POST',
+    body: JSON.stringify(transactionId ? { transactionId } : {}),
+  });
+}
+
+export function fetchMorningBriefing(): Promise<{
+  briefing: MorningBriefingPayload;
+  traces: McpTraceEvent[];
+}> {
+  return apiFetch('/api/briefing/morning', { method: 'POST', body: '{}' });
+}
+
+export function runBillOcr(payload: {
+  sampleId?: string;
+  imageBase64?: string;
+  mimeType?: string;
+  filename?: string;
+}): Promise<{ parsed: OcrBillParseResult; trace: McpTraceEvent }> {
+  return apiFetch('/api/bill/ocr', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function commitBillBatches(payload: {
+  supplier_id: number;
+  invoice_no: string;
+  items: Array<{
+    sku_id: number;
+    qty: number;
+    unit_cost: number;
+    expiry_date?: string;
+    notes?: string;
+  }>;
+}): Promise<{ ok: boolean; summary: string }> {
+  return apiFetch('/api/bill/commit', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function generateRestockOrders(shopName?: string): Promise<{
+  ok: boolean;
+  groups: RestockOrderGroup[];
+  summary: string;
+}> {
+  return apiFetch('/api/restock/generate', {
+    method: 'POST',
+    body: JSON.stringify(shopName ? { shop_name: shopName } : {}),
+  });
+}
+
+export function resetDemoData(): Promise<{ ok: boolean; message: string }> {
+  return apiFetch('/api/demo/reset', { method: 'POST', body: '{}' });
+}
+
+export function syncAiSettings(settings: RuntimeAiSettings): Promise<{ ok: boolean; ai: AiModeStatus }> {
+  saveStoredKeys(settings);
+  return apiFetch('/api/settings', {
+    method: 'POST',
+    body: JSON.stringify(settings),
+  });
+}
+
+export function subscribeTraceStream(
+  onInit: (traces: McpTraceEvent[]) => void,
+  onTrace: (trace: McpTraceEvent) => void,
+  onStatusChange?: (connected: boolean) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const es = new EventSource(`${API_BASE}/api/trace/stream`);
+  es.onopen = () => onStatusChange?.(true);
+  es.onerror = () => onStatusChange?.(false);
+
+  es.addEventListener('init', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as McpTraceEvent[];
+      onInit(parsed);
+      onStatusChange?.(true);
+    } catch {
+      // Ignore
+    }
+  });
+
+  es.addEventListener('trace', (ev) => {
+    try {
+      const parsed = JSON.parse((ev as MessageEvent).data) as McpTraceEvent;
+      onTrace(parsed);
+    } catch {
+      // Ignore
+    }
+  });
+
+  return () => {
+    es.close();
+    onStatusChange?.(false);
+  };
+}
+
+export function speakText(
+  text: string,
+  audioBase64?: string | null,
+  onEnd?: () => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  if (audioBase64) {
+    const audio = new Audio(`data:audio/wav;base64,${audioBase64}`);
+    audio.onended = () => onEnd?.();
+    audio.onerror = () => onEnd?.();
+    void audio.play().catch(() => onEnd?.());
+    return () => {
+      audio.pause();
+      audio.currentTime = 0;
+    };
+  }
+
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const voices = window.speechSynthesis.getVoices();
+    const indianVoice =
+      voices.find((v) => v.lang.toLowerCase().includes('hi-in')) ||
+      voices.find((v) => v.lang.toLowerCase().includes('en-in'));
+    if (indianVoice) utter.voice = indianVoice;
+    utter.lang = indianVoice?.lang || 'en-IN';
+    utter.rate = 1.03;
+    utter.onend = () => onEnd?.();
+    utter.onerror = () => onEnd?.();
+    window.speechSynthesis.speak(utter);
+    return () => {
+      window.speechSynthesis.cancel();
+    };
+  }
+
+  onEnd?.();
+  return () => {};
+}

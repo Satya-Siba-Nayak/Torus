@@ -1,0 +1,147 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { SqliteAdapter } from '../packages/db/dist/sqlite.js';
+import { createApp } from '../apps/api/dist/app.js';
+
+function createTestHarness() {
+  const db = new SqliteAdapter(':memory:');
+  const app = createApp({
+    getDb: () => db,
+    mcpConfig: { useInProcessWorkerDispatch: true },
+  });
+  return { db, app };
+}
+
+test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  // 1. Verify 20 seeded SKUs, multi-batch perishables, dead stock, and Khata customers
+  const dashRes = await app.request('/api/dashboard');
+  assert.equal(dashRes.status, 200);
+  const dash = await dashRes.json();
+  assert.equal(dash.skus.length, 20);
+  assert.equal(dash.ai.mode, 'zero_key_demo');
+
+  const amulBefore = dash.skus.find((s) => s.sku_code === 'MLK-AMUL-500');
+  assert.equal(amulBefore.batches.length, 2);
+  const amulOldBefore = amulBefore.batches.find((b) => b.batch_code === 'AMUL-OLD-01').qty_remaining;
+  const amulNewBefore = amulBefore.batches.find((b) => b.batch_code === 'AMUL-NEW-02').qty_remaining;
+  const sharmaBefore = dash.customers.find((c) => c.name === 'Sharma ji').khata_balance;
+
+  // 2. Voice billing: mid-sentence self-correction ("teen nahi do") + newest-batch override ("aaj wala Amul doodh") + colloquial "darjan" + Khata
+  const voiceRes = await app.request('/api/voice/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      transcript:
+        'Sharma ji ko teen nahi do aaj wala Amul doodh aur ek darjan ande khate mein likh do',
+    }),
+  });
+  assert.equal(voiceRes.status, 200);
+  const voiceJson = await voiceRes.json();
+  assert.equal(voiceJson.intent, 'sale');
+  assert.ok(voiceJson.confirmationCard.selfCorrectionApplied.includes('teen'));
+  assert.equal(voiceJson.transaction.total_amount, 2 * 28 + 12 * 7); // ₹56 + ₹84 = ₹140
+  assert.ok(
+    voiceJson.confirmationCard.confidenceFlags.some((f) => f.severity === 'amber'),
+    'Should include amber flags for override / self-correction'
+  );
+  assert.ok(voiceJson.traces.some((t) => t.server === 'inventory_mcp' && t.tool === 'deduct_stock_fefo'));
+  assert.ok(voiceJson.traces.some((t) => t.server === 'billing_khata_mcp' && t.tool === 'create_bill_entry'));
+
+  // Verify newest batch was deducted (not tomorrow-expiring batch) and Sharma ji Khata increased by ₹140
+  const dashAfterSale = await (await app.request('/api/dashboard')).json();
+  const amulAfter = dashAfterSale.skus.find((s) => s.sku_code === 'MLK-AMUL-500');
+  assert.equal(amulAfter.batches.find((b) => b.batch_code === 'AMUL-OLD-01').qty_remaining, amulOldBefore);
+  assert.equal(amulAfter.batches.find((b) => b.batch_code === 'AMUL-NEW-02').qty_remaining, amulNewBefore - 2);
+  assert.equal(
+    dashAfterSale.customers.find((c) => c.name === 'Sharma ji').khata_balance,
+    sharmaBefore + 140
+  );
+
+  // 3. Spoken Undo ("Last entry undo kar do") restores exact batch + Khata balance
+  const undoRes = await app.request('/api/voice/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript: 'Last entry undo kar do' }),
+  });
+  assert.equal(undoRes.status, 200);
+  const undoJson = await undoRes.json();
+  assert.equal(undoJson.intent, 'undo');
+
+  const dashAfterUndo = await (await app.request('/api/dashboard')).json();
+  const amulRestored = dashAfterUndo.skus.find((s) => s.sku_code === 'MLK-AMUL-500');
+  assert.equal(amulRestored.batches.find((b) => b.batch_code === 'AMUL-NEW-02').qty_remaining, amulNewBefore);
+  assert.equal(dashAfterUndo.customers.find((c) => c.name === 'Sharma ji').khata_balance, sharmaBefore);
+
+  // 4. Colloquial units ("2 paav basmati chawal aur 1 patta Clinic Plus shampoo cash") + default FEFO
+  const unitRes = await app.request('/api/voice/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript: '2 paav basmati chawal aur 1 patta Clinic Plus shampoo cash' }),
+  });
+  assert.equal(unitRes.status, 200);
+  const unitJson = await unitRes.json();
+  assert.equal(unitJson.intent, 'sale');
+  // 2 paav = 0.5 kg * 120 = 60; 1 patta Clinic Plus = 16 sachets * 2 = 32; total = 92
+  assert.equal(unitJson.transaction.total_amount, 92);
+
+  // 5. Morning Galla Briefing ("Aaj kya dhyan rakhna hai?")
+  const briefRes = await app.request('/api/voice/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript: 'Aaj kya dhyan rakhna hai?' }),
+  });
+  assert.equal(briefRes.status, 200);
+  const briefJson = await briefRes.json();
+  assert.equal(briefJson.intent, 'briefing');
+  assert.ok(briefJson.briefing.expiring_tomorrow.length >= 3);
+  assert.ok(briefJson.briefing.low_stock.length >= 4);
+  assert.ok(briefJson.briefing.dead_stock.length >= 2);
+
+  // 6. Supplier Bill OCR + Commit dated inventory batches
+  const ocrRes = await app.request('/api/bill/ocr', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sampleId: 'sample-bill-1' }),
+  });
+  assert.equal(ocrRes.status, 200);
+  const ocrJson = await ocrRes.json();
+  assert.equal(ocrJson.parsed.items.length, 4);
+
+  const commitRes = await app.request('/api/bill/commit', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      supplier_id: ocrJson.parsed.supplier_id,
+      invoice_no: ocrJson.parsed.invoice_no,
+      items: ocrJson.parsed.items.map((i) => ({
+        sku_id: i.matched_sku_id,
+        qty: i.qty,
+        unit_cost: i.unit_cost,
+        expiry_date: i.expiry_date,
+      })),
+    }),
+  });
+  assert.equal(commitRes.status, 200);
+  const commitJson = await commitRes.json();
+  assert.equal(commitJson.ok, true);
+
+  // 7. 1-Command Supplier-Grouped WhatsApp Restock
+  const restockRes = await app.request('/api/restock/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(restockRes.status, 200);
+  const restockJson = await restockRes.json();
+  assert.ok(restockJson.groups.length >= 2);
+  assert.ok(restockJson.groups[0].whatsapp_url.startsWith('https://wa.me/'));
+
+  // 8. One-click Reset Demo Data
+  const resetRes = await app.request('/api/demo/reset', { method: 'POST', body: '{}' });
+  assert.equal(resetRes.status, 200);
+
+  db.close();
+});

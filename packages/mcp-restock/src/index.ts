@@ -1,0 +1,240 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { z } from 'zod';
+import type { DbAdapter } from '@torus/db';
+import { roundMoney, roundQty, type RestockOrderGroup, type SqliteDiffEntry, type Supplier } from '@torus/shared';
+
+interface LowStockRow {
+  sku_id: number;
+  sku_name: string;
+  base_unit: string;
+  cost_price: number;
+  reorder_point: number;
+  reorder_qty: number;
+  current_stock: number;
+  supplier_id: number;
+  supplier_name: string;
+  contact_name: string;
+  whatsapp_phone: string;
+}
+
+export function createRestockMcpServer(db: DbAdapter): McpServer {
+  const server = new McpServer({
+    name: 'restock_mcp',
+    version: '1.0.0',
+  });
+
+  server.tool(
+    'list_suppliers',
+    'List all Kirana distributors and wholesale suppliers with WhatsApp numbers and lead times.',
+    {},
+    async () => {
+      await db.ensureSeeded();
+      const suppliers = await db.all<Supplier>('SELECT * FROM suppliers ORDER BY id ASC');
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Loaded ${suppliers.length} suppliers`,
+              sqliteDiff: [],
+              data: { suppliers },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'analyze_restock_needs',
+    'Find all SKUs at or below reorder_point, grouped with their assigned wholesale supplier.',
+    {
+      supplier_id: z.number().int().optional(),
+      include_near_threshold: z.boolean().optional(),
+    },
+    async ({ supplier_id, include_near_threshold }) => {
+      await db.ensureSeeded();
+      const rows = await db.all<LowStockRow>(`
+        SELECT
+          s.id AS sku_id,
+          s.name AS sku_name,
+          s.base_unit,
+          s.cost_price,
+          s.reorder_point,
+          s.reorder_qty,
+          COALESCE(SUM(CASE WHEN b.qty_remaining > 0 THEN b.qty_remaining ELSE 0 END), 0) AS current_stock,
+          sup.id AS supplier_id,
+          sup.name AS supplier_name,
+          sup.contact_name,
+          sup.whatsapp_phone
+        FROM skus s
+        INNER JOIN suppliers sup ON sup.id = s.supplier_id
+        LEFT JOIN inventory_batches b ON b.sku_id = s.id
+        GROUP BY s.id
+        ORDER BY sup.id ASC, s.id ASC
+      `);
+
+      const thresholdMult = include_near_threshold ? 1.25 : 1.0;
+      const needed = rows.filter((r) => {
+        if (supplier_id && r.supplier_id !== supplier_id) return false;
+        return Number(r.current_stock) <= Number(r.reorder_point) * thresholdMult;
+      });
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Found ${needed.length} SKU(s) needing restock`,
+              sqliteDiff: [],
+              data: { low_stock_items: needed },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'generate_whatsapp_restock_orders',
+    'Generate supplier-grouped WhatsApp restock messages in crisp Hinglish/English retail format, persist draft restock_orders, and return wa.me links.',
+    {
+      supplier_id: z.number().int().optional(),
+      shop_name: z.string().optional(),
+    },
+    async ({ supplier_id, shop_name }) => {
+      await db.ensureSeeded();
+      const storeLabel = shop_name || 'Gupta Kirana & General Store';
+
+      const rows = await db.all<LowStockRow>(`
+        SELECT
+          s.id AS sku_id,
+          s.name AS sku_name,
+          s.base_unit,
+          s.cost_price,
+          s.reorder_point,
+          s.reorder_qty,
+          COALESCE(SUM(CASE WHEN b.qty_remaining > 0 THEN b.qty_remaining ELSE 0 END), 0) AS current_stock,
+          sup.id AS supplier_id,
+          sup.name AS supplier_name,
+          sup.contact_name,
+          sup.whatsapp_phone
+        FROM skus s
+        INNER JOIN suppliers sup ON sup.id = s.supplier_id
+        LEFT JOIN inventory_batches b ON b.sku_id = s.id
+        GROUP BY s.id
+        ORDER BY sup.id ASC, s.id ASC
+      `);
+
+      const lowRows = rows.filter((r) => {
+        if (supplier_id && r.supplier_id !== supplier_id) return false;
+        return Number(r.current_stock) <= Number(r.reorder_point);
+      });
+
+      const grouped = new Map<number, RestockOrderGroup>();
+      for (const r of lowRows) {
+        const orderQty = roundQty(Math.max(Number(r.reorder_qty), Number(r.reorder_point) * 2 - Number(r.current_stock)));
+        const estCost = roundMoney(orderQty * Number(r.cost_price));
+
+        let grp = grouped.get(r.supplier_id);
+        if (!grp) {
+          grp = {
+            supplier_id: r.supplier_id,
+            supplier_name: r.supplier_name,
+            contact_name: r.contact_name,
+            whatsapp_phone: r.whatsapp_phone,
+            items: [],
+            estimated_total: 0,
+            whatsapp_message: '',
+            whatsapp_url: '',
+          };
+          grouped.set(r.supplier_id, grp);
+        }
+        grp.items.push({
+          sku_id: r.sku_id,
+          sku_name: r.sku_name,
+          current_stock: roundQty(Number(r.current_stock)),
+          reorder_point: roundQty(Number(r.reorder_point)),
+          order_qty: orderQty,
+          base_unit: r.base_unit,
+          estimated_cost: estCost,
+        });
+        grp.estimated_total = roundMoney(grp.estimated_total + estCost);
+      }
+
+      const sqliteDiff: SqliteDiffEntry[] = [];
+      const groups: RestockOrderGroup[] = [];
+
+      for (const grp of grouped.values()) {
+        const lines = grp.items.map(
+          (item, idx) =>
+            `${idx + 1}. ${item.sku_name} — *${item.order_qty} ${item.base_unit}* (stock left: ${item.current_stock})`
+        );
+        const message = [
+          `Namaste ${grp.contact_name} ji 🙏`,
+          `*Restock Order — ${storeLabel}*`,
+          ``,
+          ...lines,
+          ``,
+          `Est. Bill: ~₹${grp.estimated_total.toLocaleString('en-IN')}`,
+          `Please subah delivery bhej dijiye. Dhanyavaad!`,
+        ].join('\n');
+
+        const digits = grp.whatsapp_phone.replace(/[^0-9]/g, '');
+        grp.whatsapp_message = message;
+        grp.whatsapp_url = `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+
+        const res = await db.run(
+          `INSERT INTO restock_orders (supplier_id, status, items_json, whatsapp_message, estimated_total)
+           VALUES (?, 'draft', ?, ?, ?)`,
+          [grp.supplier_id, JSON.stringify(grp.items), message, grp.estimated_total]
+        );
+
+        sqliteDiff.push({
+          table: 'restock_orders',
+          action: 'INSERT',
+          rowKey: `id=${res.lastInsertRowid} (${grp.supplier_name})`,
+          before: null,
+          after: {
+            supplier: grp.supplier_name,
+            item_count: grp.items.length,
+            estimated_total: grp.estimated_total,
+            status: 'draft',
+          },
+        });
+
+        groups.push(grp);
+      }
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Generated ${groups.length} supplier-grouped WhatsApp restock order(s) covering ${lowRows.length} low-stock SKU(s)`,
+              sqliteDiff,
+              data: { groups },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  return server;
+}
+
+export async function handleRestockMcpRequest(request: Request, db: DbAdapter): Promise<Response> {
+  const server = createRestockMcpServer(db);
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  await server.connect(transport);
+  try {
+    return await transport.handleRequest(request);
+  } finally {
+    await server.close();
+  }
+}

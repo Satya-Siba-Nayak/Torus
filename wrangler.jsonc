@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "torus-kirana-os",
+  "main": "apps/api/src/worker.ts",
+  "compatibility_date": "2025-04-01",
+  "assets": {
+    "directory": "./apps/web/out",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "torus-kirana-db",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ],
+  "vars": {
+    "GEMINI_MODEL": "gemini-3.8-flash",
+    "GROQ_MODEL": "llama-3.3-70b-versatile"
+  }
+}

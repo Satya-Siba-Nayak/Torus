@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 820" width="640" height="820">
+  <defs>
+    <filter id="paper2" x="0" y="0" width="100%" height="100%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="640" height="820" fill="#18181B"/>
+  <g filter="url(#paper2)">
+    <rect x="28" y="24" width="584" height="772" rx="8" fill="#F8FAFC"/>
+  </g>
+  <rect x="28" y="24" width="584" height="106" rx="8" fill="#14532D"/>
+  <text x="56" y="64" font-family="monospace" font-size="21" font-weight="700" fill="#F0FDF4">SHREE GANESH KIRANA &amp; STAPLES WHOLESALE</text>
+  <text x="56" y="88" font-family="monospace" font-size="13" fill="#BBF7D0">Atta, Oil, Grains, Pulses &amp; Bulk Mandi Supply · Khari Baoli</text>
+  <text x="56" y="110" font-family="monospace" font-size="12" fill="#86EFAC">GSTIN: 07AAACSG8921P1Z8  |  WhatsApp: +91 98114 45566</text>
+
+  <text x="56" y="162" font-family="monospace" font-size="14" font-weight="700" fill="#0F172A">WHOLESALE GST BILL</text>
+  <text x="390" y="162" font-family="monospace" font-size="13" fill="#334155">Inv No: SGW-2026-8921</text>
+  <text x="56" y="186" font-family="monospace" font-size="13" fill="#334155">Buyer: Gupta Kirana &amp; General Store</text>
+  <text x="390" y="186" font-family="monospace" font-size="13" fill="#334155">Terms: 7-Day Mandi Credit</text>
+  <line x1="52" y1="208" x2="588" y2="208" stroke="#CBD5E1" stroke-width="2"/>
+
+  <rect x="52" y="218" width="536" height="32" fill="#DCFCE7"/>
+  <text x="62" y="239" font-family="monospace" font-size="12" font-weight="700" fill="#0F172A">PARTICULARS</text>
+  <text x="325" y="239" font-family="monospace" font-size="12" font-weight="700" fill="#0F172A">PACK / QTY</text>
+  <text x="430" y="239" font-family="monospace" font-size="12" font-weight="700" fill="#0F172A">RATE</text>
+  <text x="515" y="239" font-family="monospace" font-size="12" font-weight="700" fill="#0F172A">TOTAL</text>
+
+  <!-- Row 1 -->
+  <text x="62" y="282" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">1. Aashirvaad Chakki Atta 5kg</text>
+  <text x="62" y="300" font-family="monospace" font-size="11" fill="#B45309">   2 Peti (4 bags/peti) · Rate revised +₹3</text>
+  <text x="325" y="282" font-family="monospace" font-size="13" fill="#0F172A">2 Peti (8)</text>
+  <text x="430" y="282" font-family="monospace" font-size="13" fill="#B45309" font-weight="700">218.00</text>
+  <text x="510" y="282" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">1,744.00</text>
+  <line x1="52" y1="316" x2="588" y2="316" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 2 -->
+  <text x="62" y="346" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">2. Fortune Sunlite Oil 1L</text>
+  <text x="62" y="364" font-family="monospace" font-size="11" fill="#15803D">   1 Peti = 12 Pouches · Best Before +6M</text>
+  <text x="325" y="346" font-family="monospace" font-size="13" fill="#0F172A">1 Peti (12)</text>
+  <text x="430" y="346" font-family="monospace" font-size="13" fill="#0F172A">120.00</text>
+  <text x="510" y="346" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">1,440.00</text>
+  <line x1="52" y1="380" x2="588" y2="380" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 3 -->
+  <text x="62" y="410" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">3. Loose Cheeni S-30 Grade</text>
+  <text x="62" y="428" font-family="monospace" font-size="11" fill="#B45309">   Loose 25kg Bori (No printed expiry)</text>
+  <text x="325" y="410" font-family="monospace" font-size="13" fill="#0F172A">25 kg</text>
+  <text x="430" y="410" font-family="monospace" font-size="13" fill="#0F172A">40.00</text>
+  <text x="510" y="410" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">1,000.00</text>
+  <line x1="52" y1="444" x2="588" y2="444" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Row 4 -->
+  <text x="62" y="474" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">4. Tata Tea Gold 250g</text>
+  <text x="62" y="492" font-family="monospace" font-size="11" fill="#15803D">   Fresh Lot · Printed Exp +10M</text>
+  <text x="325" y="474" font-family="monospace" font-size="13" fill="#0F172A">10 Pkt</text>
+  <text x="430" y="474" font-family="monospace" font-size="13" fill="#0F172A">142.00</text>
+  <text x="510" y="474" font-family="monospace" font-size="13" font-weight="700" fill="#0F172A">1,420.00</text>
+  <line x1="52" y1="514" x2="588" y2="514" stroke="#0F172A" stroke-width="2"/>
+
+  <text x="340" y="556" font-family="monospace" font-size="16" font-weight="700" fill="#0F172A">NET PAYABLE:</text>
+  <text x="492" y="556" font-family="monospace" font-size="18" font-weight="700" fill="#0F172A">₹5,604.00</text>
+
+  <g transform="translate(80, 620) rotate(-5)">
+    <rect x="0" y="0" width="225" height="74" rx="8" fill="none" stroke="#15803D" stroke-width="3"/>
+    <text x="16" y="30" font-family="monospace" font-size="14" font-weight="700" fill="#15803D">SHREE GANESH WHOLESALE</text>
+    <text x="26" y="52" font-family="monospace" font-size="12" fill="#15803D">VERIFIED · KHARI BAOLI</text>
+  </g>
+  <text x="360" y="690" font-family="monospace" font-size="12" fill="#475569">For Shree Ganesh: S. Bansal</text>
+  <text x="56" y="762" font-family="monospace" font-size="11" fill="#64748B">Sample Wholesale Invoice #2 · Bundled for Torus KiranaOS Zero-Key Demo OCR</text>
+</svg>

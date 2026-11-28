@@ -1,0 +1,434 @@
+import type { ConfidenceFlag, KhataCustomer, SkuRecord } from '@torus/shared';
+
+export interface ParsedSaleItem {
+  sku: SkuRecord;
+  rawQty: number;
+  rawUnit?: string;
+  preferNewestBatch: boolean;
+  confidence: number;
+  segmentText: string;
+}
+
+export interface HinglishParseResult {
+  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'unknown';
+  cleanedTranscript: string;
+  selfCorrectionApplied: string | null;
+  items: ParsedSaleItem[];
+  paymentMode: 'sale_cash' | 'sale_upi' | 'sale_khata';
+  customer: KhataCustomer | null;
+  paymentAmount?: number;
+  confidenceFlags: ConfidenceFlag[];
+}
+
+const HINDI_NUMBERS: Record<string, number> = {
+  ek: 1,
+  aik: 1,
+  one: 1,
+  do: 2,
+  two: 2,
+  teen: 3,
+  tin: 3,
+  three: 3,
+  char: 4,
+  chaar: 4,
+  four: 4,
+  paanch: 5,
+  panch: 5,
+  five: 5,
+  chhe: 6,
+  che: 6,
+  six: 6,
+  saat: 7,
+  seven: 7,
+  aath: 8,
+  eight: 8,
+  nau: 9,
+  nine: 9,
+  das: 10,
+  ten: 10,
+  barah: 12,
+  aadha: 0.5,
+  adha: 0.5,
+  half: 0.5,
+  dedh: 1.5,
+  dhai: 2.5,
+  sawa: 1.25,
+  paune: 0.75,
+};
+
+const UNIT_PATTERNS: Array<{ regex: RegExp; canonical: string }> = [
+  { regex: /\b(aadha\s+kilo|adha\s+kilo|half\s+kg)\b/i, canonical: 'aadha kilo' },
+  { regex: /\b(paav|pao|pav)\b/i, canonical: 'paav' },
+  { regex: /\b(darjan|dozen|doz|darzan)\b/i, canonical: 'darjan' },
+  { regex: /\b(patta|patte|strip|lada)\b/i, canonical: 'patta' },
+  { regex: /\b(peti|petti|crate|box|carton|tray)\b/i, canonical: 'peti' },
+  { regex: /\b(kilo|kg|kgs)\b/i, canonical: 'kg' },
+  { regex: /\b(gram|grams|gm|gms|g)\b/i, canonical: 'g' },
+  { regex: /\b(pouch|pouches|thaili|packet|packets|pkt|pack|packs)\b/i, canonical: 'pack' },
+  { regex: /\b(bottle|bottles|botal)\b/i, canonical: 'bottle' },
+  { regex: /\b(loaf|loaves)\b/i, canonical: 'loaf' },
+  { regex: /\b(bag|bags|bori)\b/i, canonical: 'bag' },
+  { regex: /\b(sachet|sachets)\b/i, canonical: 'sachet' },
+  { regex: /\b(jar|jars)\b/i, canonical: 'jar' },
+];
+
+const NEWEST_OVERRIDE_REGEX =
+  /\b(aaj\s*wala|aaj\s*ka|naya\s*batch|naye\s*wala|fresh\s*wala|fresh\s*batch|new\s*batch|fresh\s*crate|aaj\s*ki)\b/i;
+
+function applyMidSentenceSelfCorrections(text: string): {
+  cleaned: string;
+  correctionNote: string | null;
+} {
+  let cleaned = text;
+  const notes: string[] = [];
+
+  // Pattern 1: "<num1> nahi <num2>" or "<num1> nahi, <num2>" or "<num1> sorry <num2>"
+  const numCorrection =
+    /\b(\d+(?:\.\d+)?|ek|do|teen|tin|char|chaar|paanch|panch|chhe|che|saat|aath|nau|das|aadha|adha)\s*(?:nahi(?:\s+nahi)?|nai|sorry|ruko|galat|matlb|matlab)\s*,?\s*(\d+(?:\.\d+)?|ek|do|teen|tin|char|chaar|paanch|panch|chhe|che|saat|aath|nau|das|aadha|adha)\b/gi;
+
+  cleaned = cleaned.replace(numCorrection, (full, oldVal, newVal) => {
+    notes.push(`Self-corrected "${oldVal}" → "${newVal}"`);
+    return String(newVal);
+  });
+
+  // Pattern 2: "<unit1> nahi <unit2>" e.g. "kilo nahi paav"
+  const unitCorrection =
+    /\b(kilo|kg|darjan|patta|peti|paav|pao|packet|pouch)\s+(?:nahi(?:\s+nahi)?|sorry|ruko)\s+(kilo|kg|darjan|patta|peti|paav|pao|packet|pouch)\b/gi;
+  cleaned = cleaned.replace(unitCorrection, (_full, oldU, newU) => {
+    notes.push(`Self-corrected unit "${oldU}" → "${newU}"`);
+    return String(newU);
+  });
+
+  // Pattern 3: "<qty1> <unit1> nahi <qty2> <unit2>"
+  const phraseCorrection =
+    /\b(\d+|ek|do|teen|char|paanch)\s+(kilo|kg|darjan|patta|peti|paav|pao|packet|pouch)\s+(?:nahi(?:\s+nahi)?|sorry|ruko)\s+(\d+|ek|do|teen|char|paanch)\s+(kilo|kg|darjan|patta|peti|paav|pao|packet|pouch)\b/gi;
+  cleaned = cleaned.replace(phraseCorrection, (_full, q1, u1, q2, u2) => {
+    notes.push(`Self-corrected "${q1} ${u1}" → "${q2} ${u2}"`);
+    return `${q2} ${u2}`;
+  });
+
+  // Pattern 4: Full clause reset "nahi nahi ..." or "sorry ruko ..."
+  const clauseReset = /^(.+?)\b(?:nahi\s+nahi|sorry\s+ruko|galat\s+bola)\b[,:\s]+(.+)$/i;
+  const resetMatch = cleaned.match(clauseReset);
+  if (resetMatch && resetMatch[2].trim().length > 4) {
+    notes.push(`Discarded earlier phrase "${resetMatch[1].trim()}" after self-correction`);
+    cleaned = resetMatch[2].trim();
+  }
+
+  return {
+    cleaned,
+    correctionNote: notes.length > 0 ? notes.join('; ') : null,
+  };
+}
+
+function parseNumberToken(token: string): number | null {
+  const t = token.trim().toLowerCase();
+  if (/^\d+(?:\.\d+)?$/.test(t)) return Number(t);
+  if (t in HINDI_NUMBERS) return HINDI_NUMBERS[t];
+  return null;
+}
+
+function findBestCustomer(text: string, customers: KhataCustomer[]): KhataCustomer | null {
+  const lower = text.toLowerCase();
+  let best: { customer: KhataCustomer; score: number } | null = null;
+  for (const c of customers) {
+    const terms = [c.name.toLowerCase(), ...c.aliases.map((a) => a.toLowerCase())];
+    for (const term of terms) {
+      if (term.length >= 3 && lower.includes(term)) {
+        const score = term.length;
+        if (!best || score > best.score) {
+          best = { customer: c, score };
+        }
+      }
+    }
+  }
+  return best?.customer ?? null;
+}
+
+function matchBestSkuInSegment(
+  segment: string,
+  skus: SkuRecord[]
+): { sku: SkuRecord; score: number; matchedTerm: string } | null {
+  const lower = segment.toLowerCase();
+  let best: { sku: SkuRecord; score: number; matchedTerm: string } | null = null;
+
+  for (const sku of skus) {
+    const candidates = [sku.name.toLowerCase(), ...sku.hinglish_aliases.map((a) => a.toLowerCase())];
+    for (const cand of candidates) {
+      if (cand.length < 3) continue;
+      // Always require word boundary match so unit words like "patta" never substring-match "atta"
+      const escaped = cand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const boundaryRegex = new RegExp(`\\b${escaped}\\b`, 'i');
+      if (boundaryRegex.test(lower)) {
+        const score = 80 + cand.length * 2;
+        if (!best || score > best.score) {
+          best = { sku, score, matchedTerm: cand };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function extractQtyAndUnit(segment: string): {
+  qty: number;
+  unit?: string;
+  inferredQty: boolean;
+} {
+  let unit: string | undefined;
+  for (const up of UNIT_PATTERNS) {
+    if (up.regex.test(segment)) {
+      unit = up.canonical;
+      break;
+    }
+  }
+
+  // Handle "aadha kilo" directly without explicit leading number
+  if (unit === 'aadha kilo') {
+    return { qty: 1, unit: 'aadha kilo', inferredQty: false };
+  }
+
+  // Look for explicit numeric or Hindi number token
+  const tokens = segment
+    .toLowerCase()
+    .replace(/[,।.!?]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+
+  for (let i = 0; i < tokens.length; i++) {
+    const val = parseNumberToken(tokens[i]);
+    if (val !== null) {
+      // Avoid matching "500ml", "70g", "100g", "750ml", "300g" if attached to SKU size
+      const next = tokens[i + 1] ?? '';
+      if (['ml', 'g'].includes(next) && [70, 100, 250, 300, 400, 500, 750].includes(val)) {
+        continue;
+      }
+      return { qty: val, unit, inferredQty: false };
+    }
+  }
+
+  return { qty: 1, unit, inferredQty: true };
+}
+
+export function parseHinglishCommand(
+  transcript: string,
+  skus: SkuRecord[],
+  customers: KhataCustomer[]
+): HinglishParseResult {
+  const raw = transcript.trim();
+  const lower = raw.toLowerCase();
+  const confidenceFlags: ConfidenceFlag[] = [];
+
+  // 1. Undo Intent
+  if (
+    /\b(undo|roll\s*back|rollback|pichli\s*entry\s*hata|last\s*entry\s*(hata|cancel|undo)|cancel\s*last|wapas\s*kar)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      intent: 'undo',
+      cleanedTranscript: raw,
+      selfCorrectionApplied: null,
+      items: [],
+      paymentMode: 'sale_cash',
+      customer: null,
+      confidenceFlags: [],
+    };
+  }
+
+  // 2. Morning Galla Briefing Intent
+  if (
+    /\b(kya\s*dhyan\s*rakhna|morning\s*briefing|galla\s*briefing|subah\s*ka\s*(hisaab|briefing|update)|expir|dead\s*stock|aaj\s*ka\s*briefing)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      intent: 'briefing',
+      cleanedTranscript: raw,
+      selfCorrectionApplied: null,
+      items: [],
+      paymentMode: 'sale_cash',
+      customer: null,
+      confidenceFlags: [],
+    };
+  }
+
+  // 3. WhatsApp Restock Intent
+  if (
+    /\b(whatsapp|restock|reorder|supplier\s*ko\s*(order|message)|maal\s*mangwa|order\s*bana|purchase\s*order)\b/i.test(
+      lower
+    )
+  ) {
+    return {
+      intent: 'restock',
+      cleanedTranscript: raw,
+      selfCorrectionApplied: null,
+      items: [],
+      paymentMode: 'sale_cash',
+      customer: null,
+      confidenceFlags: [],
+    };
+  }
+
+  // Apply mid-sentence self-corrections before parsing sales / khata
+  const { cleaned, correctionNote } = applyMidSentenceSelfCorrections(raw);
+  if (correctionNote) {
+    confidenceFlags.push({
+      field: 'self_correction',
+      label: 'Mid-Sentence Correction Applied',
+      value: correctionNote,
+      reason: 'Detected Hinglish spoken self-correction and kept only the revised value',
+      severity: 'amber',
+      confidence: 0.86,
+    });
+  }
+
+  const cleanedLower = cleaned.toLowerCase();
+  const customer = findBestCustomer(cleaned, customers);
+
+  // 4. Khata Payment Intent ("Sharma ji ne 200 rupay jama kiye / diye")
+  if (
+    customer &&
+    /\b(jama|diya|diye|paid|payment|settle|wapas\s*diye|chuka)\b/i.test(cleanedLower) &&
+    !/\b(le\s*gaye|khate\s*mein\s*likh|udhaar\s*likh|dedo|de\s*do)\b/i.test(cleanedLower)
+  ) {
+    const amtMatch = cleanedLower.match(/(\d+(?:\.\d+)?)\s*(?:rs|rupay|rupees|₹)?/);
+    const amount = amtMatch ? Number(amtMatch[1]) : 0;
+    if (amount > 0) {
+      return {
+        intent: 'khata_payment',
+        cleanedTranscript: cleaned,
+        selfCorrectionApplied: correctionNote,
+        items: [],
+        paymentMode: 'sale_cash',
+        customer,
+        paymentAmount: amount,
+        confidenceFlags,
+      };
+    }
+  }
+
+  // 5. Payment Mode Detection
+  let paymentMode: 'sale_cash' | 'sale_upi' | 'sale_khata' = 'sale_cash';
+  const hasKhataKeyword = /\b(khata|khate|udhaar|udhar|credit|likh\s*do|likh\s*de|baaki|account)\b/i.test(
+    cleanedLower
+  );
+  const hasUpiKeyword = /\b(upi|gpay|phonepe|paytm|online|qr|scan)\b/i.test(cleanedLower);
+
+  if (hasKhataKeyword) {
+    paymentMode = 'sale_khata';
+    if (!customer) {
+      confidenceFlags.push({
+        field: 'customer',
+        label: 'Khata Customer Ambiguous',
+        value: 'Defaulted to Cash (no matching Khata name)',
+        reason: 'Mentioned Khata/udhaar without a recognized customer name',
+        severity: 'amber',
+        confidence: 0.58,
+      });
+      paymentMode = 'sale_cash';
+    }
+  } else if (hasUpiKeyword) {
+    paymentMode = 'sale_upi';
+  } else if (customer) {
+    // Customer mentioned without "cash" or "upi" -> infer Khata with amber flag
+    if (!/\b(cash|nagad|rokda)\b/i.test(cleanedLower)) {
+      paymentMode = 'sale_khata';
+      confidenceFlags.push({
+        field: 'payment_mode',
+        label: 'Inferred Khata Credit',
+        value: `${customer.name} (Khata)`,
+        reason: 'Customer name spoken without "cash/UPI" — booked to Khata ledger',
+        severity: 'amber',
+        confidence: 0.78,
+      });
+    }
+  }
+
+  // 6. Split multi-item Hinglish utterance on "aur", "and", ",", "+", "&", "saath mein"
+  // Note: Do not split on the word "plus" because Indian brands like "Clinic Plus" contain it.
+  const segments = cleaned
+    .split(/\b(?:aur|and|saath\s+mein)\b|[,+&]/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 1);
+
+  const items: ParsedSaleItem[] = [];
+  const globalNewestOverride = NEWEST_OVERRIDE_REGEX.test(cleaned);
+
+  for (const seg of segments) {
+    const matched = matchBestSkuInSegment(seg, skus);
+    if (!matched) continue;
+
+    const { qty, unit, inferredQty } = extractQtyAndUnit(seg);
+    const segmentNewest = NEWEST_OVERRIDE_REGEX.test(seg);
+    const preferNewestBatch =
+      segmentNewest ||
+      (globalNewestOverride &&
+        (matched.sku.category === 'Dairy' || matched.sku.category === 'Bakery'));
+
+    if (inferredQty) {
+      confidenceFlags.push({
+        field: `qty_${matched.sku.sku_code}`,
+        label: `Inferred Quantity (${matched.sku.name})`,
+        value: `1 ${unit ?? matched.sku.base_unit}`,
+        reason: 'No number spoken before item — defaulted to 1',
+        severity: 'amber',
+        confidence: 0.72,
+      });
+    }
+
+    if (preferNewestBatch) {
+      confidenceFlags.push({
+        field: `batch_${matched.sku.sku_code}`,
+        label: 'FEFO Override → Newest Batch',
+        value: `Fresh batch selected for ${matched.sku.name}`,
+        reason: 'Spoken override ("aaj wala / fresh") bypassed tomorrow-expiring FEFO batch',
+        severity: 'amber',
+        confidence: 0.92,
+      });
+    }
+
+    if (unit && ['paav', 'darjan', 'patta', 'peti', 'aadha kilo'].includes(unit)) {
+      confidenceFlags.push({
+        field: `unit_${matched.sku.sku_code}`,
+        label: `Colloquial Unit "${unit}"`,
+        value: `${qty} ${unit} normalized to ${matched.sku.base_unit}`,
+        reason: 'Converted Indian retail unit automatically',
+        severity: 'info',
+        confidence: 0.94,
+      });
+    }
+
+    // Merge duplicate SKU in same utterance if needed, otherwise push
+    items.push({
+      sku: matched.sku,
+      rawQty: qty,
+      rawUnit: unit,
+      preferNewestBatch,
+      confidence: inferredQty ? 0.72 : 0.93,
+      segmentText: seg,
+    });
+  }
+
+  if (items.length > 0) {
+    return {
+      intent: 'sale',
+      cleanedTranscript: cleaned,
+      selfCorrectionApplied: correctionNote,
+      items,
+      paymentMode,
+      customer,
+      confidenceFlags,
+    };
+  }
+
+  return {
+    intent: 'unknown',
+    cleanedTranscript: cleaned,
+    selfCorrectionApplied: correctionNote,
+    items: [],
+    paymentMode,
+    customer,
+    confidenceFlags,
+  };
+}
