@@ -177,6 +177,11 @@ async function buildMorningBriefing(
 export function createApp(options: AppFactoryOptions) {
   const app = new Hono();
 
+  app.onError((err, c) => {
+    const message = err instanceof Error ? err.message : String(err);
+    return c.json({ error: message || 'Internal server error' }, 500);
+  });
+
   app.use('/api/*', cors());
   app.use('/mcp/*', cors());
 
@@ -577,14 +582,21 @@ export function createApp(options: AppFactoryOptions) {
         ...skus.flatMap((s) => s.hinglish_aliases),
         ...customers.map((cu) => cu.name),
       ];
-      const stt = await transcribeWithSarvamDictate(
-        body.audioBase64,
-        body.mimeType || 'audio/webm',
-        vocab,
-        settings.sarvamApiKey
-      );
-      transcript = stt.transcript;
-      providerUsed = `Sarvam Dictate (${stt.vocabularyInjectedCount} vocab terms) + ${providerUsed}`;
+      try {
+        const stt = await transcribeWithSarvamDictate(
+          body.audioBase64,
+          body.mimeType || 'audio/webm',
+          vocab,
+          settings.sarvamApiKey
+        );
+        transcript = stt.transcript;
+        providerUsed = `Sarvam Dictate (${stt.vocabularyInjectedCount} vocab) + ${providerUsed}`;
+      } catch (err) {
+        return c.json(
+          { error: err instanceof Error ? err.message : 'Sarvam STT transcription failed' },
+          502
+        );
+      }
     }
 
     if (!transcript) {

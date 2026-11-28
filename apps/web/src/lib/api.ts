@@ -93,13 +93,16 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       const errJson = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
       throw new Error(errJson.error || errJson.message || `Request failed (HTTP ${res.status})`);
     }
-    if (contentType.includes('text/html') || res.status === 404 || res.status === 500) {
+    if (contentType.includes('text/html') && res.status === 404) {
       throw new Error(
         'Backend API server is not running. Start the full stack with "npm run dev" from the repo root.'
       );
     }
     const text = await res.text().catch(() => res.statusText);
-    throw new Error(text.slice(0, 180) || `HTTP ${res.status}`);
+    if (text.includes('<!DOCTYPE html>') || text.includes('<html')) {
+      throw new Error(`API proxy error (HTTP ${res.status}). Check that the API server is running.`);
+    }
+    throw new Error(text.slice(0, 220) || `HTTP ${res.status}`);
   }
 
   if (!contentType.includes('application/json')) {

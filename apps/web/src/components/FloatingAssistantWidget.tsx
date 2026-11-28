@@ -62,6 +62,7 @@ export function FloatingAssistantWidget() {
         rec.onstop = () => {
           stream.getTracks().forEach((t) => t.stop());
           const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+          if (blob.size < 500) return;
           const reader = new FileReader();
           reader.onloadend = async () => {
             const b64 = String(reader.result || '').split(',')[1] || '';
@@ -69,7 +70,7 @@ export function FloatingAssistantWidget() {
           };
           reader.readAsDataURL(blob);
         };
-        rec.start();
+        rec.start(250);
         setListening(true);
         return;
       } catch {

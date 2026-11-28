@@ -548,17 +548,25 @@ export function TorusChatWorkspace() {
         recorder.onstop = () => {
           stream.getTracks().forEach((t) => t.stop());
           const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+          if (blob.size < 500) {
+            setMicNote('Recording was too short — tap mic, speak clearly, then tap mic again.');
+            return;
+          }
+          setMicNote('Transcribing via Sarvam STT...');
           const reader = new FileReader();
           reader.onloadend = async () => {
             const base64 = String(reader.result || '').split(',')[1] || '';
-            if (base64) await sendAudioCommand(base64, blob.type || 'audio/webm');
+            if (base64) {
+              await sendAudioCommand(base64, blob.type || 'audio/webm');
+            }
+            setMicNote(null);
           };
           reader.readAsDataURL(blob);
         };
 
-        recorder.start();
+        recorder.start(250);
         setListening(true);
-        setMicNote('Recording via Sarvam Dictate — tap mic again to send');
+        setMicNote('Recording via Sarvam STT — tap mic again to send');
         return;
       } catch {
         setMicNote('Microphone access denied — type below or tap a suggestion.');

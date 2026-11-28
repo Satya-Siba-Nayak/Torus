@@ -15,7 +15,8 @@ export interface SarvamTtsResult {
 }
 
 /**
- * Sarvam Dictate STT adapter with dynamic custom vocabulary injected from SQLite SKUs & Khata customers.
+ * Sarvam Dictate STT adapter (saaras:v4 with keyterm prompting from SQLite SKUs & customers,
+ * with automatic fallback to saaras:v3 if needed).
  */
 export async function transcribeWithSarvamDictate(
   audioBase64: string,
@@ -23,31 +24,57 @@ export async function transcribeWithSarvamDictate(
   vocabularyTerms: string[],
   apiKey: string
 ): Promise<SarvamSttResult> {
-  const bytes = Uint8Array.from(atob(audioBase64), (c) => c.charCodeAt(0));
-  const blob = new Blob([bytes], { type: mimeType || 'audio/webm' });
-
-  const form = new FormData();
-  form.append('file', blob, 'voice-command.webm');
-  form.append('model', 'saaras:v3');
-  form.append('language_code', 'hi-IN');
-  form.append('mode', 'codemix');
-  // Inject top dynamic shop vocabulary terms (SKUs + Khata customers)
-  const uniqueTerms = Array.from(new Set(vocabularyTerms)).slice(0, 60);
-  if (uniqueTerms.length > 0) {
-    form.append('prompt', `Indian Kirana shop terms: ${uniqueTerms.join(', ')}`);
+  const binary = atob(audioBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
   }
 
-  const res = await fetch('https://api.sarvam.ai/speech-to-text', {
-    method: 'POST',
-    headers: {
-      'api-subscription-key': apiKey,
-    },
-    body: form,
-  });
+  // Strip codec suffixes like "audio/webm;codecs=opus" -> "audio/webm"
+  const cleanMime = (mimeType || 'audio/webm').split(';')[0].trim().toLowerCase() || 'audio/webm';
+  const ext = cleanMime.includes('wav')
+    ? 'wav'
+    : cleanMime.includes('ogg')
+      ? 'ogg'
+      : cleanMime.includes('mp4') || cleanMime.includes('m4a')
+        ? 'm4a'
+        : cleanMime.includes('mpeg') || cleanMime.includes('mp3')
+          ? 'mp3'
+          : 'webm';
+
+  const uniqueTerms = Array.from(
+    new Set(vocabularyTerms.map((t) => t.trim()).filter((t) => t.length >= 2 && t.length <= 40))
+  ).slice(0, 45);
+
+  const attempt = async (model: 'saaras:v4' | 'saaras:v3', includePrompt: boolean) => {
+    const blob = new Blob([bytes], { type: cleanMime });
+    const form = new FormData();
+    form.append('file', blob, `voice-command.${ext}`);
+    form.append('model', model);
+    form.append('language_code', 'hi-IN');
+    form.append('mode', 'translit');
+    if (includePrompt && uniqueTerms.length > 0) {
+      form.append('prompt', uniqueTerms.join(', '));
+    }
+
+    return fetch('https://api.sarvam.ai/speech-to-text', {
+      method: 'POST',
+      headers: {
+        'api-subscription-key': apiKey,
+      },
+      body: form,
+    });
+  };
+
+  let res = await attempt('saaras:v4', true);
+  if (!res.ok && (res.status === 400 || res.status === 422)) {
+    // Retry on saaras:v3 without keyterm prompt for older subscription tiers
+    res = await attempt('saaras:v3', false);
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => res.statusText);
-    throw new Error(`Sarvam Dictate STT error (${res.status}): ${errText.slice(0, 180)}`);
+    throw new Error(`Sarvam STT (${res.status}): ${errText.slice(0, 220)}`);
   }
 
   const json = (await res.json()) as { transcript?: string; language_code?: string };
