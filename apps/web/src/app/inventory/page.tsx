@@ -2,10 +2,11 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronRight, FileScan, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, FileScan, Plus, Search, Sliders, X } from 'lucide-react';
 import { useShop } from '@/components/ShopProvider';
+import { adjustInventoryStock, createProductSku } from '@/lib/api';
 
-type InventoryTab = 'all' | 'expiring' | 'low_stock' | 'expired_idle' | 'receipts';
+type InventoryTab = 'all' | 'expiring' | 'low_stock' | 'expired_idle' | 'receipts' | 'moves';
 
 const DEFAULT_CATEGORIES = [
   'Dairy',
@@ -21,14 +22,83 @@ const DEFAULT_CATEGORIES = [
 ];
 
 export default function InventoryPage() {
-  const { dashboard } = useShop();
+  const { dashboard, refreshDashboard, showToast } = useShop();
   const skus = dashboard?.skus ?? [];
+  const suppliers = dashboard?.suppliers ?? [];
   const transactions = dashboard?.transactions ?? [];
+  const stockMoves = dashboard?.stockMoves ?? [];
 
   const [activeTab, setActiveTab] = useState<InventoryTab>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [expandedSkuId, setExpandedSkuId] = useState<number | null>(1);
+
+  // Odoo New Product modal
+  const [newProdOpen, setNewProdOpen] = useState(false);
+  const [prodName, setProdName] = useState('');
+  const [prodCat, setProdCat] = useState('Dairy');
+  const [prodUnit, setProdUnit] = useState('pack');
+  const [prodPrice, setProdPrice] = useState('60');
+  const [prodCost, setProdCost] = useState('48');
+  const [prodQty, setProdQty] = useState('20');
+  const [savingProd, setSavingProd] = useState(false);
+
+  // Odoo Stock Adjustment / Scrap modal
+  const [adjOpen, setAdjOpen] = useState(false);
+  const [adjSkuId, setAdjSkuId] = useState<number>(1);
+  const [adjDelta, setAdjDelta] = useState<string>('-1');
+  const [adjType, setAdjType] = useState<'adjustment' | 'scrap' | 'receipt'>('adjustment');
+  const [adjReason, setAdjReason] = useState('Cycle count adjustment');
+  const [savingAdj, setSavingAdj] = useState(false);
+
+  const handleCreateProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prodName.trim()) return;
+    setSavingProd(true);
+    try {
+      const res = await createProductSku({
+        name: prodName.trim(),
+        category: prodCat,
+        base_unit: prodUnit,
+        selling_price: Number(prodPrice) || 50,
+        cost_price: Number(prodCost) || 40,
+        reorder_point: 5,
+        opening_qty: Number(prodQty) || 0,
+        shelf_life_days: prodCat === 'Dairy' ? 3 : prodCat === 'Bakery' ? 4 : 180,
+        supplier_id: suppliers[0]?.id ?? 1,
+      });
+      setNewProdOpen(false);
+      setProdName('');
+      showToast(`Added ${res.name} (${res.sku_code}) to Inventory.`);
+      await refreshDashboard();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to create product');
+    } finally {
+      setSavingProd(false);
+    }
+  };
+
+  const handleAdjustStock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const delta = Number(adjDelta);
+    if (!delta) return;
+    setSavingAdj(true);
+    try {
+      const res = await adjustInventoryStock({
+        sku_id: adjSkuId,
+        qty_delta: delta,
+        move_type: adjType,
+        reason: adjReason.trim() || 'Inventory adjustment',
+      });
+      setAdjOpen(false);
+      showToast(`${res.reference}: ${res.summary}`);
+      await refreshDashboard();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to adjust stock');
+    } finally {
+      setSavingAdj(false);
+    }
+  };
 
   const stockReceipts = useMemo(
     () => transactions.filter((t) => t.tx_type === 'bill_ingest'),
@@ -90,13 +160,34 @@ export default function InventoryPage() {
           </p>
         </div>
 
-        <Link
-          href="/bills"
-          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors self-start sm:self-auto"
-        >
-          <FileScan className="h-3.5 w-3.5" />
-          Receive Stock (OCR)
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => {
+              setAdjSkuId(skus[0]?.id ?? 1);
+              setAdjOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#17171C] cursor-pointer"
+          >
+            <Sliders className="h-3.5 w-3.5 text-zinc-400" />
+            Adjust / Scrap
+          </button>
+          <Link
+            href="/bills"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#17171C]"
+          >
+            <FileScan className="h-3.5 w-3.5 text-zinc-400" />
+            Scan Bill
+          </Link>
+          <button
+            type="button"
+            onClick={() => setNewProdOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New Product
+          </button>
+        </div>
       </div>
 
       {/* Hairline Summary Bar */}
@@ -137,6 +228,7 @@ export default function InventoryPage() {
             { id: 'low_stock', label: `Low Stock (${summary.low})` },
             { id: 'expired_idle', label: `Expired / Slow (${summary.expiredOrIdle})` },
             { id: 'receipts', label: `Stock Receipts (${stockReceipts.length})` },
+            { id: 'moves', label: `Stock Moves (${stockMoves.length})` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -153,7 +245,7 @@ export default function InventoryPage() {
           ))}
         </div>
 
-        {activeTab !== 'receipts' && (
+        {activeTab !== 'receipts' && activeTab !== 'moves' && (
           <div className="flex items-center gap-2">
             <select
               value={categoryFilter}
@@ -184,8 +276,46 @@ export default function InventoryPage() {
         )}
       </div>
 
-      {/* Stock Receipts Tab */}
-      {activeTab === 'receipts' ? (
+      {/* Stock Moves Tab (Odoo Transfers & Adjustments) */}
+      {activeTab === 'moves' ? (
+        <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">
+                  <th className="py-3 pl-4 pr-3">Reference</th>
+                  <th className="py-3 px-3">Product</th>
+                  <th className="py-3 px-3">From → To</th>
+                  <th className="py-3 px-3">Reason</th>
+                  <th className="py-3 pl-3 pr-4 text-right">Qty Delta</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.05]">
+                {stockMoves.map((m) => (
+                  <tr key={m.id} className="hover:bg-white/[0.02]">
+                    <td className="py-3 pl-4 pr-3 font-mono text-zinc-200">
+                      {m.reference}
+                      <div className="text-[10px] uppercase text-zinc-500">{m.move_type}</div>
+                    </td>
+                    <td className="py-3 px-3 text-zinc-100 font-medium">{m.sku_name}</td>
+                    <td className="py-3 px-3 text-zinc-400">
+                      {m.location_from} → {m.location_to}
+                    </td>
+                    <td className="py-3 px-3 text-zinc-400">{m.reason || '—'}</td>
+                    <td
+                      className={`py-3 pl-3 pr-4 text-right font-mono font-semibold tabular-nums ${
+                        m.qty_delta >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {m.qty_delta > 0 ? `+${m.qty_delta}` : m.qty_delta}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : activeTab === 'receipts' ? (
         <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
           {stockReceipts.length === 0 ? (
             <div className="p-10 text-center text-xs text-zinc-500 space-y-2">
@@ -394,6 +524,195 @@ export default function InventoryPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* New Product Modal */}
+      {newProdOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-zinc-100">New Inventory Product</h2>
+              <button
+                type="button"
+                onClick={() => setNewProdOpen(false)}
+                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateProduct} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Product Name</label>
+                <input
+                  type="text"
+                  required
+                  value={prodName}
+                  onChange={(e) => setProdName(e.target.value)}
+                  placeholder="e.g. Amul Masti Dahi 400g"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Category</label>
+                  <select
+                    value={prodCat}
+                    onChange={(e) => setProdCat(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                  >
+                    {categories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Unit</label>
+                  <input
+                    type="text"
+                    value={prodUnit}
+                    onChange={(e) => setProdUnit(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">MRP (₹)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={prodPrice}
+                    onChange={(e) => setProdPrice(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 font-mono text-xs text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Cost (₹)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={prodCost}
+                    onChange={(e) => setProdCost(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 font-mono text-xs text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Opening Qty</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={prodQty}
+                    onChange={(e) => setProdQty(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 font-mono text-xs text-zinc-100"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setNewProdOpen(false)}
+                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProd}
+                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+                >
+                  {savingProd ? 'Saving...' : 'Create Product'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Stock Adjustment / Scrap Modal */}
+      {adjOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-zinc-100">Stock Adjustment / Scrap</h2>
+              <button
+                type="button"
+                onClick={() => setAdjOpen(false)}
+                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAdjustStock} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Product</label>
+                <select
+                  value={adjSkuId}
+                  onChange={(e) => setAdjSkuId(Number(e.target.value))}
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                >
+                  {skus.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.total_stock} {s.base_unit})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Type</label>
+                  <select
+                    value={adjType}
+                    onChange={(e) => setAdjType(e.target.value as 'adjustment' | 'scrap' | 'receipt')}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                  >
+                    <option value="adjustment">Cycle Count Adjustment</option>
+                    <option value="scrap">Scrap / Expired Write-off</option>
+                    <option value="receipt">Manual Stock Receipt</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    Qty Delta (+/-)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={adjDelta}
+                    onChange={(e) => setAdjDelta(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 font-mono text-xs text-zinc-100"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Reason</label>
+                <input
+                  type="text"
+                  value={adjReason}
+                  onChange={(e) => setAdjReason(e.target.value)}
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setAdjOpen(false)}
+                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingAdj}
+                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+                >
+                  {savingAdj ? 'Applying...' : 'Apply Adjustment'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -12,7 +12,7 @@ const nextConfig: NextConfig = {
   ...(!isProd
     ? {
         async rewrites() {
-          const apiTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:3000';
+          const apiTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:4000';
           return [
             { source: '/api/:path*', destination: `${apiTarget}/api/:path*` },
             { source: '/mcp/:path*', destination: `${apiTarget}/mcp/:path*` },

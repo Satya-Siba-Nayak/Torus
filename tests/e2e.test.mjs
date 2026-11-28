@@ -180,6 +180,66 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   assert.equal(khataQueryJson.intent, 'query');
   assert.equal(khataQueryJson.queryData.kind, 'khata_lookup');
 
+  // 8.6 Odoo ERP endpoints + Live MCP Topology probe
+  const newSkuRes = await app.request('/api/inventory/skus', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Amul Masti Dahi 400g',
+      category: 'Dairy',
+      base_unit: 'cup',
+      selling_price: 45,
+      cost_price: 38,
+      reorder_point: 5,
+      opening_qty: 12,
+      shelf_life_days: 5,
+      supplier_id: 1,
+    }),
+  });
+  assert.equal(newSkuRes.status, 200);
+  const newSku = await newSkuRes.json();
+  assert.equal(newSku.ok, true);
+
+  const adjRes = await app.request('/api/inventory/adjust', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sku_id: newSku.sku_id, qty_delta: -2, move_type: 'scrap', reason: 'Damaged' }),
+  });
+  assert.equal(adjRes.status, 200);
+
+  const dealRes = await app.request('/api/crm/deals', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Bulk Cafe Contract', customer_name: 'Sharma ji', expected_revenue: 9000 }),
+  });
+  assert.equal(dealRes.status, 200);
+  const deal = await dealRes.json();
+  const moveRes = await app.request(`/api/crm/deals/${deal.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stage: 'won' }),
+  });
+  assert.equal(moveRes.status, 200);
+
+  const soRes = await app.request('/api/sales/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ customer_name: 'Sharma ji', items: [{ sku_id: 1, qty: 2 }] }),
+  });
+  assert.equal(soRes.status, 200);
+  const so = await soRes.json();
+  assert.equal((await app.request(`/api/sales/orders/${so.id}/confirm`, { method: 'POST' })).status, 200);
+  const invRes = await app.request(`/api/sales/orders/${so.id}/invoice`, { method: 'POST' });
+  assert.equal(invRes.status, 200);
+  const inv = await invRes.json();
+  assert.equal((await app.request(`/api/invoices/${inv.id}/pay`, { method: 'POST' })).status, 200);
+
+  const topoRes = await app.request('/api/system/topology');
+  assert.equal(topoRes.status, 200);
+  const topo = await topoRes.json();
+  assert.equal(topo.mcpServers.length, 3);
+  assert.ok(topo.mcpServers.every((s) => s.status === 'online' && s.tools.length >= 3));
+
   // 9. One-click Reset Demo Data
   const resetRes = await app.request('/api/demo/reset', { method: 'POST', body: '{}' });
   assert.equal(resetRes.status, 200);

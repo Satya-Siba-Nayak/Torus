@@ -75,12 +75,78 @@ CREATE TABLE IF NOT EXISTS restock_orders (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS crm_deals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+  customer_name TEXT NOT NULL,
+  stage TEXT NOT NULL DEFAULT 'new',
+  expected_revenue REAL NOT NULL DEFAULT 0,
+  probability INTEGER NOT NULL DEFAULT 25,
+  priority TEXT NOT NULL DEFAULT 'medium',
+  expected_close_date TEXT DEFAULT NULL,
+  notes TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sales_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_number TEXT NOT NULL UNIQUE,
+  customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+  customer_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'quotation',
+  items_json TEXT NOT NULL DEFAULT '[]',
+  subtotal REAL NOT NULL DEFAULT 0,
+  tax_amount REAL NOT NULL DEFAULT 0,
+  total_amount REAL NOT NULL DEFAULT 0,
+  notes TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  invoice_number TEXT NOT NULL UNIQUE,
+  sales_order_id INTEGER DEFAULT NULL REFERENCES sales_orders(id),
+  customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+  customer_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'posted',
+  items_json TEXT NOT NULL DEFAULT '[]',
+  subtotal REAL NOT NULL DEFAULT 0,
+  cgst_amount REAL NOT NULL DEFAULT 0,
+  sgst_amount REAL NOT NULL DEFAULT 0,
+  total_amount REAL NOT NULL DEFAULT 0,
+  amount_paid REAL NOT NULL DEFAULT 0,
+  due_date TEXT NOT NULL,
+  paid_at TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference TEXT NOT NULL,
+  move_type TEXT NOT NULL,
+  sku_id INTEGER NOT NULL REFERENCES skus(id) ON DELETE CASCADE,
+  sku_name TEXT NOT NULL,
+  qty_delta REAL NOT NULL,
+  location_from TEXT NOT NULL,
+  location_to TEXT NOT NULL,
+  reason TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_batches_sku_expiry ON inventory_batches(sku_id, expiry_date);
 CREATE INDEX IF NOT EXISTS idx_tx_created ON transactions(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_skus_supplier ON skus(supplier_id);
+CREATE INDEX IF NOT EXISTS idx_crm_deals_stage ON crm_deals(stage);
+CREATE INDEX IF NOT EXISTS idx_sales_orders_status ON sales_orders(status);
+CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status);
 `;
 
 export const SEED_SQL = `
+DELETE FROM stock_moves;
+DELETE FROM invoices;
+DELETE FROM sales_orders;
+DELETE FROM crm_deals;
 DELETE FROM restock_orders;
 DELETE FROM transactions;
 DELETE FROM inventory_batches;
@@ -153,6 +219,29 @@ INSERT INTO khata_customers (id, name, aliases, phone, address, khata_balance, c
   (5, 'Raju Chaiwala','["raju","raju bhai","raju chaiwala","chaiwala"]',   '+919870055566', 'Corner Tea Stall',         650, 3500, datetime('now', '-5 hours'));
 
 INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at) VALUES
-  ('sale_khata', 1, 146, 'Sharma ji ko 2 Amul milk aur 1 Britannia bread khate mein', 'Sold 2 pouch Amul Taaza Milk + 1 loaf Britannia Bread to Sharma ji (Khata)', '[{"sku_id":1,"sku_name":"Amul Taaza Toned Milk 500ml","qty":2,"unit":"pouch","unit_price":28,"line_total":56},{"sku_id":3,"sku_name":"Britannia Brown Bread 400g","qty":1,"unit":"loaf","unit_price":50,"line_total":50}]', '[]', 0, datetime('now', '-6 hours')),
+  ('sale_khata', 1, 146, 'Sharma ji ko 2 Amul milk aur 1 Britannia bread khate mein', 'Sold 2 pouch Amul Taaza Milk + 1 loaf Britannia Bread to Sharma ji (Credit)', '[{"sku_id":1,"sku_name":"Amul Taaza Toned Milk 500ml","qty":2,"unit":"pouch","unit_price":28,"line_total":56},{"sku_id":3,"sku_name":"Britannia Brown Bread 400g","qty":1,"unit":"loaf","unit_price":50,"line_total":50}]', '[]', 0, datetime('now', '-6 hours')),
   ('sale_cash', NULL, 84, '1 darjan ande cash', 'Sold 12 pcs Fresh Farm White Eggs (Cash)', '[{"sku_id":5,"sku_name":"Fresh Farm White Eggs","qty":12,"unit":"pcs","unit_price":7,"line_total":84}]', '[]', 0, datetime('now', '-3 hours'));
+
+INSERT INTO crm_deals (title, customer_id, customer_name, stage, expected_revenue, probability, priority, expected_close_date, notes) VALUES
+  ('Shanti Niketan Monthly Grocery Subscription', 1, 'Sharma ji', 'proposal', 18500, 75, 'high', date('now', '+4 days'), 'Monthly recurring staples + dairy bundle for 4 flats'),
+  ('Corner Stall Daily Milk & Tea Supply', 5, 'Raju Chaiwala', 'won', 12400, 100, 'high', date('now', '-1 day'), '6 crates Amul milk + 8 packs Tata Tea weekly'),
+  ('Lane 4 Society Event Beverages & Snacks', 2, 'Sunita Aunty', 'qualified', 6800, 50, 'medium', date('now', '+7 days'), 'Cold drinks + Parle-G + Maggi bulk order'),
+  ('Auto Stand Drivers Refreshment Pack', 3, 'Patel Bhai', 'new', 4200, 25, 'low', date('now', '+10 days'), 'Weekly beverages and biscuits'),
+  ('Block B Corporate Pantry Monthly Refill', 4, 'Mehta Family', 'proposal', 15200, 70, 'high', date('now', '+3 days'), 'Tea, sugar, biscuits, and cleaning supplies');
+
+INSERT INTO sales_orders (id, order_number, customer_id, customer_name, status, items_json, subtotal, tax_amount, total_amount, notes, created_at) VALUES
+  (1, 'SO-2026-001', 5, 'Raju Chaiwala', 'invoiced', '[{"sku_id":1,"sku_name":"Amul Taaza Toned Milk 500ml","qty":20,"unit":"pouch","unit_price":28,"line_total":560},{"sku_id":16,"sku_name":"Tata Tea Gold 250g","qty":4,"unit":"pack","unit_price":165,"line_total":660}]', 1220, 61, 1281, 'Weekly stall delivery', datetime('now', '-2 days')),
+  (2, 'SO-2026-002', 1, 'Sharma ji', 'confirmed', '[{"sku_id":6,"sku_name":"Aashirvaad Shudh Chakki Atta 5kg","qty":2,"unit":"bag","unit_price":245,"line_total":490},{"sku_id":9,"sku_name":"India Gate Basmati Rice (Loose)","qty":5,"unit":"kg","unit_price":120,"line_total":600}]', 1090, 54.5, 1144.5, 'Deliver evening 6 PM', datetime('now', '-1 day')),
+  (3, 'SO-2026-003', 4, 'Mehta Family', 'quotation', '[{"sku_id":7,"sku_name":"Fortune Sunlite Refined Oil 1L","qty":4,"unit":"pouch","unit_price":135,"line_total":540},{"sku_id":17,"sku_name":"Surf Excel Quick Wash 1kg","qty":3,"unit":"pack","unit_price":140,"line_total":420}]', 960, 48, 1008, 'Awaiting confirmation', datetime('now', '-5 hours'));
+
+INSERT INTO invoices (invoice_number, sales_order_id, customer_id, customer_name, status, items_json, subtotal, cgst_amount, sgst_amount, total_amount, amount_paid, due_date, paid_at, created_at) VALUES
+  ('INV-2026-001', 1, 5, 'Raju Chaiwala', 'paid', '[{"sku_id":1,"sku_name":"Amul Taaza Toned Milk 500ml","qty":20,"unit":"pouch","unit_price":28,"line_total":560},{"sku_id":16,"sku_name":"Tata Tea Gold 250g","qty":4,"unit":"pack","unit_price":165,"line_total":660}]', 1220, 30.5, 30.5, 1281, 1281, date('now', '+5 days'), datetime('now', '-1 day'), datetime('now', '-2 days')),
+  ('INV-2026-002', 2, 1, 'Sharma ji', 'posted', '[{"sku_id":6,"sku_name":"Aashirvaad Shudh Chakki Atta 5kg","qty":2,"unit":"bag","unit_price":245,"line_total":490},{"sku_id":9,"sku_name":"India Gate Basmati Rice (Loose)","qty":5,"unit":"kg","unit_price":120,"line_total":600}]', 1090, 27.25, 27.25, 1144.5, 0, date('now', '+7 days'), NULL, datetime('now', '-1 day')),
+  ('INV-2026-003', NULL, 3, 'Patel Bhai', 'overdue', '[{"sku_id":18,"sku_name":"Thums Up Cold Drink 750ml","qty":12,"unit":"bottle","unit_price":42,"line_total":504},{"sku_id":13,"sku_name":"Parle-G Gold Biscuits 100g","qty":20,"unit":"pack","unit_price":10,"line_total":200}]', 704, 17.6, 17.6, 739.2, 0, date('now', '-3 days'), NULL, datetime('now', '-10 days'));
+
+INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason, created_at) VALUES
+  ('WH/IN/001', 'receipt', 1, 'Amul Taaza Toned Milk 500ml', 24, 'Mahavir Dairy', 'Cold Chiller A', 'Morning crate delivery', datetime('now', '-3 hours')),
+  ('WH/IN/002', 'receipt', 3, 'Britannia Brown Bread 400g', 10, 'Mahavir Dairy', 'Bakery Rack B', 'Fresh bakery drop', datetime('now', '-4 hours')),
+  ('WH/OUT/001', 'delivery', 5, 'Fresh Farm White Eggs', -12, 'Cold Chiller A', 'Customer Counter', 'Counter sale #2', datetime('now', '-3 hours')),
+  ('WH/ADJ/001', 'adjustment', 11, 'Refined Sugar / Cheeni (Loose)', -0.5, 'Grain Bins', 'Inventory Loss', 'Cycle count reconciliation', datetime('now', '-1 day'));
 `;

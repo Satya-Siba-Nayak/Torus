@@ -45,6 +45,70 @@ export class McpOrchestratorClient {
     return handleRestockMcpRequest;
   }
 
+  async probeServer(server: McpServerName): Promise<{
+    server: McpServerName;
+    endpoint: string;
+    transport: 'streamable_http' | 'worker_mcp_http';
+    status: 'online' | 'offline';
+    latencyMs: number;
+    tools: string[];
+    error?: string;
+  }> {
+    const start = performance.now();
+    const useRemote =
+      !this.config.useInProcessWorkerDispatch &&
+      Boolean(
+        (server === 'inventory_mcp' && this.config.inventoryUrl) ||
+          (server === 'billing_khata_mcp' && this.config.billingUrl) ||
+          (server === 'restock_mcp' && this.config.restockUrl)
+      );
+
+    const endpoint = this.getServerUrl(server);
+    const url = new URL(endpoint);
+    const customFetch: typeof fetch = useRemote
+      ? (input, init) => fetch(input, init)
+      : async (input, init) => {
+          const req =
+            input instanceof Request
+              ? input
+              : new Request(typeof input === 'string' ? input : input.toString(), init);
+          return this.getInProcessHandler(server)(req, this.db);
+        };
+
+    const client = new Client({ name: 'torus-probe', version: '1.0.0' }, { capabilities: {} });
+    const transport = new StreamableHTTPClientTransport(url, { fetch: customFetch });
+    try {
+      await client.connect(transport);
+      const listed = await client.listTools();
+      const latencyMs = Math.max(1, Math.round(performance.now() - start));
+      return {
+        server,
+        endpoint: useRemote ? endpoint : `/mcp/${server.split('_')[0]}`,
+        transport: useRemote ? 'streamable_http' : 'worker_mcp_http',
+        status: 'online',
+        latencyMs,
+        tools: (listed.tools ?? []).map((t) => t.name),
+      };
+    } catch (err) {
+      const latencyMs = Math.max(1, Math.round(performance.now() - start));
+      return {
+        server,
+        endpoint: useRemote ? endpoint : `/mcp/${server.split('_')[0]}`,
+        transport: useRemote ? 'streamable_http' : 'worker_mcp_http',
+        status: 'offline',
+        latencyMs,
+        tools: [],
+        error: err instanceof Error ? err.message : String(err),
+      };
+    } finally {
+      try {
+        await client.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   async callTool<T = Record<string, unknown>>(
     server: McpServerName,
     tool: string,

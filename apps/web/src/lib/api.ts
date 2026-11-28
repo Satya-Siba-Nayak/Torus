@@ -1,13 +1,19 @@
 import type {
   AiModeStatus,
+  CrmDeal,
+  InvoiceRecord,
   KhataCustomer,
+  McpServerName,
   McpTraceEvent,
   MorningBriefingPayload,
   OcrBillParseResult,
   RestockOrderGroup,
   RuntimeAiSettings,
+  SalesOrderRecord,
   SkuRecord,
+  StockMoveRecord,
   Supplier,
+  SystemTopologySnapshot,
   TransactionRecord,
   VoiceCommandResponse,
 } from '@torus/shared';
@@ -28,6 +34,10 @@ export interface DashboardData {
   totalKhataOutstanding: number;
   transactions: TransactionRecord[];
   suppliers: Supplier[];
+  deals: CrmDeal[];
+  salesOrders: SalesOrderRecord[];
+  invoices: InvoiceRecord[];
+  stockMoves: StockMoveRecord[];
   sampleBills: SampleBillMeta[];
   traces: McpTraceEvent[];
 }
@@ -74,7 +84,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       headers: buildHeaders((init?.headers as Record<string, string>) || {}),
     });
   } catch {
-    throw new Error('Cannot connect to Torus API server (port 3000). Start with "npm run dev".');
+    throw new Error('Cannot connect to Torus API server. Run "npm run dev" from the project root.');
   }
 
   const contentType = res.headers.get('content-type') || '';
@@ -83,9 +93,9 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
       const errJson = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
       throw new Error(errJson.error || errJson.message || `Request failed (HTTP ${res.status})`);
     }
-    if (contentType.includes('text/html') || res.status === 404) {
+    if (contentType.includes('text/html') || res.status === 404 || res.status === 500) {
       throw new Error(
-        'API endpoint not reachable. Make sure the backend server is running on port 3000 ("npm run dev").'
+        'Backend API server is not running. Start the full stack with "npm run dev" from the repo root.'
       );
     }
     const text = await res.text().catch(() => res.statusText);
@@ -188,6 +198,87 @@ export function createKhataCustomer(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+}
+
+export function createProductSku(payload: {
+  name: string;
+  sku_code?: string;
+  category: string;
+  base_unit: string;
+  selling_price: number;
+  cost_price: number;
+  reorder_point: number;
+  opening_qty: number;
+  shelf_life_days: number;
+  supplier_id: number;
+}): Promise<{ ok: boolean; sku_id: number; sku_code: string; name: string }> {
+  return apiFetch('/api/inventory/skus', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function adjustInventoryStock(payload: {
+  sku_id: number;
+  qty_delta: number;
+  move_type: 'adjustment' | 'scrap' | 'receipt';
+  reason: string;
+  expiry_date?: string;
+}): Promise<{ ok: boolean; reference: string; summary: string }> {
+  return apiFetch('/api/inventory/adjust', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function createCrmDeal(payload: {
+  title: string;
+  customer_name: string;
+  customer_id?: number | null;
+  stage: CrmDeal['stage'];
+  expected_revenue: number;
+  priority: 'low' | 'medium' | 'high';
+  notes?: string;
+}): Promise<{ ok: boolean; id: number }> {
+  return apiFetch('/api/crm/deals', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function updateCrmDealStage(
+  id: number,
+  stage: CrmDeal['stage']
+): Promise<{ ok: boolean; id: number; stage: string }> {
+  return apiFetch(`/api/crm/deals/${id}`, { method: 'PATCH', body: JSON.stringify({ stage }) });
+}
+
+export function createSalesOrder(payload: {
+  customer_id?: number | null;
+  customer_name: string;
+  items: Array<{ sku_id: number; qty: number }>;
+  notes?: string;
+}): Promise<{ ok: boolean; id: number; order_number: string; total_amount: number }> {
+  return apiFetch('/api/sales/orders', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function confirmSalesOrder(id: number): Promise<{ ok: boolean; summary: string }> {
+  return apiFetch(`/api/sales/orders/${id}/confirm`, { method: 'POST', body: '{}' });
+}
+
+export function invoiceSalesOrder(
+  id: number
+): Promise<{ ok: boolean; id: number; invoice_number: string; summary: string }> {
+  return apiFetch(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: '{}' });
+}
+
+export function payInvoice(id: number): Promise<{ ok: boolean; summary: string }> {
+  return apiFetch(`/api/invoices/${id}/pay`, { method: 'POST', body: '{}' });
+}
+
+export function fetchSystemTopology(): Promise<SystemTopologySnapshot> {
+  return apiFetch('/api/system/topology', { method: 'GET' });
+}
+
+export function pingMcpServer(server: McpServerName): Promise<{
+  ok: boolean;
+  server: McpServerName;
+  tool: string;
+  latencyMs: number;
+  summary: string;
+}> {
+  return apiFetch('/api/system/ping-mcp', { method: 'POST', body: JSON.stringify({ server }) });
 }
 
 export function resetDemoData(): Promise<{ ok: boolean; message: string }> {

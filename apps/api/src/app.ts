@@ -6,17 +6,26 @@ import { handleBillingMcpRequest } from '@torus/mcp-billing';
 import { handleInventoryMcpRequest } from '@torus/mcp-inventory';
 import { handleRestockMcpRequest } from '@torus/mcp-restock';
 import {
+  addDaysIso,
   roundMoney,
+  roundQty,
   type AiModeStatus,
   type BatchDeduction,
   type ConfidenceFlag,
+  type CrmDeal,
+  type InvoiceRecord,
   type KhataCustomer,
+  type McpServerName,
   type McpTraceEvent,
   type MorningBriefingPayload,
   type RestockOrderGroup,
   type RuntimeAiSettings,
+  type SalesOrderLine,
+  type SalesOrderRecord,
   type SkuRecord,
+  type StockMoveRecord,
   type Supplier,
+  type SystemTopologySnapshot,
   type TransactionLineItem,
   type TransactionRecord,
   type VoiceCommandResponse,
@@ -456,6 +465,61 @@ export function createApp(options: AppFactoryOptions) {
       created_at: String(r.created_at),
     }));
 
+    const deals = await db.all<CrmDeal>('SELECT * FROM crm_deals ORDER BY id DESC');
+    const rawSalesOrders = await db.all<Record<string, unknown>>(
+      'SELECT * FROM sales_orders ORDER BY id DESC'
+    );
+    const rawInvoices = await db.all<Record<string, unknown>>(
+      'SELECT * FROM invoices ORDER BY id DESC'
+    );
+    const stockMoves = await db.all<StockMoveRecord>(
+      'SELECT * FROM stock_moves ORDER BY id DESC LIMIT 40'
+    );
+
+    const salesOrders: SalesOrderRecord[] = rawSalesOrders.map((r) => ({
+      id: Number(r.id),
+      order_number: String(r.order_number),
+      customer_id: r.customer_id !== null ? Number(r.customer_id) : null,
+      customer_name: String(r.customer_name),
+      status: String(r.status) as SalesOrderRecord['status'],
+      items: (() => {
+        try {
+          return JSON.parse(String(r.items_json));
+        } catch {
+          return [];
+        }
+      })(),
+      subtotal: roundMoney(Number(r.subtotal)),
+      tax_amount: roundMoney(Number(r.tax_amount)),
+      total_amount: roundMoney(Number(r.total_amount)),
+      notes: r.notes ? String(r.notes) : null,
+      created_at: String(r.created_at),
+    }));
+
+    const invoices: InvoiceRecord[] = rawInvoices.map((r) => ({
+      id: Number(r.id),
+      invoice_number: String(r.invoice_number),
+      sales_order_id: r.sales_order_id !== null ? Number(r.sales_order_id) : null,
+      customer_id: r.customer_id !== null ? Number(r.customer_id) : null,
+      customer_name: String(r.customer_name),
+      status: String(r.status) as InvoiceRecord['status'],
+      items: (() => {
+        try {
+          return JSON.parse(String(r.items_json));
+        } catch {
+          return [];
+        }
+      })(),
+      subtotal: roundMoney(Number(r.subtotal)),
+      cgst_amount: roundMoney(Number(r.cgst_amount)),
+      sgst_amount: roundMoney(Number(r.sgst_amount)),
+      total_amount: roundMoney(Number(r.total_amount)),
+      amount_paid: roundMoney(Number(r.amount_paid)),
+      due_date: String(r.due_date),
+      paid_at: r.paid_at ? String(r.paid_at) : null,
+      created_at: String(r.created_at),
+    }));
+
     return c.json({
       ai: aiStatus,
       skus,
@@ -463,6 +527,10 @@ export function createApp(options: AppFactoryOptions) {
       totalKhataOutstanding: roundMoney(customers.reduce((s, x) => s + x.khata_balance, 0)),
       transactions,
       suppliers,
+      deals,
+      salesOrders,
+      invoices,
+      stockMoves,
       sampleBills: BUNDLED_SAMPLE_BILLS,
       traces: getTraceHistory(40),
     });
@@ -1156,6 +1224,427 @@ export function createApp(options: AppFactoryOptions) {
         last_transaction_at: null,
       },
     });
+  });
+
+  // --- Odoo-style ERP Endpoints: Inventory Product Create & Stock Adjustments ---
+  app.post('/api/inventory/skus', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      sku_code?: string;
+      category?: string;
+      base_unit?: string;
+      selling_price?: number;
+      cost_price?: number;
+      reorder_point?: number;
+      opening_qty?: number;
+      shelf_life_days?: number;
+      supplier_id?: number;
+    };
+    const name = String(body.name || '').trim();
+    if (!name) return c.json({ error: 'Product name is required.' }, 400);
+
+    const skuCode =
+      String(body.sku_code || '').trim().toUpperCase() ||
+      `SKU-${Math.floor(10000 + Math.random() * 89999)}`;
+    const category = String(body.category || 'Staples').trim();
+    const baseUnit = String(body.base_unit || 'pack').trim();
+    const sellingPrice = roundMoney(Math.max(1, Number(body.selling_price || 50)));
+    const costPrice = roundMoney(Math.max(0.5, Number(body.cost_price || sellingPrice * 0.85)));
+    const reorderPoint = Math.max(1, Number(body.reorder_point || 5));
+    const shelfLife = Math.max(1, Number(body.shelf_life_days || 180));
+    const supplierId = Number(body.supplier_id || 1);
+    const aliases = Array.from(
+      new Set([name.toLowerCase(), ...name.toLowerCase().split(/\s+/).filter((w) => w.length >= 3)])
+    );
+
+    const res = await db.run(
+      `INSERT INTO skus (sku_code, name, hinglish_aliases, category, base_unit, selling_price, cost_price, reorder_point, reorder_qty, default_shelf_life_days, supplier_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        skuCode,
+        name,
+        JSON.stringify(aliases),
+        category,
+        baseUnit,
+        sellingPrice,
+        costPrice,
+        reorderPoint,
+        reorderPoint * 2,
+        shelfLife,
+        supplierId,
+      ]
+    );
+
+    const openingQty = Number(body.opening_qty || 0);
+    if (openingQty > 0) {
+      const batchCode = `${skuCode.slice(0, 6)}-OPEN`;
+      await db.run(
+        `INSERT INTO inventory_batches (sku_id, batch_code, qty_remaining, qty_initial, cost_price, expiry_date, source, notes)
+         VALUES (?, ?, ?, ?, ?, ?, 'manual', 'Opening stock')`,
+        [res.lastInsertRowid, batchCode, openingQty, openingQty, costPrice, addDaysIso(shelfLife)]
+      );
+      await db.run(
+        `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+         VALUES (?, 'receipt', ?, ?, ?, 'Opening Balance', 'Main Store', 'New product opening stock')`,
+        [`WH/IN/${res.lastInsertRowid}`, res.lastInsertRowid, name, openingQty]
+      );
+    }
+
+    return c.json({ ok: true, sku_id: res.lastInsertRowid, sku_code: skuCode, name });
+  });
+
+  app.post('/api/inventory/adjust', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      sku_id?: number;
+      qty_delta?: number;
+      move_type?: 'adjustment' | 'scrap' | 'receipt';
+      reason?: string;
+      expiry_date?: string;
+    };
+    const skuId = Number(body.sku_id || 0);
+    const delta = roundQty(Number(body.qty_delta || 0));
+    if (!skuId || delta === 0) return c.json({ error: 'Valid sku_id and non-zero qty_delta required.' }, 400);
+
+    const sku = await db.get<{ id: number; name: string; cost_price: number; default_shelf_life_days: number }>(
+      'SELECT id, name, cost_price, default_shelf_life_days FROM skus WHERE id = ?',
+      [skuId]
+    );
+    if (!sku) return c.json({ error: 'Product not found.' }, 404);
+
+    if (delta > 0) {
+      const exp = body.expiry_date || addDaysIso(Number(sku.default_shelf_life_days || 180));
+      const code = `ADJ-${Math.floor(1000 + Math.random() * 9000)}`;
+      await db.run(
+        `INSERT INTO inventory_batches (sku_id, batch_code, qty_remaining, qty_initial, cost_price, expiry_date, source, notes)
+         VALUES (?, ?, ?, ?, ?, ?, 'adjustment', ?)`,
+        [sku.id, code, delta, delta, sku.cost_price, exp, body.reason || 'Manual stock adjustment']
+      );
+    } else {
+      let toRemove = Math.abs(delta);
+      const batches = await db.all<{ id: number; qty_remaining: number }>(
+        'SELECT id, qty_remaining FROM inventory_batches WHERE sku_id = ? AND qty_remaining > 0 ORDER BY expiry_date ASC, id ASC',
+        [sku.id]
+      );
+      for (const b of batches) {
+        if (toRemove <= 0) break;
+        const avail = Number(b.qty_remaining);
+        const take = Math.min(avail, toRemove);
+        await db.run('UPDATE inventory_batches SET qty_remaining = ? WHERE id = ?', [
+          roundQty(avail - take),
+          b.id,
+        ]);
+        toRemove = roundQty(toRemove - take);
+      }
+    }
+
+    const moveType = body.move_type || (delta < 0 ? 'adjustment' : 'receipt');
+    const ref = `WH/${moveType === 'scrap' ? 'SCRAP' : 'ADJ'}/${Math.floor(100 + Math.random() * 900)}`;
+    await db.run(
+      `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        ref,
+        moveType,
+        sku.id,
+        sku.name,
+        delta,
+        delta > 0 ? 'Inventory Adjustment' : 'Main Store',
+        delta > 0 ? 'Main Store' : moveType === 'scrap' ? 'Scrap / Expired' : 'Inventory Loss',
+        body.reason || 'Manual inventory adjustment',
+      ]
+    );
+
+    return c.json({ ok: true, reference: ref, summary: `Adjusted ${sku.name} by ${delta > 0 ? '+' : ''}${delta}` });
+  });
+
+  // --- Odoo-style CRM Deals Pipeline ---
+  app.post('/api/crm/deals', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as Partial<CrmDeal>;
+    const title = String(body.title || '').trim();
+    const customerName = String(body.customer_name || 'Walk-in Lead').trim();
+    if (!title) return c.json({ error: 'Deal title is required.' }, 400);
+
+    const stage = body.stage || 'new';
+    const probMap: Record<string, number> = { new: 25, qualified: 50, proposal: 75, won: 100 };
+    const res = await db.run(
+      `INSERT INTO crm_deals (title, customer_id, customer_name, stage, expected_revenue, probability, priority, expected_close_date, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        title,
+        body.customer_id ?? null,
+        customerName,
+        stage,
+        roundMoney(Number(body.expected_revenue || 0)),
+        Number(body.probability ?? probMap[stage] ?? 25),
+        body.priority || 'medium',
+        body.expected_close_date || addDaysIso(7),
+        body.notes || null,
+      ]
+    );
+    return c.json({ ok: true, id: res.lastInsertRowid });
+  });
+
+  app.patch('/api/crm/deals/:id', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const id = Number(c.req.param('id'));
+    const body = (await c.req.json().catch(() => ({}))) as { stage?: CrmDeal['stage'] };
+    const stage = body.stage;
+    if (!stage || !['new', 'qualified', 'proposal', 'won'].includes(stage)) {
+      return c.json({ error: 'Invalid stage' }, 400);
+    }
+    const probMap: Record<string, number> = { new: 25, qualified: 50, proposal: 75, won: 100 };
+    await db.run('UPDATE crm_deals SET stage = ?, probability = ? WHERE id = ?', [
+      stage,
+      probMap[stage],
+      id,
+    ]);
+    return c.json({ ok: true, id, stage });
+  });
+
+  // --- Odoo-style Sales Orders & Quotations ---
+  app.post('/api/sales/orders', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      customer_id?: number | null;
+      customer_name?: string;
+      items?: Array<{ sku_id: number; qty: number }>;
+      notes?: string;
+    };
+    const rawItems = body.items ?? [];
+    if (rawItems.length === 0) return c.json({ error: 'Add at least one line item.' }, 400);
+
+    const lines: SalesOrderLine[] = [];
+    for (const ri of rawItems) {
+      const sku = await db.get<{ id: number; name: string; base_unit: string; selling_price: number }>(
+        'SELECT id, name, base_unit, selling_price FROM skus WHERE id = ?',
+        [ri.sku_id]
+      );
+      if (!sku) continue;
+      const qty = Math.max(1, Number(ri.qty || 1));
+      lines.push({
+        sku_id: sku.id,
+        sku_name: sku.name,
+        qty,
+        unit: sku.base_unit,
+        unit_price: Number(sku.selling_price),
+        line_total: roundMoney(qty * Number(sku.selling_price)),
+      });
+    }
+
+    const subtotal = roundMoney(lines.reduce((s, l) => s + l.line_total, 0));
+    const taxAmount = roundMoney(subtotal * 0.05);
+    const totalAmount = roundMoney(subtotal + taxAmount);
+    const orderNo = `SO-2026-${Math.floor(100 + Math.random() * 899)}`;
+
+    const res = await db.run(
+      `INSERT INTO sales_orders (order_number, customer_id, customer_name, status, items_json, subtotal, tax_amount, total_amount, notes)
+       VALUES (?, ?, ?, 'quotation', ?, ?, ?, ?, ?)`,
+      [
+        orderNo,
+        body.customer_id ?? null,
+        String(body.customer_name || 'Walk-in Customer'),
+        JSON.stringify(lines),
+        subtotal,
+        taxAmount,
+        totalAmount,
+        body.notes || null,
+      ]
+    );
+    return c.json({ ok: true, id: res.lastInsertRowid, order_number: orderNo, total_amount: totalAmount });
+  });
+
+  app.post('/api/sales/orders/:id/confirm', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const id = Number(c.req.param('id'));
+    const order = await db.get<Record<string, unknown>>('SELECT * FROM sales_orders WHERE id = ?', [id]);
+    if (!order) return c.json({ error: 'Sales order not found' }, 404);
+    if (order.status !== 'quotation') return c.json({ ok: true, message: 'Already confirmed' });
+
+    const settings = resolveAiSettings(options.envSettings, c.req.raw.headers);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = new McpOrchestratorClient(db, options.mcpConfig);
+    const traceId = `so_confirm_${id}_${Date.now()}`;
+
+    const items = JSON.parse(String(order.items_json || '[]')) as SalesOrderLine[];
+    for (const item of items) {
+      await mcp.callTool(
+        'inventory_mcp',
+        'deduct_stock_fefo',
+        { sku_id: item.sku_id, quantity: item.qty, unit: item.unit, prefer_newest_batch: false },
+        { traceId, mode: aiStatus.mode }
+      );
+      await db.run(
+        `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+         VALUES (?, 'delivery', ?, ?, ?, 'Main Store', ?, ?)`,
+        [String(order.order_number), item.sku_id, item.sku_name, -item.qty, String(order.customer_name), 'Sales Order confirmed']
+      );
+    }
+
+    await db.run("UPDATE sales_orders SET status = 'confirmed' WHERE id = ?", [id]);
+    return c.json({ ok: true, summary: `Confirmed ${order.order_number} and deducted FEFO inventory via inventory_mcp` });
+  });
+
+  app.post('/api/sales/orders/:id/invoice', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const id = Number(c.req.param('id'));
+    const order = await db.get<Record<string, unknown>>('SELECT * FROM sales_orders WHERE id = ?', [id]);
+    if (!order) return c.json({ error: 'Sales order not found' }, 404);
+
+    const invNo = `INV-2026-${Math.floor(100 + Math.random() * 899)}`;
+    const subtotal = roundMoney(Number(order.subtotal));
+    const halfTax = roundMoney(Number(order.tax_amount) / 2);
+    const total = roundMoney(Number(order.total_amount));
+
+    const res = await db.run(
+      `INSERT INTO invoices (invoice_number, sales_order_id, customer_id, customer_name, status, items_json, subtotal, cgst_amount, sgst_amount, total_amount, amount_paid, due_date)
+       VALUES (?, ?, ?, ?, 'posted', ?, ?, ?, ?, ?, 0, ?)`,
+      [
+        invNo,
+        id,
+        order.customer_id !== null && order.customer_id !== undefined ? Number(order.customer_id) : null,
+        String(order.customer_name),
+        String(order.items_json),
+        subtotal,
+        halfTax,
+        halfTax,
+        total,
+        addDaysIso(7),
+      ]
+    );
+
+    await db.run("UPDATE sales_orders SET status = 'invoiced' WHERE id = ?", [id]);
+    return c.json({ ok: true, id: res.lastInsertRowid, invoice_number: invNo, summary: `Created GST Invoice ${invNo}` });
+  });
+
+  // --- Odoo-style Invoicing ---
+  app.post('/api/invoices/:id/pay', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const id = Number(c.req.param('id'));
+    const inv = await db.get<Record<string, unknown>>('SELECT * FROM invoices WHERE id = ?', [id]);
+    if (!inv) return c.json({ error: 'Invoice not found' }, 404);
+    if (inv.status === 'paid') return c.json({ ok: true, summary: 'Already paid' });
+
+    const total = roundMoney(Number(inv.total_amount));
+    const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+    await db.run("UPDATE invoices SET status = 'paid', amount_paid = ?, paid_at = ? WHERE id = ?", [
+      total,
+      nowIso,
+      id,
+    ]);
+
+    const settings = resolveAiSettings(options.envSettings, c.req.raw.headers);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = new McpOrchestratorClient(db, options.mcpConfig);
+    await mcp.callTool(
+      'billing_khata_mcp',
+      'create_bill_entry',
+      {
+        tx_type: 'sale_upi',
+        customer_id: inv.customer_id !== null ? Number(inv.customer_id) : null,
+        customer_name: String(inv.customer_name),
+        summary: `Invoice ${inv.invoice_number} paid by ${inv.customer_name}`,
+        items: JSON.parse(String(inv.items_json || '[]')),
+      },
+      { traceId: `inv_pay_${id}_${Date.now()}`, mode: aiStatus.mode }
+    );
+
+    return c.json({ ok: true, summary: `Marked ${inv.invoice_number} as Paid (₹${total})` });
+  });
+
+  // --- Live Architecture & MCP Topology Probe ---
+  app.get('/api/system/topology', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const settings = resolveAiSettings(options.envSettings, c.req.raw.headers);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = new McpOrchestratorClient(db, options.mcpConfig);
+
+    const [invProbe, billProbe, restockProbe] = await Promise.all([
+      mcp.probeServer('inventory_mcp'),
+      mcp.probeServer('billing_khata_mcp'),
+      mcp.probeServer('restock_mcp'),
+    ]);
+
+    const tableNames = [
+      'skus',
+      'inventory_batches',
+      'khata_customers',
+      'crm_deals',
+      'sales_orders',
+      'invoices',
+      'transactions',
+      'suppliers',
+      'stock_moves',
+    ];
+    const tables: Record<string, number> = {};
+    for (const tbl of tableNames) {
+      const row = await db.get<{ cnt: number }>(`SELECT COUNT(*) as cnt FROM ${tbl}`);
+      tables[tbl] = Number(row?.cnt ?? 0);
+    }
+
+    const snapshot: SystemTopologySnapshot = {
+      checkedAt: new Date().toISOString(),
+      runtime: db.dialect === 'd1' ? 'Cloudflare Workers + D1' : 'Node 24 + SQLite WAL',
+      database: {
+        dialect: db.dialect,
+        tables,
+      },
+      orchestrator: {
+        status: 'online',
+        aiMode: aiStatus.mode,
+        llmProvider: aiStatus.llmProvider,
+        totalTracesRecorded: getTraceHistory(120).length,
+      },
+      mcpServers: [
+        {
+          ...invProbe,
+          label: 'Inventory MCP Container',
+          connectedWorkspaces: ['Dashboard', 'Assistant', 'Inventory', 'Sales Orders', 'Bill Scanner'],
+        },
+        {
+          ...billProbe,
+          label: 'Billing & CRM MCP Container',
+          connectedWorkspaces: ['Dashboard', 'Assistant', 'Customers', 'Transactions', 'Invoicing'],
+        },
+        {
+          ...restockProbe,
+          label: 'Restock & Suppliers MCP Container',
+          connectedWorkspaces: ['Dashboard', 'Assistant', 'Suppliers'],
+        },
+      ],
+    };
+
+    return c.json(snapshot);
+  });
+
+  app.post('/api/system/ping-mcp', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as { server?: McpServerName };
+    const server = body.server || 'inventory_mcp';
+    const settings = resolveAiSettings(options.envSettings, c.req.raw.headers);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = new McpOrchestratorClient(db, options.mcpConfig);
+    const traceId = `ping_${Date.now()}`;
+
+    const toolMap: Record<McpServerName, string> = {
+      inventory_mcp: 'list_inventory',
+      billing_khata_mcp: 'get_khata_ledger',
+      restock_mcp: 'list_suppliers',
+    };
+    const outcome = await mcp.callTool(server, toolMap[server], {}, { traceId, mode: aiStatus.mode });
+    return c.json({ ok: true, server, tool: toolMap[server], latencyMs: outcome.trace.latencyMs, summary: outcome.summary });
   });
 
   // --- One-Click Reset Demo Data ---

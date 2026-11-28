@@ -2,19 +2,36 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   Copy,
   IndianRupee,
+  Kanban,
   Mail,
   MapPin,
   Phone,
   Plus,
   RotateCcw,
   Search,
+  Users,
   X,
 } from 'lucide-react';
+import type { CrmDeal } from '@torus/shared';
 import { useShop } from '@/components/ShopProvider';
-import { createKhataCustomer, recordKhataPayment } from '@/lib/api';
+import {
+  createCrmDeal,
+  createKhataCustomer,
+  recordKhataPayment,
+  updateCrmDealStage,
+} from '@/lib/api';
+
+const DEAL_STAGES: Array<{ id: CrmDeal['stage']; label: string }> = [
+  { id: 'new', label: 'New Lead' },
+  { id: 'qualified', label: 'Qualified' },
+  { id: 'proposal', label: 'Proposal' },
+  { id: 'won', label: 'Won' },
+];
 
 function deriveEmail(name: string): string {
   const slug = name
@@ -28,6 +45,15 @@ export default function CustomersPage() {
   const { dashboard, refreshDashboard, showToast, handleUndo } = useShop();
   const customers = dashboard?.customers ?? [];
   const transactions = dashboard?.transactions ?? [];
+  const deals = dashboard?.deals ?? [];
+
+  const [crmView, setCrmView] = useState<'customers' | 'pipeline'>('customers');
+  const [dealModalOpen, setDealModalOpen] = useState(false);
+  const [dealTitle, setDealTitle] = useState('');
+  const [dealCustomer, setDealCustomer] = useState('');
+  const [dealRev, setDealRev] = useState('5000');
+  const [dealPriority, setDealPriority] = useState<'low' | 'medium' | 'high'>('medium');
+  const [creatingDeal, setCreatingDeal] = useState(false);
 
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -125,6 +151,42 @@ export default function CustomersPage() {
     }
   };
 
+  const handleMoveDeal = async (deal: CrmDeal, dir: -1 | 1) => {
+    const idx = DEAL_STAGES.findIndex((s) => s.id === deal.stage);
+    const next = DEAL_STAGES[idx + dir];
+    if (!next) return;
+    try {
+      await updateCrmDealStage(deal.id, next.id);
+      showToast(`Moved "${deal.title}" → ${next.label}`);
+      await refreshDashboard();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to move deal');
+    }
+  };
+
+  const handleCreateDeal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dealTitle.trim()) return;
+    setCreatingDeal(true);
+    try {
+      await createCrmDeal({
+        title: dealTitle.trim(),
+        customer_name: dealCustomer.trim() || customers[0]?.name || 'New Lead',
+        stage: 'new',
+        expected_revenue: Number(dealRev) || 0,
+        priority: dealPriority,
+      });
+      setDealModalOpen(false);
+      setDealTitle('');
+      setDealCustomer('');
+      setDealRev('5000');
+      showToast('Added opportunity to CRM pipeline.');
+      await refreshDashboard();
+    } finally {
+      setCreatingDeal(false);
+    }
+  };
+
   const copyPhone = async (phone: string) => {
     try {
       await navigator.clipboard.writeText(phone);
@@ -147,15 +209,120 @@ export default function CustomersPage() {
             Manage regular customer accounts, contact details, and balance payments
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setAddModalOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Customer
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#121216] p-0.5">
+            <button
+              type="button"
+              onClick={() => setCrmView('customers')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                crmView === 'customers' ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              Customers
+            </button>
+            <button
+              type="button"
+              onClick={() => setCrmView('pipeline')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                crmView === 'pipeline' ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400'
+              }`}
+            >
+              <Kanban className="h-3.5 w-3.5" />
+              Deals Pipeline ({deals.length})
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => (crmView === 'pipeline' ? setDealModalOpen(true) : setAddModalOpen(true))}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {crmView === 'pipeline' ? 'New Deal' : 'Add Customer'}
+          </button>
+        </div>
       </div>
+
+      {crmView === 'pipeline' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+          {DEAL_STAGES.map((stage, sIdx) => {
+            const stageDeals = deals.filter((d) => d.stage === stage.id);
+            const stageValue = stageDeals.reduce((s, d) => s + d.expected_revenue, 0);
+            return (
+              <div
+                key={stage.id}
+                className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden"
+              >
+                <div className="flex items-center justify-between px-3.5 py-3 border-b border-white/[0.06]">
+                  <span className="text-xs font-semibold text-zinc-200">
+                    {stage.label}{' '}
+                    <span className="font-mono text-zinc-500">({stageDeals.length})</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                    ₹{stageValue.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="p-2.5 space-y-2.5 min-h-[220px]">
+                  {stageDeals.map((deal) => (
+                    <div
+                      key={deal.id}
+                      className="rounded-lg border border-white/[0.07] bg-[#17171D] p-3 space-y-2"
+                    >
+                      <div className="text-xs font-medium text-zinc-100 leading-snug">
+                        {deal.title}
+                      </div>
+                      <div className="text-[11px] text-zinc-400">{deal.customer_name}</div>
+                      <div className="flex items-center justify-between font-mono text-xs tabular-nums">
+                        <span className="text-zinc-100 font-semibold">
+                          ₹{deal.expected_revenue.toLocaleString('en-IN')}
+                        </span>
+                        <span className="text-[10px] text-zinc-500">{deal.probability}%</span>
+                      </div>
+                      <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
+                        <span
+                          className={`font-mono text-[10px] uppercase ${
+                            deal.priority === 'high'
+                              ? 'text-amber-300'
+                              : deal.priority === 'medium'
+                                ? 'text-zinc-400'
+                                : 'text-zinc-500'
+                          }`}
+                        >
+                          {deal.priority}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {sIdx > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => void handleMoveDeal(deal, -1)}
+                              className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100 cursor-pointer"
+                              title="Move back"
+                            >
+                              <ArrowLeft className="h-3 w-3" />
+                            </button>
+                          )}
+                          {sIdx < DEAL_STAGES.length - 1 && (
+                            <button
+                              type="button"
+                              onClick={() => void handleMoveDeal(deal, 1)}
+                              className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-emerald-300 cursor-pointer"
+                              title="Advance stage"
+                            >
+                              <ArrowRight className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 rounded-xl border border-white/[0.07] bg-[#121216] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
@@ -423,6 +590,89 @@ export default function CustomersPage() {
           )}
         </div>
       </div>
+        </>
+      )}
+
+      {/* New CRM Deal Modal */}
+      {dealModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-zinc-100">New Opportunity</h2>
+              <button
+                type="button"
+                onClick={() => setDealModalOpen(false)}
+                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateDeal} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Opportunity Title</label>
+                <input
+                  type="text"
+                  required
+                  value={dealTitle}
+                  onChange={(e) => setDealTitle(e.target.value)}
+                  placeholder="e.g. Monthly Apartment Bulk Supply"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Customer / Account</label>
+                <input
+                  type="text"
+                  value={dealCustomer}
+                  onChange={(e) => setDealCustomer(e.target.value)}
+                  placeholder="e.g. Sharma ji"
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Expected Revenue (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={dealRev}
+                    onChange={(e) => setDealRev(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 font-mono text-xs text-zinc-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Priority</label>
+                  <select
+                    value={dealPriority}
+                    onChange={(e) => setDealPriority(e.target.value as 'low' | 'medium' | 'high')}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                  </select>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setDealModalOpen(false)}
+                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingDeal}
+                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+                >
+                  {creatingDeal ? 'Adding...' : 'Add Deal'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Add Customer Modal */}
       {addModalOpen && (

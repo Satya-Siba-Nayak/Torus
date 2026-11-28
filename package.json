@@ -8,7 +8,7 @@
     "apps/*"
   ],
   "scripts": {
-    "dev": "bash -c 'trap \"kill 0\" EXIT; npm run dev:api & npm run dev:web & wait'",
+    "dev": "node scripts/dev.mjs",
     "dev:api": "npm --workspace=@torus/api run dev",
     "dev:web": "npm --workspace=@torus/web run dev",
     "build": "npm --workspace=@torus/shared run build && npm --workspace=@torus/db run build && npm --workspace=@torus/mcp-inventory run build && npm --workspace=@torus/mcp-billing run build && npm --workspace=@torus/mcp-restock run build && npm --workspace=@torus/api run build && npm --workspace=@torus/web run build",

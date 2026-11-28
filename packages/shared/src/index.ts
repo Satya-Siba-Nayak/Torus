@@ -260,6 +260,102 @@ export interface AiModeStatus {
   llmProvider: string;
 }
 
+export interface CrmDeal {
+  id: number;
+  title: string;
+  customer_id: number | null;
+  customer_name: string;
+  stage: 'new' | 'qualified' | 'proposal' | 'won';
+  expected_revenue: number;
+  probability: number;
+  priority: 'low' | 'medium' | 'high';
+  expected_close_date: string | null;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface SalesOrderLine {
+  sku_id: number;
+  sku_name: string;
+  qty: number;
+  unit: string;
+  unit_price: number;
+  line_total: number;
+}
+
+export interface SalesOrderRecord {
+  id: number;
+  order_number: string;
+  customer_id: number | null;
+  customer_name: string;
+  status: 'quotation' | 'confirmed' | 'invoiced' | 'cancelled';
+  items: SalesOrderLine[];
+  subtotal: number;
+  tax_amount: number;
+  total_amount: number;
+  notes: string | null;
+  created_at: string;
+}
+
+export interface InvoiceRecord {
+  id: number;
+  invoice_number: string;
+  sales_order_id: number | null;
+  customer_id: number | null;
+  customer_name: string;
+  status: 'draft' | 'posted' | 'paid' | 'overdue';
+  items: SalesOrderLine[];
+  subtotal: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  total_amount: number;
+  amount_paid: number;
+  due_date: string;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface StockMoveRecord {
+  id: number;
+  reference: string;
+  move_type: 'receipt' | 'delivery' | 'adjustment' | 'scrap';
+  sku_id: number;
+  sku_name: string;
+  qty_delta: number;
+  location_from: string;
+  location_to: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface McpServerHealthNode {
+  server: McpServerName;
+  label: string;
+  endpoint: string;
+  transport: 'streamable_http' | 'worker_mcp_http';
+  status: 'online' | 'offline';
+  latencyMs: number;
+  tools: string[];
+  connectedWorkspaces: string[];
+  error?: string;
+}
+
+export interface SystemTopologySnapshot {
+  checkedAt: string;
+  runtime: string;
+  database: {
+    dialect: 'sqlite' | 'd1';
+    tables: Record<string, number>;
+  };
+  orchestrator: {
+    status: 'online';
+    aiMode: 'live_ai' | 'zero_key_demo';
+    llmProvider: string;
+    totalTracesRecorded: number;
+  };
+  mcpServers: McpServerHealthNode[];
+}
+
 // Colloquial Indian Kirana Unit Conversion Helper
 export interface UnitConversionResult {
   baseQty: number;

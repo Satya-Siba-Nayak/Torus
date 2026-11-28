@@ -7,12 +7,15 @@ import {
   Boxes,
   ExternalLink,
   FileScan,
+  FileSpreadsheet,
   LayoutDashboard,
   Menu,
   MessageSquare,
+  Network,
   ReceiptText,
   RotateCcw,
   Settings,
+  ShoppingBag,
   Terminal,
   Truck,
   Users,
@@ -55,9 +58,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const expiringCount = skus.filter((s) => s.has_expiring_tomorrow).length;
   const lowStockCount = skus.filter((s) => s.is_low_stock).length;
 
+  const dealsCount = dashboard?.deals?.length ?? 0;
+  const ordersCount = dashboard?.salesOrders?.length ?? 0;
+  const unpaidInvoices =
+    dashboard?.invoices?.filter((i) => i.status !== 'paid').length ?? 0;
+
   const workspaceNav: NavItem[] = [
     { href: '/', label: 'Dashboard', icon: LayoutDashboard },
     { href: '/assistant', label: 'Assistant', icon: MessageSquare },
+  ];
+
+  const erpNav: NavItem[] = [
     {
       href: '/inventory',
       label: 'Inventory',
@@ -67,9 +78,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     },
     {
       href: '/crm',
-      label: 'Customers',
+      label: 'CRM & Customers',
       icon: Users,
-      badge: customers.length || undefined,
+      badge: dealsCount || customers.length || undefined,
+    },
+    {
+      href: '/sales',
+      label: 'Sales Orders',
+      icon: ShoppingBag,
+      badge: ordersCount || undefined,
+    },
+    {
+      href: '/invoicing',
+      label: 'Invoicing',
+      icon: FileSpreadsheet,
+      badge: unpaidInvoices || undefined,
+      alertDot: unpaidInvoices > 0,
     },
     { href: '/ledger', label: 'Transactions', icon: ReceiptText },
   ];
@@ -82,6 +106,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: Truck,
       badge: lowStockCount || undefined,
     },
+    { href: '/topology', label: 'MCP Topology', icon: Network },
   ];
 
   const isActive = (href: string) => {
@@ -174,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         <div>
           <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
             Workspace
@@ -184,7 +209,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div>
           <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-            Supply Chain
+            Commerce &amp; ERP
+          </div>
+          {renderNavList(erpNav)}
+        </div>
+
+        <div>
+          <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+            Supply &amp; System
           </div>
           {renderNavList(supplyNav)}
         </div>

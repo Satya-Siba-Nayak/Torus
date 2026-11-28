@@ -65,7 +65,8 @@ export class SqliteAdapter implements DbAdapter {
     const schema = loadSqlFile('schema.sql', SCHEMA_SQL);
     this.db.exec(schema);
     const countRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM skus');
-    if (!countRow || Number(countRow.cnt) === 0) {
+    const dealsRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM crm_deals');
+    if (!countRow || Number(countRow.cnt) === 0 || !dealsRow || Number(dealsRow.cnt) === 0) {
       await this.resetDemoData();
     }
   }

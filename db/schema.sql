@@ -76,6 +76,68 @@ CREATE TABLE IF NOT EXISTS restock_orders (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS crm_deals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+  customer_name TEXT NOT NULL,
+  stage TEXT NOT NULL DEFAULT 'new',
+  expected_revenue REAL NOT NULL DEFAULT 0,
+  probability INTEGER NOT NULL DEFAULT 25,
+  priority TEXT NOT NULL DEFAULT 'medium',
+  expected_close_date TEXT DEFAULT NULL,
+  notes TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sales_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_number TEXT NOT NULL UNIQUE,
+  customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+  customer_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'quotation',
+  items_json TEXT NOT NULL DEFAULT '[]',
+  subtotal REAL NOT NULL DEFAULT 0,
+  tax_amount REAL NOT NULL DEFAULT 0,
+  total_amount REAL NOT NULL DEFAULT 0,
+  notes TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  invoice_number TEXT NOT NULL UNIQUE,
+  sales_order_id INTEGER DEFAULT NULL REFERENCES sales_orders(id),
+  customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+  customer_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'posted',
+  items_json TEXT NOT NULL DEFAULT '[]',
+  subtotal REAL NOT NULL DEFAULT 0,
+  cgst_amount REAL NOT NULL DEFAULT 0,
+  sgst_amount REAL NOT NULL DEFAULT 0,
+  total_amount REAL NOT NULL DEFAULT 0,
+  amount_paid REAL NOT NULL DEFAULT 0,
+  due_date TEXT NOT NULL,
+  paid_at TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference TEXT NOT NULL,
+  move_type TEXT NOT NULL,
+  sku_id INTEGER NOT NULL REFERENCES skus(id) ON DELETE CASCADE,
+  sku_name TEXT NOT NULL,
+  qty_delta REAL NOT NULL,
+  location_from TEXT NOT NULL,
+  location_to TEXT NOT NULL,
+  reason TEXT DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_batches_sku_expiry ON inventory_batches(sku_id, expiry_date);
 CREATE INDEX IF NOT EXISTS idx_tx_created ON transactions(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_skus_supplier ON skus(supplier_id);
+CREATE INDEX IF NOT EXISTS idx_crm_deals_stage ON crm_deals(stage);
+CREATE INDEX IF NOT EXISTS idx_sales_orders_status ON sales_orders(status);
+CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status);
