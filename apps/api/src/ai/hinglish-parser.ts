@@ -298,7 +298,12 @@ export function parseHinglishCommand(
     }
 
     const qSku = matchBestSkuInSegment(raw, skus);
-    if (qSku || /\b(stock|inventory|bacha|bache|batch|available|price|rate|mrp)\b/i.test(lower)) {
+    if (
+      qSku ||
+      /\b(stocks?|inventory|items?|products?|bacha|bache|batch|available|price|rate|mrp)\b/i.test(
+        lower
+      )
+    ) {
       return {
         intent: 'query',
         queryKind: 'sku_lookup',

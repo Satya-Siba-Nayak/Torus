@@ -470,17 +470,29 @@ export function TorusChatWorkspace() {
   } = useShop();
 
   const [input, setInput] = useState('');
-  const [selectedModel, setSelectedModel] = useState<'auto' | 'gemini-3.8-flash' | 'llama-3.3-70b-versatile'>('auto');
+  const [selectedModel, setSelectedModel] = useState<
+    'auto' | 'gemini-3.8-flash' | 'gemini-2.5-flash' | 'llama-3.3-70b-versatile'
+  >('auto');
   const [listening, setListening] = useState(false);
 
-  const handleModelChange = async (next: 'auto' | 'gemini-3.8-flash' | 'llama-3.3-70b-versatile') => {
+  const handleModelChange = async (
+    next: 'auto' | 'gemini-3.8-flash' | 'gemini-2.5-flash' | 'llama-3.3-70b-versatile'
+  ) => {
     setSelectedModel(next);
     try {
       const saved = loadStoredKeys();
       const res = await syncAiSettings({
         ...saved,
-        geminiModel: next === 'gemini-3.8-flash' ? 'gemini-3.8-flash' : saved.geminiModel || 'gemini-3.8-flash',
-        groqModel: next === 'llama-3.3-70b-versatile' ? 'llama-3.3-70b-versatile' : saved.groqModel || 'llama-3.3-70b-versatile',
+        geminiModel:
+          next === 'gemini-2.5-flash'
+            ? 'gemini-2.5-flash'
+            : next === 'gemini-3.8-flash'
+              ? 'gemini-3.8-flash'
+              : 'gemini-3.8-flash',
+        groqModel:
+          next === 'llama-3.3-70b-versatile'
+            ? 'llama-3.3-70b-versatile'
+            : saved.groqModel || 'llama-3.3-70b-versatile',
       });
       updateAiStatus(res.ai);
     } catch (err) {
@@ -733,7 +745,11 @@ export function TorusChatWorkspace() {
               value={selectedModel}
               onChange={(e) =>
                 void handleModelChange(
-                  e.target.value as 'auto' | 'gemini-3.8-flash' | 'llama-3.3-70b-versatile'
+                  e.target.value as
+                    | 'auto'
+                    | 'gemini-3.8-flash'
+                    | 'gemini-2.5-flash'
+                    | 'llama-3.3-70b-versatile'
                 )
               }
               className="bg-transparent text-[11px] text-zinc-300 focus:outline-none cursor-pointer"
@@ -743,6 +759,9 @@ export function TorusChatWorkspace() {
               </option>
               <option value="gemini-3.8-flash" className="bg-[#121216]">
                 Gemini 3.8 Flash
+              </option>
+              <option value="gemini-2.5-flash" className="bg-[#121216]">
+                Gemini 2.5 Flash
               </option>
               <option value="llama-3.3-70b-versatile" className="bg-[#121216]">
                 Groq Llama 3.3

@@ -157,32 +157,60 @@ export async function planWithGemini(
   apiKey: string,
   model = 'gemini-3.8-flash'
 ): Promise<LlmPlannedAction | null> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const candidates = Array.from(
+    new Set([model, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))
+  );
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: buildSystemPrompt(skus, customers) }] },
-      contents: [{ role: 'user', parts: [{ text: transcript }] }],
-      tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-      toolConfig: { functionCallingConfig: { mode: 'ANY' } },
-      generationConfig: { temperature: 0.1 },
-    }),
-  });
+  let lastErr: Error | null = null;
 
-  if (!res.ok) {
-    throw new Error(`Gemini API HTTP ${res.status}`);
+  for (const candidateModel of candidates) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: buildSystemPrompt(skus, customers) }] },
+          contents: [{ role: 'user', parts: [{ text: transcript }] }],
+          tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+          toolConfig: { functionCallingConfig: { mode: 'ANY' } },
+          generationConfig: { temperature: 0.1 },
+        }),
+      });
+
+      if (!res.ok) {
+        lastErr = new Error(`Gemini (${candidateModel}) HTTP ${res.status}`);
+        // Retry next stable Flash model on 404/429/503/500
+        if ([404, 429, 500, 502, 503, 504].includes(res.status)) {
+          continue;
+        }
+        throw lastErr;
+      }
+
+      const json = (await res.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{ functionCall?: { name: string; args?: Record<string, unknown> } }>;
+          };
+        }>;
+      };
+      const fnCall = json.candidates?.[0]?.content?.parts?.find((p) => p.functionCall)?.functionCall;
+      if (!fnCall) return null;
+      return mapToolCallToPlan(fnCall.name, fnCall.args ?? {}, `gemini:${candidateModel}`);
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
-  const json = (await res.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ functionCall?: { name: string; args?: Record<string, unknown> } }> };
-    }>;
-  };
-  const fnCall = json.candidates?.[0]?.content?.parts?.find((p) => p.functionCall)?.functionCall;
-  if (!fnCall) return null;
-  return mapToolCallToPlan(fnCall.name, fnCall.args ?? {}, `gemini:${model}`);
+  if (lastErr) throw lastErr;
+  return null;
 }
 
 export async function planWithGroq(
@@ -192,45 +220,52 @@ export async function planWithGroq(
   apiKey: string,
   model = 'llama-3.3-70b-versatile'
 ): Promise<LlmPlannedAction | null> {
-  const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.1,
-      tool_choice: 'required',
-      messages: [
-        { role: 'system', content: buildSystemPrompt(skus, customers) },
-        { role: 'user', content: transcript },
-      ],
-      tools: TOOL_DECLARATIONS.map((t) => ({
-        type: 'function',
-        function: t,
-      })),
-    }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`Groq API HTTP ${res.status}`);
-  }
-
-  const json = (await res.json()) as {
-    choices?: Array<{
-      message?: {
-        tool_calls?: Array<{ function?: { name: string; arguments: string } }>;
-      };
-    }>;
-  };
-  const call = json.choices?.[0]?.message?.tool_calls?.[0]?.function;
-  if (!call) return null;
-  let args: Record<string, unknown> = {};
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    args = JSON.parse(call.arguments || '{}');
-  } catch {
-    args = {};
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        tool_choice: 'required',
+        messages: [
+          { role: 'system', content: buildSystemPrompt(skus, customers) },
+          { role: 'user', content: transcript },
+        ],
+        tools: TOOL_DECLARATIONS.map((t) => ({
+          type: 'function',
+          function: t,
+        })),
+      }),
+    });
+
+    if (!res.ok) {
+      throw new Error(`Groq API HTTP ${res.status}`);
+    }
+
+    const json = (await res.json()) as {
+      choices?: Array<{
+        message?: {
+          tool_calls?: Array<{ function?: { name: string; arguments: string } }>;
+        };
+      }>;
+    };
+    const call = json.choices?.[0]?.message?.tool_calls?.[0]?.function;
+    if (!call) return null;
+    let args: Record<string, unknown> = {};
+    try {
+      args = JSON.parse(call.arguments || '{}');
+    } catch {
+      args = {};
+    }
+    return mapToolCallToPlan(call.name, args, `groq:${model}`);
+  } finally {
+    clearTimeout(timer);
   }
-  return mapToolCallToPlan(call.name, args, `groq:${model}`);
 }

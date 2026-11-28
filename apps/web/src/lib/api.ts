@@ -73,18 +73,28 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
   if (keys.sarvamApiKey) headers['x-sarvam-key'] = keys.sarvamApiKey;
   if (keys.geminiApiKey) headers['x-gemini-key'] = keys.geminiApiKey;
   if (keys.groqApiKey) headers['x-groq-key'] = keys.groqApiKey;
+  if (keys.geminiModel) headers['x-gemini-model'] = keys.geminiModel;
+  if (keys.groqModel) headers['x-groq-model'] = keys.groqModel;
   return headers;
 }
 
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 25000);
   try {
     res = await fetch(`${API_BASE}${path}`, {
       ...init,
+      signal: init?.signal ?? controller.signal,
       headers: buildHeaders((init?.headers as Record<string, string>) || {}),
     });
-  } catch {
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('Request timed out — upstream AI provider took too long. Try again or switch model.');
+    }
     throw new Error('Cannot connect to Torus API server. Run "npm run dev" from the project root.');
+  } finally {
+    clearTimeout(timeout);
   }
 
   const contentType = res.headers.get('content-type') || '';

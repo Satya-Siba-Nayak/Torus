@@ -70,8 +70,16 @@ function resolveAiSettings(
     sarvamApiKey: sarvamApiKey || undefined,
     geminiApiKey: geminiApiKey || undefined,
     groqApiKey: groqApiKey || undefined,
-    geminiModel: runtimeOverrides.geminiModel || envSettings?.geminiModel || 'gemini-3.8-flash',
-    groqModel: runtimeOverrides.groqModel || envSettings?.groqModel || 'llama-3.3-70b-versatile',
+    geminiModel:
+      headers.get('x-gemini-model')?.trim() ||
+      runtimeOverrides.geminiModel ||
+      envSettings?.geminiModel ||
+      'gemini-3.8-flash',
+    groqModel:
+      headers.get('x-groq-model')?.trim() ||
+      runtimeOverrides.groqModel ||
+      envSettings?.groqModel ||
+      'llama-3.3-70b-versatile',
   };
 }
 
