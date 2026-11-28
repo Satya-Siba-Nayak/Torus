@@ -838,10 +838,149 @@ export function createApp(options: AppFactoryOptions) {
       return c.json(response);
     }
 
-    // --- Intent 4.5: Natural Language Store Queries (Stock / Batches / Khata Balances) ---
+    // --- Intent 4.4: Direct Grounded Conversational LLM Reply ---
+    if (effectiveIntent === 'chat' && llmPlan?.directReply) {
+      return c.json<VoiceCommandResponse>({
+        traceId,
+        mode: modeUsed,
+        providerUsed,
+        transcript,
+        intent: 'chat',
+        headline: 'Torus Assistant',
+        spokenReply: llmPlan.directReply,
+        traces,
+      });
+    }
+
+    // --- Intent 4.5: Natural Language Store Queries (Customer History / Balances / Stock) ---
     if (effectiveIntent === 'query') {
       const qKind = llmPlan?.queryKind ?? deterministic.queryKind ?? 'sku_lookup';
       const qTarget = llmPlan?.queryTarget ?? deterministic.queryTarget;
+
+      if (qKind === 'customer_history' && qTarget) {
+        const [khataRes, txRes] = await Promise.all([
+          mcp.callTool<{
+            customers: KhataCustomer[];
+            matched_customer: KhataCustomer | null;
+            total_outstanding: number;
+          }>('billing_khata_mcp', 'get_khata_ledger', { customer_query: qTarget }, { traceId, mode: modeUsed }),
+          mcp.callTool<{ transactions: TransactionRecord[] }>(
+            'billing_khata_mcp',
+            'list_recent_transactions',
+            { limit: 30 },
+            { traceId, mode: modeUsed }
+          ),
+        ]);
+        traces.push(khataRes.trace, txRes.trace);
+
+        const matched = khataRes.data.matched_customer ?? khataRes.data.customers?.[0] ?? null;
+        const custTxs = matched
+          ? (txRes.data.transactions ?? []).filter(
+              (t) => t.customer_id === matched.id && !t.undone
+            )
+          : [];
+
+        const rawInvs = matched
+          ? await db.all<Record<string, unknown>>(
+              'SELECT * FROM invoices WHERE customer_id = ? ORDER BY id DESC',
+              [matched.id]
+            )
+          : [];
+        const rawSos = matched
+          ? await db.all<Record<string, unknown>>(
+              'SELECT * FROM sales_orders WHERE customer_id = ? ORDER BY id DESC',
+              [matched.id]
+            )
+          : [];
+
+        const custInvoices: InvoiceRecord[] = rawInvs.map((r) => ({
+          id: Number(r.id),
+          invoice_number: String(r.invoice_number),
+          sales_order_id: r.sales_order_id !== null ? Number(r.sales_order_id) : null,
+          customer_id: r.customer_id !== null ? Number(r.customer_id) : null,
+          customer_name: String(r.customer_name),
+          status: String(r.status) as InvoiceRecord['status'],
+          items: (() => {
+            try {
+              return JSON.parse(String(r.items_json));
+            } catch {
+              return [];
+            }
+          })(),
+          subtotal: roundMoney(Number(r.subtotal)),
+          cgst_amount: roundMoney(Number(r.cgst_amount)),
+          sgst_amount: roundMoney(Number(r.sgst_amount)),
+          total_amount: roundMoney(Number(r.total_amount)),
+          amount_paid: roundMoney(Number(r.amount_paid)),
+          due_date: String(r.due_date),
+          paid_at: r.paid_at ? String(r.paid_at) : null,
+          created_at: String(r.created_at),
+        }));
+
+        const custOrders: SalesOrderRecord[] = rawSos.map((r) => ({
+          id: Number(r.id),
+          order_number: String(r.order_number),
+          customer_id: r.customer_id !== null ? Number(r.customer_id) : null,
+          customer_name: String(r.customer_name),
+          status: String(r.status) as SalesOrderRecord['status'],
+          items: (() => {
+            try {
+              return JSON.parse(String(r.items_json));
+            } catch {
+              return [];
+            }
+          })(),
+          subtotal: roundMoney(Number(r.subtotal)),
+          tax_amount: roundMoney(Number(r.tax_amount)),
+          total_amount: roundMoney(Number(r.total_amount)),
+          notes: r.notes ? String(r.notes) : null,
+          created_at: String(r.created_at),
+        }));
+
+        const summaryParts: string[] = [];
+        for (const inv of custInvoices) {
+          const itemStr = inv.items.map((i) => `${i.qty} ${i.unit} ${i.sku_name}`).join(', ');
+          summaryParts.push(
+            `Invoice ${inv.invoice_number} (${inv.status}, ₹${inv.total_amount}): ${itemStr}`
+          );
+        }
+        for (const tx of custTxs) {
+          summaryParts.push(`${tx.summary} (₹${tx.total_amount})`);
+        }
+        for (const so of custOrders.filter((o) => o.status !== 'invoiced')) {
+          const itemStr = so.items.map((i) => `${i.qty} ${i.unit} ${i.sku_name}`).join(', ');
+          summaryParts.push(`Order ${so.order_number} (${so.status}, ₹${so.total_amount}): ${itemStr}`);
+        }
+
+        const reply = matched
+          ? `${matched.name} — Current Balance Due: ₹${matched.khata_balance.toLocaleString('en-IN')}. ${
+              summaryParts.length > 0
+                ? `Purchases & Records: ${summaryParts.join(' | ')}.`
+                : 'No itemized bills recorded yet in this session.'
+            }`
+          : `Could not find a customer matching "${qTarget}".`;
+
+        return c.json<VoiceCommandResponse>({
+          traceId,
+          mode: modeUsed,
+          providerUsed,
+          transcript,
+          intent: 'query',
+          headline: matched
+            ? `${matched.name} · ₹${matched.khata_balance.toLocaleString('en-IN')} due`
+            : 'Customer Lookup',
+          spokenReply: reply,
+          queryData: {
+            kind: 'customer_history',
+            customer: matched,
+            customers: matched ? [matched] : [],
+            transactions: custTxs,
+            invoices: custInvoices,
+            salesOrders: custOrders,
+          },
+          traces,
+        });
+      }
 
       if (qKind === 'khata_lookup') {
         const khataRes = await mcp.callTool<{
@@ -1089,9 +1228,9 @@ export function createApp(options: AppFactoryOptions) {
       providerUsed,
       transcript,
       intent: 'unknown',
-      headline: 'Command Not Recognized',
+      headline: 'Could Not Match Command',
       spokenReply:
-        'Samajh nahi aaya. Try saying: "Sharma ji ko teen nahi do aaj wala Amul doodh aur ek darjan ande khate mein likh do" or "Aaj kya dhyan rakhna hai?"',
+        'I did not match a specific action. You can ask about any customer history (e.g. "What did Patel Bhai buy?"), check stock ("Check Amul milk stock"), log a sale, undo the last entry, or ask for the daily briefing.',
       traces,
     });
   });

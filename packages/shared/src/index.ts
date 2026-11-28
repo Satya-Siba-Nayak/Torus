@@ -213,7 +213,7 @@ export interface VoiceCommandResponse {
   mode: 'live_ai' | 'zero_key_demo';
   providerUsed: string;
   transcript: string;
-  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'unknown';
+  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'chat' | 'unknown';
   headline: string;
   spokenReply: string;
   transaction?: TransactionRecord | null;
@@ -233,10 +233,14 @@ export interface VoiceCommandResponse {
   briefing?: MorningBriefingPayload | null;
   restockGroups?: RestockOrderGroup[] | null;
   queryData?: {
-    kind: 'sku_lookup' | 'khata_lookup';
+    kind: 'sku_lookup' | 'khata_lookup' | 'customer_history';
     skus?: SkuRecord[];
     customers?: KhataCustomer[];
     totalOutstanding?: number;
+    customer?: KhataCustomer | null;
+    transactions?: TransactionRecord[];
+    invoices?: InvoiceRecord[];
+    salesOrders?: SalesOrderRecord[];
   } | null;
   traces: McpTraceEvent[];
 }

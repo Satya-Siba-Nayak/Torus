@@ -2,9 +2,10 @@ import type { KhataCustomer, SkuRecord } from '@torus/shared';
 
 export interface LlmPlannedAction {
   provider: string;
-  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query';
-  queryKind?: 'sku_lookup' | 'khata_lookup';
+  intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'chat';
+  queryKind?: 'sku_lookup' | 'khata_lookup' | 'customer_history';
   queryTarget?: string;
+  directReply?: string;
   selfCorrectionNote?: string | null;
   paymentMode?: 'sale_cash' | 'sale_upi' | 'sale_khata';
   customerName?: string | null;
@@ -22,14 +23,23 @@ function buildSystemPrompt(skus: SkuRecord[], customers: KhataCustomer[]): strin
   const skuList = skus
     .map(
       (s) =>
-        `#${s.id} ${s.name} (unit:${s.base_unit}, aliases:${s.hinglish_aliases.slice(0, 4).join('/')})`
+        `#${s.id} ${s.name} (stock:${s.total_stock} ${s.base_unit}, ₹${s.selling_price}, aliases:${s.hinglish_aliases.slice(0, 3).join('/')})`
     )
     .join('\n');
-  const custList = customers.map((c) => `#${c.id} ${c.name}`).join(', ');
+  const custList = customers
+    .map((c) => `#${c.id} ${c.name} (due: ₹${c.khata_balance})`)
+    .join(', ');
 
-  return `You are Torus, a voice-first retail AI assistant for Indian shopkeepers.
-Convert natural Hinglish or English voice/chat commands into ONE structured tool call.
-Handle mid-sentence self-corrections (e.g., "teen nahi do"), colloquial Indian units (paav, darjan, patta, peti, aadha kilo), newest-batch FEFO overrides ("aaj wala doodh", "fresh batch" -> prefer_newest_batch: true), and stock/Khata balance questions.
+  return `You are Torus, an AI retail assistant for store owners.
+Understand natural English, Hindi, or Hinglish voice/text messages.
+Use the appropriate tool whenever the user wants to:
+- record a sale (execute_sale — handle mid-sentence corrections, Indian units paav/darjan/patta/peti, fresh-batch overrides like "aaj wala")
+- undo last entry (undo_last_entry)
+- get morning/daily briefing (run_morning_briefing)
+- generate supplier restock orders (generate_whatsapp_restock)
+- record a customer payment (record_khata_payment)
+- check stock of a product, customer balances, OR what a specific customer bought/ordered/owes (query_store_data with query_kind='sku_lookup' | 'khata_lookup' | 'customer_history')
+If the user asks a general question that doesn't require mutating data, answer concisely and helpfully using the store data below.
 Store SKUs:
 ${skuList}
 Customers: ${custList}`;
@@ -93,11 +103,12 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'query_store_data',
-    description: 'Answer a shopkeeper question about current stock/batches of a SKU or Khata customer balances.',
+    description:
+      'Look up stock/batches of a SKU (sku_lookup), all customer balances (khata_lookup), or a specific customer purchase/order/invoice history (customer_history).',
     parameters: {
       type: 'object',
       properties: {
-        query_kind: { type: 'string', enum: ['sku_lookup', 'khata_lookup'] },
+        query_kind: { type: 'string', enum: ['sku_lookup', 'khata_lookup', 'customer_history'] },
         query_target: { type: 'string' },
       },
       required: ['query_kind'],
@@ -117,7 +128,8 @@ function mapToolCallToPlan(
     return {
       provider,
       intent: 'query',
-      queryKind: (args.query_kind as 'sku_lookup' | 'khata_lookup') || 'sku_lookup',
+      queryKind:
+        (args.query_kind as 'sku_lookup' | 'khata_lookup' | 'customer_history') || 'sku_lookup',
       queryTarget: args.query_target ? String(args.query_target) : undefined,
     };
   }
@@ -177,7 +189,7 @@ export async function planWithGemini(
           systemInstruction: { parts: [{ text: buildSystemPrompt(skus, customers) }] },
           contents: [{ role: 'user', parts: [{ text: transcript }] }],
           tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-          toolConfig: { functionCallingConfig: { mode: 'ANY' } },
+          toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
           generationConfig: { temperature: 0.1 },
         }),
       });
@@ -194,13 +206,26 @@ export async function planWithGemini(
       const json = (await res.json()) as {
         candidates?: Array<{
           content?: {
-            parts?: Array<{ functionCall?: { name: string; args?: Record<string, unknown> } }>;
+            parts?: Array<{
+              text?: string;
+              functionCall?: { name: string; args?: Record<string, unknown> };
+            }>;
           };
         }>;
       };
-      const fnCall = json.candidates?.[0]?.content?.parts?.find((p) => p.functionCall)?.functionCall;
-      if (!fnCall) return null;
-      return mapToolCallToPlan(fnCall.name, fnCall.args ?? {}, `gemini:${candidateModel}`);
+      const parts = json.candidates?.[0]?.content?.parts ?? [];
+      const fnCall = parts.find((p) => p.functionCall)?.functionCall;
+      if (fnCall) {
+        return mapToolCallToPlan(fnCall.name, fnCall.args ?? {}, `gemini:${candidateModel}`);
+      }
+      const textReply = parts
+        .map((p) => p.text || '')
+        .join(' ')
+        .trim();
+      if (textReply) {
+        return { provider: `gemini:${candidateModel}`, intent: 'chat', directReply: textReply };
+      }
+      return null;
     } catch (err) {
       lastErr = err instanceof Error ? err : new Error(String(err));
       continue;
@@ -330,21 +355,31 @@ export async function planWithOpenRouter(
         model?: string;
         choices?: Array<{
           message?: {
+            content?: string | null;
             tool_calls?: Array<{ function?: { name: string; arguments: string } }>;
           };
         }>;
       };
-      const call = json.choices?.[0]?.message?.tool_calls?.[0]?.function;
-      if (!call) continue;
-
-      let args: Record<string, unknown> = {};
-      try {
-        args = JSON.parse(call.arguments || '{}');
-      } catch {
-        args = {};
-      }
+      const msg = json.choices?.[0]?.message;
+      const call = msg?.tool_calls?.[0]?.function;
       const actualModel = json.model || candidateModel;
-      return mapToolCallToPlan(call.name, args, `openrouter:${actualModel}`);
+      if (call) {
+        let args: Record<string, unknown> = {};
+        try {
+          args = JSON.parse(call.arguments || '{}');
+        } catch {
+          args = {};
+        }
+        return mapToolCallToPlan(call.name, args, `openrouter:${actualModel}`);
+      }
+      if (msg?.content && msg.content.trim()) {
+        return {
+          provider: `openrouter:${actualModel}`,
+          intent: 'chat',
+          directReply: msg.content.trim(),
+        };
+      }
+      continue;
     } catch (err) {
       lastErr = err instanceof Error ? err : new Error(String(err));
       continue;

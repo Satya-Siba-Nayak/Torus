@@ -11,7 +11,7 @@ export interface ParsedSaleItem {
 
 export interface HinglishParseResult {
   intent: 'sale' | 'undo' | 'briefing' | 'restock' | 'khata_payment' | 'query' | 'unknown';
-  queryKind?: 'sku_lookup' | 'khata_lookup';
+  queryKind?: 'sku_lookup' | 'khata_lookup' | 'customer_history';
   queryTarget?: string;
   cleanedTranscript: string;
   selfCorrectionApplied: string | null;
@@ -272,27 +272,43 @@ export function parseHinglishCommand(
     };
   }
 
-  // 3.5 Natural Language Shop Queries ("kitna bacha hai", "stock check", "kitna baaki", "who owes")
+  // 3.5 Natural Language Shop Queries (customer purchase history, balances, stock checks)
   const isQuestion =
-    /\b(kitna|kitne|how\s+much|how\s+many|check|show|batao|bacha|bache|available|stock\s+of|balance|baaki|baki|owes|owe|pending|dues|total\s+khata)\b/i.test(
+    /\b(kitna|kitne|kya|how\s+much|how\s+many|check|show|batao|bata|dikhao|dikha|list|history|liya|khareeda|khareed|bought|purchased|ordered|orders?|invoices?|bills?|details?|info|sab\s+kuch|bacha|bache|available|stock\s+of|balance|baaki|baki|owes?|pending|dues|total\s+khata|report)\b/i.test(
       lower
     ) || raw.endsWith('?');
 
-  if (isQuestion) {
+  const isExplicitSaleCommand =
+    /\b(khate\s+mein\s+likh|udhaar\s+likh|bill\s+bana|dedo|de\s+do|bech\s+do|cash\s*$|upi\s*$)\b/i.test(
+      lower
+    );
+
+  if (isQuestion && !isExplicitSaleCommand) {
     const qCustomer = findBestCustomer(raw, customers);
-    if (
-      qCustomer ||
-      /\b(khata|baaki|baki|udhaar|udhar|owes|owe|dues|receivable|customers?)\b/i.test(lower)
-    ) {
+    if (qCustomer) {
       return {
         intent: 'query',
-        queryKind: 'khata_lookup',
-        queryTarget: qCustomer?.name,
+        queryKind: 'customer_history',
+        queryTarget: qCustomer.name,
         cleanedTranscript: raw,
         selfCorrectionApplied: null,
         items: [],
         paymentMode: 'sale_cash',
         customer: qCustomer,
+        confidenceFlags: [],
+      };
+    }
+
+    if (/\b(khata|baaki|baki|udhaar|udhar|owes?|dues|receivables?|customers?)\b/i.test(lower)) {
+      return {
+        intent: 'query',
+        queryKind: 'khata_lookup',
+        queryTarget: undefined,
+        cleanedTranscript: raw,
+        selfCorrectionApplied: null,
+        items: [],
+        paymentMode: 'sale_cash',
+        customer: null,
         confidenceFlags: [],
       };
     }

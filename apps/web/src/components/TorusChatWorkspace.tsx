@@ -386,6 +386,106 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
   const q = res.queryData;
   if (!q) return null;
 
+  if (q.kind === 'customer_history' && q.customer) {
+    const cust = q.customer;
+    const invoices = q.invoices ?? [];
+    const orders = q.salesOrders ?? [];
+    const txs = q.transactions ?? [];
+
+    return (
+      <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06] text-xs">
+          <div>
+            <span className="font-semibold text-zinc-100">{cust.name}</span>
+            <span className="ml-2 font-mono text-amber-300 tabular-nums">
+              ₹{cust.khata_balance.toLocaleString('en-IN')} due
+            </span>
+          </div>
+          <Link href="/crm" className="text-[11px] text-zinc-400 hover:text-zinc-100">
+            Open Customer →
+          </Link>
+        </div>
+
+        <div className="divide-y divide-white/[0.05] text-xs">
+          {invoices.map((inv) => (
+            <div key={`inv-${inv.id}`} className="px-3.5 py-2.5 space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[11px] text-zinc-200">
+                  {inv.invoice_number}{' '}
+                  <span
+                    className={`uppercase text-[10px] ${
+                      inv.status === 'overdue'
+                        ? 'text-rose-400'
+                        : inv.status === 'paid'
+                          ? 'text-emerald-400'
+                          : 'text-amber-300'
+                    }`}
+                  >
+                    ({inv.status})
+                  </span>
+                </span>
+                <span className="font-mono font-semibold text-zinc-100 tabular-nums">
+                  ₹{inv.total_amount.toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div className="space-y-0.5 text-[11px] text-zinc-400">
+                {inv.items.map((it, i) => (
+                  <div key={i} className="flex justify-between">
+                    <span>
+                      {it.qty} {it.unit} × {it.sku_name}
+                    </span>
+                    <span className="font-mono tabular-nums">₹{it.line_total}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+
+          {orders
+            .filter((o) => o.status !== 'invoiced')
+            .map((so) => (
+              <div key={`so-${so.id}`} className="px-3.5 py-2.5 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] text-zinc-200">
+                    {so.order_number} ({so.status})
+                  </span>
+                  <span className="font-mono font-semibold text-zinc-100 tabular-nums">
+                    ₹{so.total_amount.toLocaleString('en-IN')}
+                  </span>
+                </div>
+                <div className="space-y-0.5 text-[11px] text-zinc-400">
+                  {so.items.map((it, i) => (
+                    <div key={i} className="flex justify-between">
+                      <span>
+                        {it.qty} {it.unit} × {it.sku_name}
+                      </span>
+                      <span className="font-mono tabular-nums">₹{it.line_total}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+
+          {txs.map((tx) => (
+            <div key={`tx-${tx.id}`} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-zinc-200 truncate">{tx.summary}</div>
+                <div className="font-mono text-[10px] text-zinc-500">{tx.created_at}</div>
+              </div>
+              <span className="font-mono font-semibold text-zinc-100 tabular-nums shrink-0">
+                ₹{tx.total_amount.toLocaleString('en-IN')}
+              </span>
+            </div>
+          ))}
+
+          {invoices.length === 0 && orders.length === 0 && txs.length === 0 && (
+            <div className="px-3.5 py-3 text-zinc-500">No itemized orders or bills found yet.</div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (q.kind === 'khata_lookup' && q.customers) {
     return (
       <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">

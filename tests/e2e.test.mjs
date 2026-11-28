@@ -173,12 +173,14 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   const khataQueryRes = await app.request('/api/voice/command', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ transcript: 'Sharma ji ka kitna baaki hai?' }),
+    body: JSON.stringify({ transcript: 'Patel bhai ne mere se kya kya liya tha mujhe list karke dikhao.' }),
   });
   assert.equal(khataQueryRes.status, 200);
   const khataQueryJson = await khataQueryRes.json();
   assert.equal(khataQueryJson.intent, 'query');
-  assert.equal(khataQueryJson.queryData.kind, 'khata_lookup');
+  assert.equal(khataQueryJson.queryData.kind, 'customer_history');
+  assert.equal(khataQueryJson.queryData.customer.name, 'Patel Bhai');
+  assert.ok(khataQueryJson.queryData.invoices.length >= 1);
 
   // 8.6 Odoo ERP endpoints + Live MCP Topology probe
   const newSkuRes = await app.request('/api/inventory/skus', {
