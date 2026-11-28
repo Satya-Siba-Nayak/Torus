@@ -297,3 +297,45 @@ html.light .torus-keep-dark * {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(113, 113, 122, 0.45);
 }
+
+/* ============================================================================
+   Clean A4 PDF Print Styles for GST Tax Invoices
+   ============================================================================ */
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-gst-invoice,
+  #printable-gst-invoice * {
+    visibility: visible !important;
+  }
+
+  #printable-gst-invoice {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111827 !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

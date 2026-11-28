@@ -10,6 +10,7 @@ import type {
   RestockOrderGroup,
   RuntimeAiSettings,
   SalesOrderRecord,
+  ShopProfile,
   SkuRecord,
   StockMoveRecord,
   Supplier,
@@ -30,6 +31,7 @@ export interface SampleBillMeta {
 
 export interface DashboardData {
   ai: AiModeStatus;
+  shopProfile?: ShopProfile;
   skus: SkuRecord[];
   customers: KhataCustomer[];
   totalKhataOutstanding: number;
@@ -208,7 +210,9 @@ export function recordKhataPayment(payload: {
 export function createKhataCustomer(payload: {
   name: string;
   phone: string;
+  email?: string;
   address: string;
+  gstin?: string;
   credit_limit: number;
 }): Promise<{ ok: boolean; customer: KhataCustomer }> {
   return apiFetch('/api/crm/customers', {
@@ -222,7 +226,9 @@ export function updateKhataCustomer(
   payload: {
     name?: string;
     phone?: string;
+    email?: string;
     address?: string;
+    gstin?: string;
     credit_limit?: number;
   }
 ): Promise<{ ok: boolean; customer: KhataCustomer; summary: string }> {
@@ -247,11 +253,20 @@ export function createProductSku(payload: {
   base_unit: string;
   selling_price: number;
   cost_price: number;
+  gst_rate?: number;
+  hsn_code?: string;
   reorder_point: number;
   opening_qty: number;
   shelf_life_days: number;
   supplier_id: number;
-}): Promise<{ ok: boolean; sku_id: number; sku_code: string; name: string }> {
+}): Promise<{
+  ok: boolean;
+  sku_id: number;
+  sku_code: string;
+  name: string;
+  gst_rate: number;
+  hsn_code: string;
+}> {
   return apiFetch('/api/inventory/skus', { method: 'POST', body: JSON.stringify(payload) });
 }
 
@@ -301,6 +316,30 @@ export function invoiceSalesOrder(
   id: number
 ): Promise<{ ok: boolean; id: number; invoice_number: string; summary: string }> {
   return apiFetch(`/api/sales/orders/${id}/invoice`, { method: 'POST', body: '{}' });
+}
+
+export function createDirectInvoice(payload: {
+  customer_id?: number | null;
+  customer_name: string;
+  items: Array<{ sku_id: number; qty: number }>;
+  due_days?: number;
+}): Promise<{
+  ok: boolean;
+  id: number;
+  invoice_number: string;
+  subtotal: number;
+  cgst_amount: number;
+  sgst_amount: number;
+  total_amount: number;
+  summary: string;
+}> {
+  return apiFetch('/api/invoices', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function saveShopProfile(
+  profile: ShopProfile
+): Promise<{ ok: boolean; shopProfile: ShopProfile }> {
+  return apiFetch('/api/shop-profile', { method: 'POST', body: JSON.stringify(profile) });
 }
 
 export function payInvoice(id: number): Promise<{ ok: boolean; summary: string }> {

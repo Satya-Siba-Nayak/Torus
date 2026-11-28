@@ -4,8 +4,10 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   Check,
   Copy,
+  Edit3,
   IndianRupee,
   Kanban,
   Mail,
@@ -24,6 +26,7 @@ import {
   createKhataCustomer,
   recordKhataPayment,
   updateCrmDealStage,
+  updateKhataCustomer,
 } from '@/lib/api';
 
 const DEAL_STAGES: Array<{ id: CrmDeal['stage']; label: string }> = [
@@ -65,9 +68,20 @@ export default function CustomersPage() {
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
+  const [newEmail, setNewEmail] = useState('');
   const [newAddress, setNewAddress] = useState('');
+  const [newGstin, setNewGstin] = useState('');
   const [newLimit, setNewLimit] = useState('3000');
   const [creating, setCreating] = useState(false);
+
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editGstin, setEditGstin] = useState('');
+  const [editLimit, setEditLimit] = useState('3000');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const filteredCustomers = useMemo(() => {
     if (!search.trim()) return customers;
@@ -77,6 +91,8 @@ export default function CustomersPage() {
         c.name.toLowerCase().includes(q) ||
         c.address.toLowerCase().includes(q) ||
         c.phone.includes(q) ||
+        (c.email || '').toLowerCase().includes(q) ||
+        (c.gstin || '').toLowerCase().includes(q) ||
         c.aliases.some((a) => a.toLowerCase().includes(q))
     );
   }, [customers, search]);
@@ -132,14 +148,18 @@ export default function CustomersPage() {
     try {
       const res = await createKhataCustomer({
         name: newName.trim(),
-        phone: newPhone.trim() || '+919800000000',
-        address: newAddress.trim() || 'Local Area',
+        phone: newPhone.trim(),
+        email: newEmail.trim(),
+        address: newAddress.trim(),
+        gstin: newGstin.trim().toUpperCase(),
         credit_limit: Number(newLimit) || 3000,
       });
       setSelectedId(res.customer.id);
       setNewName('');
       setNewPhone('');
+      setNewEmail('');
       setNewAddress('');
+      setNewGstin('');
       setNewLimit('3000');
       setAddModalOpen(false);
       showToast(`Added ${res.customer.name} to Customers.`);
@@ -148,6 +168,40 @@ export default function CustomersPage() {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setCreating(false);
+    }
+  };
+
+  const openEditCustomer = () => {
+    if (!activeCustomer) return;
+    setEditName(activeCustomer.name);
+    setEditPhone(activeCustomer.phone || '');
+    setEditEmail(activeCustomer.email || '');
+    setEditAddress(activeCustomer.address || '');
+    setEditGstin(activeCustomer.gstin || '');
+    setEditLimit(String(activeCustomer.credit_limit || 3000));
+    setEditModalOpen(true);
+  };
+
+  const handleSaveEditCustomer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeCustomer || !editName.trim()) return;
+    setSavingEdit(true);
+    try {
+      const res = await updateKhataCustomer(activeCustomer.id, {
+        name: editName.trim(),
+        phone: editPhone.trim(),
+        email: editEmail.trim(),
+        address: editAddress.trim(),
+        gstin: editGstin.trim().toUpperCase(),
+        credit_limit: Math.max(500, Number(editLimit) || 3000),
+      });
+      setEditModalOpen(false);
+      showToast(res.summary || `Updated ${res.customer.name}`);
+      await refreshDashboard();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -423,36 +477,52 @@ export default function CustomersPage() {
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
                       <span className="inline-flex items-center gap-1.5 font-mono">
                         <Phone className="h-3 w-3 text-zinc-500" />
-                        {activeCustomer.phone}
+                        {activeCustomer.phone || 'No phone'}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <Mail className="h-3 w-3 text-zinc-500" />
-                        {deriveEmail(activeCustomer.name)}
+                        {activeCustomer.email || deriveEmail(activeCustomer.name)}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <MapPin className="h-3 w-3 text-zinc-500" />
-                        {activeCustomer.address}
+                        {activeCustomer.address || 'No address'}
                       </span>
+                      {activeCustomer.gstin && (
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-emerald-400">
+                          <Building2 className="h-3 w-3" />
+                          GSTIN: {activeCustomer.gstin}
+                        </span>
+                      )}
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void copyPhone(activeCustomer.phone)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#1E1E25] shrink-0 cursor-pointer"
-                  >
-                    {copiedPhone ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5 text-zinc-400" />
-                        Copy Contact
-                      </>
-                    )}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={openEditCustomer}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#1E1E25] cursor-pointer"
+                    >
+                      <Edit3 className="h-3.5 w-3.5 text-zinc-400" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyPhone(activeCustomer.phone)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#1E1E25] cursor-pointer"
+                    >
+                      {copiedPhone ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                          Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
 
                 {/* Balance Strip */}
@@ -700,17 +770,31 @@ export default function CustomersPage() {
                   className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">
-                  Contact Number
-                </label>
-                <input
-                  type="text"
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="+919870099999"
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    Contact Number
+                  </label>
+                  <input
+                    type="text"
+                    value={newPhone}
+                    onChange={(e) => setNewPhone(e.target.value)}
+                    placeholder="+919870099999"
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    Email ID
+                  </label>
+                  <input
+                    type="email"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder="rajesh@email.com"
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-medium text-zinc-300 mb-1">Address</label>
@@ -722,17 +806,32 @@ export default function CustomersPage() {
                   className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">
-                  Credit Limit (₹)
-                </label>
-                <input
-                  type="number"
-                  min={500}
-                  value={newLimit}
-                  onChange={(e) => setNewLimit(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 focus:border-white/[0.2] focus:outline-none"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    Credit Limit (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={500}
+                    value={newLimit}
+                    onChange={(e) => setNewLimit(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 focus:border-white/[0.2] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    Customer GSTIN (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    value={newGstin}
+                    onChange={(e) => setNewGstin(e.target.value.toUpperCase())}
+                    placeholder="27AABCU9603R1ZM"
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono uppercase text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                  />
+                </div>
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
                 <button
@@ -748,6 +847,106 @@ export default function CustomersPage() {
                   className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
                 >
                   {creating ? 'Creating...' : 'Create Account'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Customer Modal */}
+      {editModalOpen && activeCustomer && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-zinc-100">Edit Customer Details</h2>
+              <button
+                type="button"
+                onClick={() => setEditModalOpen(false)}
+                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditCustomer} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Phone</label>
+                  <input
+                    type="text"
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    placeholder="+919870099999"
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Email ID</label>
+                  <input
+                    type="email"
+                    value={editEmail}
+                    onChange={(e) => setEditEmail(e.target.value)}
+                    placeholder="customer@email.com"
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-300 mb-1">Address</label>
+                <input
+                  type="text"
+                  value={editAddress}
+                  onChange={(e) => setEditAddress(e.target.value)}
+                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 focus:outline-none"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">Credit Limit (₹)</label>
+                  <input
+                    type="number"
+                    min={500}
+                    value={editLimit}
+                    onChange={(e) => setEditLimit(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">GSTIN (Optional)</label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    value={editGstin}
+                    onChange={(e) => setEditGstin(e.target.value.toUpperCase())}
+                    placeholder="27AABCU9603R1ZM"
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono uppercase text-zinc-100 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setEditModalOpen(false)}
+                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
+                >
+                  {savingEdit ? 'Saving...' : 'Save Changes'}
                 </button>
               </div>
             </form>

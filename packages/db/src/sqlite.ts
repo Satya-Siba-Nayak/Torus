@@ -61,9 +61,36 @@ export class SqliteAdapter implements DbAdapter {
     this.db.exec(sqlScript);
   }
 
+  private ensureUpgrades(): void {
+    const upgrades = [
+      "ALTER TABLE skus ADD COLUMN gst_rate REAL NOT NULL DEFAULT 5",
+      "ALTER TABLE skus ADD COLUMN hsn_code TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE khata_customers ADD COLUMN email TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE khata_customers ADD COLUMN gstin TEXT NOT NULL DEFAULT ''",
+      `CREATE TABLE IF NOT EXISTS shop_profile (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        shop_name TEXT NOT NULL DEFAULT 'Torus Retail Mart',
+        gstin TEXT NOT NULL DEFAULT '',
+        address TEXT NOT NULL DEFAULT '',
+        phone TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        state_name TEXT NOT NULL DEFAULT 'Maharashtra (27)',
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+    ];
+    for (const stmt of upgrades) {
+      try {
+        this.db.exec(stmt);
+      } catch {
+        // Column or table already exists
+      }
+    }
+  }
+
   async ensureSeeded(): Promise<void> {
     const schema = loadSqlFile('schema.sql', SCHEMA_SQL);
     this.db.exec(schema);
+    this.ensureUpgrades();
     const countRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM skus');
     const dealsRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM crm_deals');
     if (!countRow || Number(countRow.cnt) === 0 || !dealsRow || Number(dealsRow.cnt) === 0) {

@@ -6,6 +6,7 @@ import {
   addDaysIso,
   CATEGORY_SHELF_LIFE_DEFAULTS,
   normalizeIndianUnit,
+  resolveGstForProduct,
   roundMoney,
   roundQty,
   type BatchDeduction,
@@ -23,6 +24,8 @@ interface RawSkuRow {
   base_unit: string;
   selling_price: number;
   cost_price: number;
+  gst_rate?: number | null;
+  hsn_code?: string | null;
   reorder_point: number;
   reorder_qty: number;
   default_shelf_life_days: number;
@@ -100,6 +103,8 @@ async function fetchEnrichedInventory(db: DbAdapter): Promise<SkuRecord[]> {
     } catch {
       aliases = [];
     }
+    const gstMeta = resolveGstForProduct(s.category, s.name);
+    const hasCustomHsn = Boolean(s.hsn_code && String(s.hsn_code).trim().length > 0);
     return {
       id: s.id,
       sku_code: s.sku_code,
@@ -109,6 +114,10 @@ async function fetchEnrichedInventory(db: DbAdapter): Promise<SkuRecord[]> {
       base_unit: s.base_unit,
       selling_price: Number(s.selling_price),
       cost_price: Number(s.cost_price),
+      gst_rate: hasCustomHsn && s.gst_rate !== undefined && s.gst_rate !== null
+        ? Number(s.gst_rate)
+        : gstMeta.gst_rate,
+      hsn_code: hasCustomHsn ? String(s.hsn_code) : gstMeta.hsn_code,
       reorder_point: Number(s.reorder_point),
       reorder_qty: Number(s.reorder_qty),
       default_shelf_life_days: Number(s.default_shelf_life_days),

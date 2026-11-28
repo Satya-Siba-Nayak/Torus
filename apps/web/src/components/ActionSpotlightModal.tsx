@@ -3,9 +3,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Building2,
   Check,
   CheckCircle2,
   Edit3,
+  Mail,
   MapPin,
   Phone,
   RotateCcw,
@@ -39,7 +41,9 @@ export function ActionSpotlightModal() {
   // Editable form fields when a customer is added by voice
   const [custName, setCustName] = useState('');
   const [custPhone, setCustPhone] = useState('');
+  const [custEmail, setCustEmail] = useState('');
   const [custAddress, setCustAddress] = useState('');
+  const [custGstin, setCustGstin] = useState('');
   const [custLimit, setCustLimit] = useState('3000');
   const [savingCust, setSavingCust] = useState(false);
 
@@ -60,9 +64,11 @@ export function ActionSpotlightModal() {
       const c = activeSpotlight.createdCustomer;
       setCustName(c.name || '');
       setCustPhone(c.phone || '');
+      setCustEmail(c.email || '');
       setCustAddress(c.address || '');
+      setCustGstin(c.gstin || '');
       setCustLimit(String(c.credit_limit || 3000));
-      setPaused(true); // Keep open so shopkeeper can fill phone / address / credit limit
+      setPaused(true); // Keep open so shopkeeper can fill phone / email / address / GSTIN / credit limit
     } else {
       setPaused(false);
     }
@@ -104,7 +110,9 @@ export function ActionSpotlightModal() {
       await handleUpdateCustomer(createdCustomer.id, {
         name: custName.trim(),
         phone: custPhone.trim(),
+        email: custEmail.trim(),
         address: custAddress.trim(),
+        gstin: custGstin.trim().toUpperCase(),
         credit_limit: Math.max(500, Number(custLimit) || 3000),
       });
       setActiveSpotlight(null);
@@ -268,6 +276,22 @@ export function ActionSpotlightModal() {
                   </div>
                   <div>
                     <label className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                      <Mail className="h-3 w-3" />
+                      Email ID
+                    </label>
+                    <input
+                      type="email"
+                      value={custEmail}
+                      onChange={(e) => setCustEmail(e.target.value)}
+                      placeholder="customer@email.com"
+                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                       <Wallet className="h-3 w-3" />
                       Credit Limit (₹)
                     </label>
@@ -278,6 +302,20 @@ export function ActionSpotlightModal() {
                       value={custLimit}
                       onChange={(e) => setCustLimit(e.target.value)}
                       className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs font-mono text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] mb-1">
+                      <Building2 className="h-3 w-3" />
+                      Customer GSTIN (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={15}
+                      value={custGstin}
+                      onChange={(e) => setCustGstin(e.target.value.toUpperCase())}
+                      placeholder="27AABCU9603R1ZM"
+                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs font-mono uppercase text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
                     />
                   </div>
                 </div>

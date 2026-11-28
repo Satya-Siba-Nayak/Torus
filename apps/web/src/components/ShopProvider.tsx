@@ -12,6 +12,7 @@ import type {
   AiModeStatus,
   McpTraceEvent,
   RestockOrderGroup,
+  ShopProfile,
   VoiceCommandResponse,
 } from '@torus/shared';
 import {
@@ -20,12 +21,22 @@ import {
   generateRestockOrders,
   resetDemoData,
   runVoiceCommand,
+  saveShopProfile,
   speakText,
   subscribeTraceStream,
   undoTransaction,
   updateKhataCustomer,
   type DashboardData,
 } from '@/lib/api';
+
+const DEFAULT_SHOP_PROFILE: ShopProfile = {
+  shopName: 'Torus Retail Mart',
+  gstin: '',
+  address: '',
+  phone: '',
+  email: '',
+  stateName: 'Maharashtra (27)',
+};
 
 const DEFAULT_AI: AiModeStatus = {
   mode: 'zero_key_demo',
@@ -53,6 +64,7 @@ interface ShopContextValue {
   loading: boolean;
   busy: boolean;
   aiStatus: AiModeStatus;
+  shopProfile: ShopProfile;
   traces: McpTraceEvent[];
   sseConnected: boolean;
   messages: ChatMessage[];
@@ -73,9 +85,17 @@ interface ShopContextValue {
   handleUndo: (transactionId?: number) => Promise<void>;
   handleUpdateCustomer: (
     id: number,
-    patch: { name?: string; phone?: string; address?: string; credit_limit?: number }
+    patch: {
+      name?: string;
+      phone?: string;
+      email?: string;
+      address?: string;
+      gstin?: string;
+      credit_limit?: number;
+    }
   ) => Promise<void>;
   handleDeleteCustomer: (id: number) => Promise<void>;
+  handleSaveShopProfile: (profile: ShopProfile) => Promise<void>;
   handleGenerateRestock: () => Promise<RestockOrderGroup[]>;
   handleResetDemo: () => Promise<void>;
   updateAiStatus: (nextAi: AiModeStatus) => void;
@@ -281,7 +301,14 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const handleUpdateCustomer = useCallback(
     async (
       id: number,
-      patch: { name?: string; phone?: string; address?: string; credit_limit?: number }
+      patch: {
+        name?: string;
+        phone?: string;
+        email?: string;
+        address?: string;
+        gstin?: string;
+        credit_limit?: number;
+      }
     ) => {
       setBusy(true);
       try {
@@ -311,6 +338,15 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [refreshDashboard, showToast]
+  );
+
+  const handleSaveShopProfile = useCallback(
+    async (profile: ShopProfile) => {
+      const res = await saveShopProfile(profile);
+      setDashboard((prev) => (prev ? { ...prev, shopProfile: res.shopProfile } : prev));
+      showToast(`Saved store profile for ${res.shopProfile.shopName}`);
+    },
+    [showToast]
   );
 
   const handleGenerateRestock = useCallback(async () => {
@@ -361,6 +397,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       loading,
       busy,
       aiStatus: dashboard?.ai ?? DEFAULT_AI,
+      shopProfile: dashboard?.shopProfile ?? DEFAULT_SHOP_PROFILE,
       traces,
       sseConnected,
       messages,
@@ -381,6 +418,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       handleUndo,
       handleUpdateCustomer,
       handleDeleteCustomer,
+      handleSaveShopProfile,
       handleGenerateRestock,
       handleResetDemo,
       updateAiStatus,
@@ -406,6 +444,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       handleUndo,
       handleUpdateCustomer,
       handleDeleteCustomer,
+      handleSaveShopProfile,
       handleGenerateRestock,
       handleResetDemo,
       updateAiStatus,

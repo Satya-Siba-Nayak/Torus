@@ -33,6 +33,8 @@ export interface SkuRecord {
   base_unit: string;
   selling_price: number;
   cost_price: number;
+  gst_rate: number;
+  hsn_code: string;
   reorder_point: number;
   reorder_qty: number;
   default_shelf_life_days: number;
@@ -53,10 +55,21 @@ export interface KhataCustomer {
   name: string;
   aliases: string[];
   phone: string;
+  email: string;
   address: string;
+  gstin?: string;
   khata_balance: number;
   credit_limit: number;
   last_transaction_at: string | null;
+}
+
+export interface ShopProfile {
+  shopName: string;
+  gstin: string;
+  address: string;
+  phone: string;
+  email: string;
+  stateName: string;
 }
 
 export interface BatchDeduction {
@@ -77,6 +90,11 @@ export interface TransactionLineItem {
   unit: string;
   unit_price: number;
   line_total: number;
+  hsn_code?: string;
+  gst_rate?: number;
+  taxable_value?: number;
+  cgst_amount?: number;
+  sgst_amount?: number;
   prefer_newest_batch?: boolean;
   batch_deductions?: BatchDeduction[];
 }
@@ -299,6 +317,11 @@ export interface SalesOrderLine {
   unit: string;
   unit_price: number;
   line_total: number;
+  hsn_code?: string;
+  gst_rate?: number;
+  taxable_value?: number;
+  cgst_amount?: number;
+  sgst_amount?: number;
 }
 
 export interface SalesOrderRecord {
@@ -591,14 +614,315 @@ export interface CctvSnapshot {
 
 export const CATEGORY_SHELF_LIFE_DEFAULTS: Record<string, number> = {
   Dairy: 3,
+  'Fresh Milk & Paneer': 2,
   Bakery: 4,
   Eggs: 12,
   Staples: 180,
   Grains: 180,
+  'Edible Oils': 240,
+  Spices: 270,
   Snacks: 180,
+  Confectionery: 180,
   Beverages: 150,
+  'Aerated Drinks': 150,
   'Personal Care': 365,
   Household: 365,
   OTC: 365,
   Gourmet: 180,
+  Stationery: 730,
 };
+
+export interface GstCategoryRule {
+  category: string;
+  gst_rate: number;
+  hsn_code: string;
+  slab_label: string;
+  note: string;
+  source: string;
+}
+
+/**
+ * Authoritative India GST 2.0 category rate table (56th GST Council Reforms, effective Sept 22, 2025 / CBIC 2026).
+ * Retail MRP in India is always inclusive of GST; tax is extracted from MRP rather than added on top.
+ */
+export const INDIA_GST_CATEGORY_RULES: Record<string, GstCategoryRule> = {
+  'Fresh Milk & Paneer': {
+    category: 'Fresh Milk & Paneer',
+    gst_rate: 0,
+    hsn_code: '0401',
+    slab_label: '0% (Exempt / Nil)',
+    note: 'Fresh/pasteurized/UHT milk & pre-packaged paneer are GST-exempt (56th GST Council).',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  Dairy: {
+    category: 'Dairy',
+    gst_rate: 5,
+    hsn_code: '0405',
+    slab_label: '5% (Merit)',
+    note: 'Packaged butter, ghee, curd & dairy derivatives (milk/paneer auto-exempt at 0%).',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  Bakery: {
+    category: 'Bakery',
+    gst_rate: 0,
+    hsn_code: '1905',
+    slab_label: '0% (Plain Bread)',
+    note: 'Plain bread, roti & paratha are 0% Nil; cakes/biscuits/rusk taxed at 5%.',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  Eggs: {
+    category: 'Eggs',
+    gst_rate: 0,
+    hsn_code: '0407',
+    slab_label: '0% (Exempt / Nil)',
+    note: 'Fresh farm eggs are exempt from GST.',
+    source: 'CBIC / GST Council',
+  },
+  Staples: {
+    category: 'Staples',
+    gst_rate: 5,
+    hsn_code: '1006',
+    slab_label: '5% (Merit)',
+    note: 'Pre-packaged rice, atta, pulses, sugar, salt & cooking essentials up to 25 kg.',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  Grains: {
+    category: 'Grains',
+    gst_rate: 5,
+    hsn_code: '1001',
+    slab_label: '5% (Merit)',
+    note: 'Pre-packaged & labelled grains/cereals up to 25 kg.',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  'Edible Oils': {
+    category: 'Edible Oils',
+    gst_rate: 5,
+    hsn_code: '1507',
+    slab_label: '5% (Merit)',
+    note: 'Refined, mustard, sunflower & groundnut edible cooking oils.',
+    source: 'CBIC / GST Council',
+  },
+  Spices: {
+    category: 'Spices',
+    gst_rate: 5,
+    hsn_code: '0910',
+    slab_label: '5% (Merit)',
+    note: 'Packaged spices, turmeric, chilli & blended masalas.',
+    source: 'CBIC / GST Council',
+  },
+  Snacks: {
+    category: 'Snacks',
+    gst_rate: 5,
+    hsn_code: '1902',
+    slab_label: '5% (Merit)',
+    note: 'Instant noodles, namkeen, bhujia & biscuits reduced to 5% under GST 2.0.',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  Confectionery: {
+    category: 'Confectionery',
+    gst_rate: 5,
+    hsn_code: '1806',
+    slab_label: '5% (Merit)',
+    note: 'Chocolates & sugar confectionery reduced to 5% under GST 2.0.',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  'Personal Care': {
+    category: 'Personal Care',
+    gst_rate: 5,
+    hsn_code: '3305',
+    slab_label: '5% (Merit)',
+    note: 'Toilet soap bars, shampoos, hair oil & toothpaste reduced from 18% to 5% (GST 2.0).',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  OTC: {
+    category: 'OTC',
+    gst_rate: 5,
+    hsn_code: '3004',
+    slab_label: '5% (Merit)',
+    note: 'Essential over-the-counter medicines & healthcare formulations.',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  Gourmet: {
+    category: 'Gourmet',
+    gst_rate: 5,
+    hsn_code: '2106',
+    slab_label: '5% (Merit)',
+    note: 'Specialty packaged food preparations.',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  Beverages: {
+    category: 'Beverages',
+    gst_rate: 18,
+    hsn_code: '2202',
+    slab_label: '18% (Standard)',
+    note: 'Packaged coffee, health drinks & beverages (aerated/carbonated sodas attract 40%).',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  'Aerated Drinks': {
+    category: 'Aerated Drinks',
+    gst_rate: 40,
+    hsn_code: '2202',
+    slab_label: '40% (De-merit)',
+    note: 'Carbonated/caffeinated soft drinks & aerated sodas (GST 2.0 de-merit slab).',
+    source: 'CBIC / 56th GST Council (GST 2.0)',
+  },
+  Household: {
+    category: 'Household',
+    gst_rate: 18,
+    hsn_code: '3402',
+    slab_label: '18% (Standard)',
+    note: 'Detergents, dishwash liquids & household cleaning chemicals.',
+    source: 'CBIC / GST Council',
+  },
+  Stationery: {
+    category: 'Stationery',
+    gst_rate: 18,
+    hsn_code: '4820',
+    slab_label: '18% (Standard)',
+    note: 'General retail stationery & office supplies.',
+    source: 'CBIC / GST Council',
+  },
+};
+
+export function resolveGstForProduct(category: string, productName = ''): GstCategoryRule {
+  const name = productName.toLowerCase();
+  const cat = (category || '').trim();
+
+  // Smart item-level CBIC refinements within broad categories
+  if (cat === 'Dairy') {
+    if (/\b(milk|doodh|dudh|paneer|chhena)\b/i.test(name)) {
+      return {
+        ...INDIA_GST_CATEGORY_RULES['Fresh Milk & Paneer'],
+        hsn_code: /\b(paneer|chhena)\b/i.test(name) ? '0406' : '0401',
+      };
+    }
+  }
+  if (cat === 'Bakery' && /\b(biscuit|cake|pastry|rusk|cookie|toast|wafer|parle)\b/i.test(name)) {
+    return {
+      category: 'Bakery',
+      gst_rate: 5,
+      hsn_code: '1905',
+      slab_label: '5% (Biscuits/Cakes)',
+      note: 'Biscuits, cakes, pastries & rusks are taxed at 5% under GST 2.0.',
+      source: 'CBIC / 56th GST Council (GST 2.0)',
+    };
+  }
+  if (cat === 'Beverages' && /\b(cola|coke|pepsi|sprite|thums|fanta|limca|soda|aerated|red\s*bull|sting|energy)\b/i.test(name)) {
+    return INDIA_GST_CATEGORY_RULES['Aerated Drinks'];
+  }
+  if (cat === 'Beverages' && /\b(tea|chai|tata\s*tea|red\s*label|taj\s*mahal)\b/i.test(name)) {
+    return {
+      category: 'Beverages',
+      gst_rate: 5,
+      hsn_code: '0902',
+      slab_label: '5% (Tea)',
+      note: 'Packaged tea leaves are taxed at 5% merit rate.',
+      source: 'CBIC / GST Council',
+    };
+  }
+
+  return (
+    INDIA_GST_CATEGORY_RULES[cat] ?? {
+      category: cat || 'General',
+      gst_rate: 18,
+      hsn_code: '9999',
+      slab_label: '18% (Standard)',
+      note: 'Default standard GST rate when category is not specifically exempt.',
+      source: 'CBIC / GST Council',
+    }
+  );
+}
+
+export interface InclusiveGstBreakdown {
+  grossMrpTotal: number;
+  gstRate: number;
+  taxableValue: number;
+  totalGst: number;
+  cgstAmount: number;
+  sgstAmount: number;
+}
+
+/**
+ * Extracts CGST + SGST from an Indian retail MRP-inclusive line total.
+ * Guarantees taxableValue + cgstAmount + sgstAmount === grossMrpTotal exactly.
+ */
+export function extractInclusiveGst(
+  grossMrpTotal: number,
+  gstRate: number
+): InclusiveGstBreakdown {
+  const gross = roundMoney(Math.max(0, Number(grossMrpTotal) || 0));
+  const rate = Math.max(0, Number(gstRate) || 0);
+  if (rate <= 0 || gross <= 0) {
+    return {
+      grossMrpTotal: gross,
+      gstRate: 0,
+      taxableValue: gross,
+      totalGst: 0,
+      cgstAmount: 0,
+      sgstAmount: 0,
+    };
+  }
+  const taxableValue = roundMoney(gross / (1 + rate / 100));
+  const totalGst = roundMoney(gross - taxableValue);
+  const cgstAmount = roundMoney(totalGst / 2);
+  const sgstAmount = roundMoney(totalGst - cgstAmount);
+  return {
+    grossMrpTotal: gross,
+    gstRate: rate,
+    taxableValue,
+    totalGst,
+    cgstAmount,
+    sgstAmount,
+  };
+}
+
+export function amountToIndianWords(amount: number): string {
+  const ones = [
+    '',
+    'One',
+    'Two',
+    'Three',
+    'Four',
+    'Five',
+    'Six',
+    'Seven',
+    'Eight',
+    'Nine',
+    'Ten',
+    'Eleven',
+    'Twelve',
+    'Thirteen',
+    'Fourteen',
+    'Fifteen',
+    'Sixteen',
+    'Seventeen',
+    'Eighteen',
+    'Nineteen',
+  ];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+
+  const twoDigit = (n: number): string => {
+    if (n < 20) return ones[n];
+    return `${tens[Math.floor(n / 10)]}${n % 10 ? ' ' + ones[n % 10] : ''}`;
+  };
+
+  const intPart = Math.floor(Math.abs(amount));
+  const paise = Math.round((Math.abs(amount) - intPart) * 100);
+  if (intPart === 0 && paise === 0) return 'Rupees Zero Only';
+
+  const parts: string[] = [];
+  const crore = Math.floor(intPart / 10000000);
+  const lakh = Math.floor((intPart % 10000000) / 100000);
+  const thousand = Math.floor((intPart % 100000) / 1000);
+  const hundred = Math.floor((intPart % 1000) / 100);
+  const rest = intPart % 100;
+
+  if (crore) parts.push(`${twoDigit(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigit(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigit(thousand)} Thousand`);
+  if (hundred) parts.push(`${ones[hundred]} Hundred`);
+  if (rest) parts.push(twoDigit(rest));
+
+  const rupeeText = parts.length ? `Rupees ${parts.join(' ')}` : 'Rupees Zero';
+  return paise > 0 ? `${rupeeText} and ${twoDigit(paise)} Paise Only` : `${rupeeText} Only`;
+}

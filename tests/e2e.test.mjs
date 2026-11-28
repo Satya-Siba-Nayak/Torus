@@ -197,13 +197,74 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   const patchCustRes = await app.request(`/api/crm/customers/${voiceAddCustJson.createdCustomer.id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone: '+919822110099', address: 'FC Road, Pune', credit_limit: 7500 }),
+    body: JSON.stringify({
+      phone: '+919822110099',
+      email: 'kr.joshi@example.com',
+      address: 'FC Road, Pune',
+      gstin: '27AABCU9603R1ZM',
+      credit_limit: 7500,
+    }),
   });
   assert.equal(patchCustRes.status, 200);
   const patchCustJson = await patchCustRes.json();
   assert.equal(patchCustJson.customer.phone, '+919822110099');
+  assert.equal(patchCustJson.customer.email, 'kr.joshi@example.com');
   assert.equal(patchCustJson.customer.address, 'FC Road, Pune');
+  assert.equal(patchCustJson.customer.gstin, '27AABCU9603R1ZM');
   assert.equal(patchCustJson.customer.credit_limit, 7500);
+
+  // 8.56 Shop Profile (Shop Name + GSTIN) & MRP-Inclusive Category GST Billing
+  const shopSaveRes = await app.request('/api/shop-profile', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      shopName: 'Shree Ganesh Supermart',
+      gstin: '27AABCT1234F1Z5',
+      address: 'Shop 12, FC Road, Pune',
+      phone: '+919820012345',
+      email: 'billing@ganeshmart.in',
+      stateName: 'Maharashtra (27)',
+    }),
+  });
+  assert.equal(shopSaveRes.status, 200);
+  const shopSaveJson = await shopSaveRes.json();
+  assert.equal(shopSaveJson.shopProfile.shopName, 'Shree Ganesh Supermart');
+  assert.equal(shopSaveJson.shopProfile.gstin, '27AABCT1234F1Z5');
+
+  const gstSkuRes = await app.request('/api/inventory/skus', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Ariel Matic Liquid 1L',
+      category: 'Household',
+      base_unit: 'bottle',
+      selling_price: 236,
+      cost_price: 195,
+      opening_qty: 10,
+      supplier_id: 1,
+    }),
+  });
+  assert.equal(gstSkuRes.status, 200);
+  const gstSkuJson = await gstSkuRes.json();
+  assert.equal(gstSkuJson.gst_rate, 18);
+  assert.equal(gstSkuJson.hsn_code, '3402');
+
+  const directInvRes = await app.request('/api/invoices', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      customer_id: voiceAddCustJson.createdCustomer.id,
+      customer_name: 'K. R. Joshi',
+      items: [{ sku_id: gstSkuJson.sku_id, qty: 1 }],
+    }),
+  });
+  assert.equal(directInvRes.status, 200);
+  const directInvJson = await directInvRes.json();
+  // MRP ₹236 inclusive of 18% GST => ₹200.00 Taxable + ₹18.00 CGST + ₹18.00 SGST = ₹236.00 exact
+  assert.equal(directInvJson.subtotal, 200);
+  assert.equal(directInvJson.cgst_amount, 18);
+  assert.equal(directInvJson.sgst_amount, 18);
+  assert.equal(directInvJson.total_amount, 236);
 
   const delCustRes = await app.request(`/api/crm/customers/${voiceAddCustJson.createdCustomer.id}`, {
     method: 'DELETE',

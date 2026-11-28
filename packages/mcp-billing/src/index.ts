@@ -17,7 +17,9 @@ interface RawCustomerRow {
   name: string;
   aliases: string;
   phone: string;
+  email?: string | null;
   address: string;
+  gstin?: string | null;
   khata_balance: number;
   credit_limit: number;
   last_transaction_at: string | null;
@@ -48,8 +50,10 @@ function parseCustomer(row: RawCustomerRow): KhataCustomer {
     id: row.id,
     name: row.name,
     aliases,
-    phone: row.phone,
-    address: row.address,
+    phone: row.phone || '',
+    email: row.email || '',
+    address: row.address || '',
+    gstin: row.gstin || '',
     khata_balance: roundMoney(Number(row.khata_balance)),
     credit_limit: roundMoney(Number(row.credit_limit)),
     last_transaction_at: row.last_transaction_at,
@@ -494,15 +498,17 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
 
   server.tool(
     'create_customer',
-    'Create a new customer account in the Khata / CRM ledger with optional phone, address, credit limit, and opening balance.',
+    'Create a new customer account in the Khata / CRM ledger with optional phone, email, address, GSTIN, credit limit, and opening balance.',
     {
       name: z.string().min(1),
       phone: z.string().optional(),
+      email: z.string().optional(),
       address: z.string().optional(),
+      gstin: z.string().optional(),
       credit_limit: z.number().nonnegative().optional(),
       opening_balance: z.number().nonnegative().optional(),
     },
-    async ({ name, phone, address, credit_limit, opening_balance }) => {
+    async ({ name, phone, email, address, gstin, credit_limit, opening_balance }) => {
       await db.ensureSeeded();
       const cleanName = name.trim();
       const existingRows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
@@ -526,7 +532,9 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       }
 
       const cleanPhone = (phone || '').trim();
+      const cleanEmail = (email || '').trim();
       const cleanAddress = (address || '').trim();
+      const cleanGstin = (gstin || '').trim().toUpperCase();
       const creditLimit = roundMoney(Math.max(500, Number(credit_limit ?? 3000)));
       const openingBal = roundMoney(Math.max(0, Number(opening_balance ?? 0)));
       const parts = cleanName
@@ -537,9 +545,18 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       const aliases = Array.from(new Set([cleanName.toLowerCase(), ...parts]));
 
       const res = await db.run(
-        `INSERT INTO khata_customers (name, aliases, phone, address, khata_balance, credit_limit)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [cleanName, JSON.stringify(aliases), cleanPhone, cleanAddress, openingBal, creditLimit]
+        `INSERT INTO khata_customers (name, aliases, phone, email, address, gstin, khata_balance, credit_limit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          cleanName,
+          JSON.stringify(aliases),
+          cleanPhone,
+          cleanEmail,
+          cleanAddress,
+          cleanGstin,
+          openingBal,
+          creditLimit,
+        ]
       );
 
       const created: KhataCustomer = {
@@ -547,7 +564,9 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         name: cleanName,
         aliases,
         phone: cleanPhone,
+        email: cleanEmail,
         address: cleanAddress,
+        gstin: cleanGstin,
         khata_balance: openingBal,
         credit_limit: creditLimit,
         last_transaction_at: null,
@@ -563,7 +582,9 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
             id: created.id,
             name: created.name,
             phone: created.phone || '(not set)',
+            email: created.email || '(not set)',
             address: created.address || '(not set)',
+            gstin: created.gstin || '(none)',
             credit_limit: created.credit_limit,
             khata_balance: created.khata_balance,
           },
@@ -587,15 +608,17 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
 
   server.tool(
     'update_customer',
-    'Update an existing Khata / CRM customer account details (name, phone, address, credit limit).',
+    'Update an existing Khata / CRM customer account details (name, phone, email, address, GSTIN, credit limit).',
     {
       customer_id: z.number().int().positive(),
       name: z.string().min(1).optional(),
       phone: z.string().optional(),
+      email: z.string().optional(),
       address: z.string().optional(),
+      gstin: z.string().optional(),
       credit_limit: z.number().nonnegative().optional(),
     },
-    async ({ customer_id, name, phone, address, credit_limit }) => {
+    async ({ customer_id, name, phone, email, address, gstin, credit_limit }) => {
       await db.ensureSeeded();
       const row = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
         customer_id,
@@ -614,7 +637,9 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       const prev = parseCustomer(row);
       const nextName = name !== undefined && name.trim() ? name.trim() : prev.name;
       const nextPhone = phone !== undefined ? phone.trim() : prev.phone;
+      const nextEmail = email !== undefined ? email.trim() : prev.email;
       const nextAddress = address !== undefined ? address.trim() : prev.address;
+      const nextGstin = gstin !== undefined ? gstin.trim().toUpperCase() : prev.gstin || '';
       const nextLimit =
         credit_limit !== undefined ? roundMoney(Math.max(0, Number(credit_limit))) : prev.credit_limit;
 
@@ -627,9 +652,18 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
 
       await db.run(
         `UPDATE khata_customers
-         SET name = ?, aliases = ?, phone = ?, address = ?, credit_limit = ?
+         SET name = ?, aliases = ?, phone = ?, email = ?, address = ?, gstin = ?, credit_limit = ?
          WHERE id = ?`,
-        [nextName, JSON.stringify(nextAliases), nextPhone, nextAddress, nextLimit, customer_id]
+        [
+          nextName,
+          JSON.stringify(nextAliases),
+          nextPhone,
+          nextEmail,
+          nextAddress,
+          nextGstin,
+          nextLimit,
+          customer_id,
+        ]
       );
 
       const updated: KhataCustomer = {
@@ -637,7 +671,9 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         name: nextName,
         aliases: nextAliases,
         phone: nextPhone,
+        email: nextEmail,
         address: nextAddress,
+        gstin: nextGstin,
         credit_limit: nextLimit,
       };
 
@@ -649,13 +685,17 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
           before: {
             name: prev.name,
             phone: prev.phone,
+            email: prev.email,
             address: prev.address,
+            gstin: prev.gstin,
             credit_limit: prev.credit_limit,
           },
           after: {
             name: updated.name,
             phone: updated.phone,
+            email: updated.email,
             address: updated.address,
+            gstin: updated.gstin,
             credit_limit: updated.credit_limit,
           },
         },
@@ -699,6 +739,11 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         };
       }
       const prev = parseCustomer(row);
+      // Safely detach optional foreign-key references before removing the customer record
+      await db.run('UPDATE transactions SET customer_id = NULL WHERE customer_id = ?', [customer_id]);
+      await db.run('UPDATE crm_deals SET customer_id = NULL WHERE customer_id = ?', [customer_id]);
+      await db.run('UPDATE sales_orders SET customer_id = NULL WHERE customer_id = ?', [customer_id]);
+      await db.run('UPDATE invoices SET customer_id = NULL WHERE customer_id = ?', [customer_id]);
       await db.run('DELETE FROM khata_customers WHERE id = ?', [customer_id]);
       const sqliteDiff: SqliteDiffEntry[] = [
         {

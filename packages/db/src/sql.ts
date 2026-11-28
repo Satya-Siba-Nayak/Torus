@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS skus (
   base_unit TEXT NOT NULL,
   selling_price REAL NOT NULL,
   cost_price REAL NOT NULL,
+  gst_rate REAL NOT NULL DEFAULT 5,
+  hsn_code TEXT NOT NULL DEFAULT '',
   reorder_point REAL NOT NULL DEFAULT 5,
   reorder_qty REAL NOT NULL DEFAULT 12,
   default_shelf_life_days INTEGER NOT NULL DEFAULT 180,
@@ -46,10 +48,23 @@ CREATE TABLE IF NOT EXISTS khata_customers (
   name TEXT NOT NULL,
   aliases TEXT NOT NULL DEFAULT '[]',
   phone TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
   address TEXT NOT NULL,
+  gstin TEXT NOT NULL DEFAULT '',
   khata_balance REAL NOT NULL DEFAULT 0,
   credit_limit REAL NOT NULL DEFAULT 5000,
   last_transaction_at TEXT DEFAULT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shop_profile (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  shop_name TEXT NOT NULL DEFAULT 'Torus Retail Mart',
+  gstin TEXT NOT NULL DEFAULT '',
+  address TEXT NOT NULL DEFAULT '',
+  phone TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  state_name TEXT NOT NULL DEFAULT 'Maharashtra (27)',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS transactions (

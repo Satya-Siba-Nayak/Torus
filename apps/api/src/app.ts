@@ -7,6 +7,8 @@ import { handleInventoryMcpRequest } from '@torus/mcp-inventory';
 import { handleRestockMcpRequest } from '@torus/mcp-restock';
 import {
   addDaysIso,
+  extractInclusiveGst,
+  resolveGstForProduct,
   roundMoney,
   roundQty,
   type AiModeStatus,
@@ -22,6 +24,7 @@ import {
   type RuntimeAiSettings,
   type SalesOrderLine,
   type SalesOrderRecord,
+  type ShopProfile,
   type SkuRecord,
   type StockMoveRecord,
   type Supplier,
@@ -218,6 +221,34 @@ async function buildMorningBriefing(
   };
 }
 
+async function loadShopProfile(db: DbAdapter): Promise<ShopProfile> {
+  try {
+    const row = await db.get<Record<string, unknown>>(
+      'SELECT shop_name, gstin, address, phone, email, state_name FROM shop_profile WHERE id = 1'
+    );
+    if (row) {
+      return {
+        shopName: String(row.shop_name || 'Torus Retail Mart'),
+        gstin: String(row.gstin || ''),
+        address: String(row.address || ''),
+        phone: String(row.phone || ''),
+        email: String(row.email || ''),
+        stateName: String(row.state_name || 'Maharashtra (27)'),
+      };
+    }
+  } catch {
+    // Fallback if table not initialized yet
+  }
+  return {
+    shopName: 'Torus Retail Mart',
+    gstin: '',
+    address: '',
+    phone: '',
+    email: '',
+    stateName: 'Maharashtra (27)',
+  };
+}
+
 export function createApp(options: AppFactoryOptions) {
   const app = new Hono();
 
@@ -308,6 +339,43 @@ export function createApp(options: AppFactoryOptions) {
 
     const resolved = resolveAiSettings(options.envSettings, c.req.raw.headers);
     return c.json({ ok: true, ai: computeAiStatus(resolved) });
+  });
+
+  // --- Store & GST Tax Profile Settings (persisted in SQLite / D1) ---
+  app.get('/api/shop-profile', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const profile = await loadShopProfile(db);
+    return c.json({ ok: true, shopProfile: profile });
+  });
+
+  app.post('/api/shop-profile', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as Partial<ShopProfile>;
+    const shopName = String(body.shopName || 'Torus Retail Mart').trim() || 'Torus Retail Mart';
+    const gstin = String(body.gstin || '').trim().toUpperCase();
+    const address = String(body.address || '').trim();
+    const phone = String(body.phone || '').trim();
+    const email = String(body.email || '').trim();
+    const stateName = String(body.stateName || 'Maharashtra (27)').trim();
+
+    await db.run(
+      `INSERT INTO shop_profile (id, shop_name, gstin, address, phone, email, state_name, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(id) DO UPDATE SET
+         shop_name = excluded.shop_name,
+         gstin = excluded.gstin,
+         address = excluded.address,
+         phone = excluded.phone,
+         email = excluded.email,
+         state_name = excluded.state_name,
+         updated_at = datetime('now')`,
+      [shopName, gstin, address, phone, email, stateName]
+    );
+
+    const shopProfile: ShopProfile = { shopName, gstin, address, phone, email, stateName };
+    return c.json({ ok: true, shopProfile });
   });
 
   // --- Glass Box MCP Trace SSE Stream & History ---
@@ -447,6 +515,9 @@ export function createApp(options: AppFactoryOptions) {
         : 0;
       const idleDays = parsedLastSold ? Math.floor((Date.now() - parsedLastSold) / 86400000) : 999;
 
+      const gstMeta = resolveGstForProduct(String(s.category), String(s.name));
+      const hasCustomHsn = Boolean(s.hsn_code && String(s.hsn_code).trim().length > 0);
+
       return {
         id,
         sku_code: String(s.sku_code),
@@ -462,6 +533,11 @@ export function createApp(options: AppFactoryOptions) {
         base_unit: String(s.base_unit),
         selling_price: Number(s.selling_price),
         cost_price: Number(s.cost_price),
+        gst_rate:
+          hasCustomHsn && s.gst_rate !== undefined && s.gst_rate !== null
+            ? Number(s.gst_rate)
+            : gstMeta.gst_rate,
+        hsn_code: hasCustomHsn ? String(s.hsn_code) : gstMeta.hsn_code,
         reorder_point: Number(s.reorder_point),
         reorder_qty: Number(s.reorder_qty),
         default_shelf_life_days: Number(s.default_shelf_life_days),
@@ -488,8 +564,10 @@ export function createApp(options: AppFactoryOptions) {
           return [];
         }
       })(),
-      phone: String(r.phone),
-      address: String(r.address),
+      phone: String(r.phone || ''),
+      email: String(r.email || ''),
+      address: String(r.address || ''),
+      gstin: String(r.gstin || ''),
       khata_balance: roundMoney(Number(r.khata_balance)),
       credit_limit: roundMoney(Number(r.credit_limit)),
       last_transaction_at: r.last_transaction_at ? String(r.last_transaction_at) : null,
@@ -576,8 +654,11 @@ export function createApp(options: AppFactoryOptions) {
       created_at: String(r.created_at),
     }));
 
+    const shopProfile = await loadShopProfile(db);
+
     return c.json({
       ai: aiStatus,
+      shopProfile,
       skus,
       customers,
       totalKhataOutstanding: roundMoney(customers.reduce((s, x) => s + x.khata_balance, 0)),
@@ -847,7 +928,9 @@ export function createApp(options: AppFactoryOptions) {
     if (effectiveIntent === 'create_customer') {
       const name = (llmPlan?.customerName || deterministic.newCustomer?.name || '').trim();
       const phone = llmPlan?.customerPhone ?? deterministic.newCustomer?.phone;
+      const email = llmPlan?.customerEmail ?? deterministic.newCustomer?.email;
       const address = llmPlan?.customerAddress ?? deterministic.newCustomer?.address;
+      const gstin = llmPlan?.customerGstin ?? deterministic.newCustomer?.gstin;
       const creditLimit =
         llmPlan?.customerCreditLimit ?? deterministic.newCustomer?.credit_limit;
       const openingBalance =
@@ -863,7 +946,9 @@ export function createApp(options: AppFactoryOptions) {
           {
             name,
             ...(phone ? { phone } : {}),
+            ...(email ? { email } : {}),
             ...(address ? { address } : {}),
+            ...(gstin ? { gstin } : {}),
             ...(creditLimit !== undefined ? { credit_limit: creditLimit } : {}),
             ...(openingBalance !== undefined ? { opening_balance: openingBalance } : {}),
           },
@@ -1200,6 +1285,12 @@ export function createApp(options: AppFactoryOptions) {
           .join(' + ');
         fefoNotes.push(`${d.sku_name.split(' ').slice(0, 2).join(' ')}: ${d.strategy} → ${batchStr}`);
 
+        const skuRecord = skus.find((s) => s.id === d.sku_id);
+        const gstMeta = skuRecord
+          ? { gst_rate: skuRecord.gst_rate, hsn_code: skuRecord.hsn_code }
+          : resolveGstForProduct('Staples', d.sku_name);
+        const gstSplit = extractInclusiveGst(d.line_total, gstMeta.gst_rate);
+
         lineItems.push({
           sku_id: d.sku_id,
           sku_name: d.sku_name,
@@ -1209,6 +1300,11 @@ export function createApp(options: AppFactoryOptions) {
           unit: d.base_unit,
           unit_price: d.unit_price,
           line_total: d.line_total,
+          hsn_code: gstMeta.hsn_code,
+          gst_rate: gstMeta.gst_rate,
+          taxable_value: gstSplit.taxableValue,
+          cgst_amount: gstSplit.cgstAmount,
+          sgst_amount: gstSplit.sgstAmount,
           prefer_newest_batch: item.prefer_newest_batch,
           batch_deductions: d.batch_deductions,
         });
@@ -1479,7 +1575,9 @@ export function createApp(options: AppFactoryOptions) {
     const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       phone?: string;
+      email?: string;
       address?: string;
+      gstin?: string;
       credit_limit?: number;
       opening_balance?: number;
     };
@@ -1494,7 +1592,9 @@ export function createApp(options: AppFactoryOptions) {
       {
         name,
         phone: String(body.phone || '').trim() || undefined,
+        email: String(body.email || '').trim() || undefined,
         address: String(body.address || '').trim() || undefined,
+        gstin: String(body.gstin || '').trim().toUpperCase() || undefined,
         credit_limit: body.credit_limit !== undefined ? Number(body.credit_limit) : 3000,
         opening_balance: body.opening_balance !== undefined ? Number(body.opening_balance) : 0,
       },
@@ -1515,7 +1615,9 @@ export function createApp(options: AppFactoryOptions) {
     const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       phone?: string;
+      email?: string;
       address?: string;
+      gstin?: string;
       credit_limit?: number;
     };
     const res = await mcp.callTool<{ customer: KhataCustomer }>(
@@ -1525,7 +1627,9 @@ export function createApp(options: AppFactoryOptions) {
         customer_id: id,
         ...(body.name !== undefined ? { name: body.name } : {}),
         ...(body.phone !== undefined ? { phone: body.phone } : {}),
+        ...(body.email !== undefined ? { email: body.email } : {}),
         ...(body.address !== undefined ? { address: body.address } : {}),
+        ...(body.gstin !== undefined ? { gstin: body.gstin } : {}),
         ...(body.credit_limit !== undefined ? { credit_limit: Number(body.credit_limit) } : {}),
       },
       { traceId, mode: aiStatus.mode }
@@ -1562,6 +1666,8 @@ export function createApp(options: AppFactoryOptions) {
       base_unit?: string;
       selling_price?: number;
       cost_price?: number;
+      gst_rate?: number;
+      hsn_code?: string;
       reorder_point?: number;
       opening_qty?: number;
       shelf_life_days?: number;
@@ -1577,6 +1683,12 @@ export function createApp(options: AppFactoryOptions) {
     const baseUnit = String(body.base_unit || 'pack').trim();
     const sellingPrice = roundMoney(Math.max(1, Number(body.selling_price || 50)));
     const costPrice = roundMoney(Math.max(0.5, Number(body.cost_price || sellingPrice * 0.85)));
+    const gstRule = resolveGstForProduct(category, name);
+    const gstRate =
+      body.gst_rate !== undefined && Number.isFinite(Number(body.gst_rate))
+        ? Math.max(0, Number(body.gst_rate))
+        : gstRule.gst_rate;
+    const hsnCode = String(body.hsn_code || '').trim() || gstRule.hsn_code;
     const reorderPoint = Math.max(1, Number(body.reorder_point || 5));
     const shelfLife = Math.max(1, Number(body.shelf_life_days || 180));
     const supplierId = Number(body.supplier_id || 1);
@@ -1585,8 +1697,8 @@ export function createApp(options: AppFactoryOptions) {
     );
 
     const res = await db.run(
-      `INSERT INTO skus (sku_code, name, hinglish_aliases, category, base_unit, selling_price, cost_price, reorder_point, reorder_qty, default_shelf_life_days, supplier_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO skus (sku_code, name, hinglish_aliases, category, base_unit, selling_price, cost_price, gst_rate, hsn_code, reorder_point, reorder_qty, default_shelf_life_days, supplier_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         skuCode,
         name,
@@ -1595,6 +1707,8 @@ export function createApp(options: AppFactoryOptions) {
         baseUnit,
         sellingPrice,
         costPrice,
+        gstRate,
+        hsnCode,
         reorderPoint,
         reorderPoint * 2,
         shelfLife,
@@ -1617,7 +1731,14 @@ export function createApp(options: AppFactoryOptions) {
       );
     }
 
-    return c.json({ ok: true, sku_id: res.lastInsertRowid, sku_code: skuCode, name });
+    return c.json({
+      ok: true,
+      sku_id: res.lastInsertRowid,
+      sku_code: skuCode,
+      name,
+      gst_rate: gstRate,
+      hsn_code: hsnCode,
+    });
   });
 
   app.post('/api/inventory/adjust', async (c) => {
@@ -1748,25 +1869,49 @@ export function createApp(options: AppFactoryOptions) {
 
     const lines: SalesOrderLine[] = [];
     for (const ri of rawItems) {
-      const sku = await db.get<{ id: number; name: string; base_unit: string; selling_price: number }>(
-        'SELECT id, name, base_unit, selling_price FROM skus WHERE id = ?',
+      const sku = await db.get<{
+        id: number;
+        name: string;
+        category: string;
+        base_unit: string;
+        selling_price: number;
+        gst_rate?: number | null;
+        hsn_code?: string | null;
+      }>(
+        'SELECT id, name, category, base_unit, selling_price, gst_rate, hsn_code FROM skus WHERE id = ?',
         [ri.sku_id]
       );
       if (!sku) continue;
       const qty = Math.max(1, Number(ri.qty || 1));
+      const grossTotal = roundMoney(qty * Number(sku.selling_price));
+      const gstRule = resolveGstForProduct(sku.category, sku.name);
+      const hasCustomHsn = Boolean(sku.hsn_code && String(sku.hsn_code).trim().length > 0);
+      const gstRate =
+        hasCustomHsn && sku.gst_rate !== undefined && sku.gst_rate !== null
+          ? Number(sku.gst_rate)
+          : gstRule.gst_rate;
+      const hsnCode = hasCustomHsn ? String(sku.hsn_code) : gstRule.hsn_code;
+      const gstSplit = extractInclusiveGst(grossTotal, gstRate);
+
       lines.push({
         sku_id: sku.id,
         sku_name: sku.name,
         qty,
         unit: sku.base_unit,
         unit_price: Number(sku.selling_price),
-        line_total: roundMoney(qty * Number(sku.selling_price)),
+        line_total: grossTotal,
+        hsn_code: hsnCode,
+        gst_rate: gstRate,
+        taxable_value: gstSplit.taxableValue,
+        cgst_amount: gstSplit.cgstAmount,
+        sgst_amount: gstSplit.sgstAmount,
       });
     }
 
-    const subtotal = roundMoney(lines.reduce((s, l) => s + l.line_total, 0));
-    const taxAmount = roundMoney(subtotal * 0.05);
-    const totalAmount = roundMoney(subtotal + taxAmount);
+    // MRP is GST-inclusive: subtotal = taxable base value, taxAmount = CGST + SGST, totalAmount = exact MRP sum
+    const subtotal = roundMoney(lines.reduce((s, l) => s + (l.taxable_value ?? l.line_total), 0));
+    const totalAmount = roundMoney(lines.reduce((s, l) => s + l.line_total, 0));
+    const taxAmount = roundMoney(totalAmount - subtotal);
     const orderNo = `SO-2026-${Math.floor(100 + Math.random() * 899)}`;
 
     const res = await db.run(
@@ -1851,7 +1996,99 @@ export function createApp(options: AppFactoryOptions) {
     return c.json({ ok: true, id: res.lastInsertRowid, invoice_number: invNo, summary: `Created GST Invoice ${invNo}` });
   });
 
-  // --- Odoo-style Invoicing ---
+  // --- Odoo-style Invoicing (Direct MRP-Inclusive GST Invoice Creation) ---
+  app.post('/api/invoices', async (c) => {
+    const db = options.getDb();
+    await db.ensureSeeded();
+    const body = (await c.req.json().catch(() => ({}))) as {
+      customer_id?: number | null;
+      customer_name?: string;
+      items?: Array<{ sku_id: number; qty: number }>;
+      due_days?: number;
+      deduct_stock?: boolean;
+    };
+    const rawItems = body.items ?? [];
+    if (rawItems.length === 0) return c.json({ error: 'Add at least one product to invoice.' }, 400);
+
+    const lines: SalesOrderLine[] = [];
+    for (const ri of rawItems) {
+      const sku = await db.get<{
+        id: number;
+        name: string;
+        category: string;
+        base_unit: string;
+        selling_price: number;
+        gst_rate?: number | null;
+        hsn_code?: string | null;
+      }>(
+        'SELECT id, name, category, base_unit, selling_price, gst_rate, hsn_code FROM skus WHERE id = ?',
+        [ri.sku_id]
+      );
+      if (!sku) continue;
+      const qty = Math.max(1, Number(ri.qty || 1));
+      const grossTotal = roundMoney(qty * Number(sku.selling_price));
+      const gstRule = resolveGstForProduct(sku.category, sku.name);
+      const hasCustomHsn = Boolean(sku.hsn_code && String(sku.hsn_code).trim().length > 0);
+      const gstRate =
+        hasCustomHsn && sku.gst_rate !== undefined && sku.gst_rate !== null
+          ? Number(sku.gst_rate)
+          : gstRule.gst_rate;
+      const hsnCode = hasCustomHsn ? String(sku.hsn_code) : gstRule.hsn_code;
+      const gstSplit = extractInclusiveGst(grossTotal, gstRate);
+
+      lines.push({
+        sku_id: sku.id,
+        sku_name: sku.name,
+        qty,
+        unit: sku.base_unit,
+        unit_price: Number(sku.selling_price),
+        line_total: grossTotal,
+        hsn_code: hsnCode,
+        gst_rate: gstRate,
+        taxable_value: gstSplit.taxableValue,
+        cgst_amount: gstSplit.cgstAmount,
+        sgst_amount: gstSplit.sgstAmount,
+      });
+    }
+
+    if (lines.length === 0) return c.json({ error: 'No valid products found.' }, 400);
+
+    const subtotal = roundMoney(lines.reduce((s, l) => s + (l.taxable_value ?? l.line_total), 0));
+    const cgst = roundMoney(lines.reduce((s, l) => s + (l.cgst_amount ?? 0), 0));
+    const sgst = roundMoney(lines.reduce((s, l) => s + (l.sgst_amount ?? 0), 0));
+    const total = roundMoney(lines.reduce((s, l) => s + l.line_total, 0));
+    const invNo = `INV-2026-${Math.floor(1000 + Math.random() * 8999)}`;
+    const dueDate = addDaysIso(Math.max(0, Number(body.due_days ?? 7)));
+
+    const res = await db.run(
+      `INSERT INTO invoices (invoice_number, sales_order_id, customer_id, customer_name, status, items_json, subtotal, cgst_amount, sgst_amount, total_amount, amount_paid, due_date)
+       VALUES (?, NULL, ?, ?, 'posted', ?, ?, ?, ?, ?, 0, ?)`,
+      [
+        invNo,
+        body.customer_id ?? null,
+        String(body.customer_name || 'Walk-in Customer'),
+        JSON.stringify(lines),
+        subtotal,
+        cgst,
+        sgst,
+        total,
+        dueDate,
+      ]
+    );
+
+    return c.json({
+      ok: true,
+      id: res.lastInsertRowid,
+      invoice_number: invNo,
+      subtotal,
+      cgst_amount: cgst,
+      sgst_amount: sgst,
+      total_amount: total,
+      items: lines,
+      summary: `Generated GST Tax Invoice ${invNo} (MRP ₹${total}, incl. ₹${roundMoney(cgst + sgst)} GST)`,
+    });
+  });
+
   app.post('/api/invoices/:id/pay', async (c) => {
     const db = options.getDb();
     await db.ensureSeeded();

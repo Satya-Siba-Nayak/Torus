@@ -1,20 +1,54 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Printer, X } from 'lucide-react';
-import type { InvoiceRecord } from '@torus/shared';
+import {
+  Building2,
+  CheckCircle2,
+  Plus,
+  Printer,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  amountToIndianWords,
+  extractInclusiveGst,
+  resolveGstForProduct,
+  roundMoney,
+  type InvoiceRecord,
+  type SalesOrderLine,
+} from '@torus/shared';
 import { useShop } from '@/components/ShopProvider';
-import { payInvoice } from '@/lib/api';
+import { createDirectInvoice, payInvoice } from '@/lib/api';
 
 type InvFilter = 'all' | 'posted' | 'paid' | 'overdue';
 
+interface EnrichedInvoiceLine extends SalesOrderLine {
+  hsn_code: string;
+  gst_rate: number;
+  taxable_value: number;
+  cgst_amount: number;
+  sgst_amount: number;
+}
+
 export default function InvoicingPage() {
-  const { dashboard, refreshDashboard, showToast } = useShop();
+  const { dashboard, shopProfile, setSettingsOpen, refreshDashboard, showToast } = useShop();
   const invoices = dashboard?.invoices ?? [];
+  const skus = dashboard?.skus ?? [];
+  const customers = dashboard?.customers ?? [];
 
   const [filter, setFilter] = useState<InvFilter>('all');
   const [payingId, setPayingId] = useState<number | null>(null);
   const [previewInv, setPreviewInv] = useState<InvoiceRecord | null>(null);
+
+  // Create New GST Invoice modal state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [custId, setCustId] = useState<string>('');
+  const [walkInName, setWalkInName] = useState('Walk-in Customer');
+  const [draftLines, setDraftLines] = useState<Array<{ sku_id: number; qty: number }>>([
+    { sku_id: 1, qty: 1 },
+  ]);
+  const [creatingInv, setCreatingInv] = useState(false);
 
   const filtered = useMemo(
     () => invoices.filter((i) => (filter === 'all' ? true : i.status === filter)),
@@ -31,6 +65,94 @@ export default function InvoicingPage() {
     return { total, paid, unpaid, overdue };
   }, [invoices]);
 
+  // Live MRP-inclusive GST calculation for the New Invoice draft modal
+  const draftSummary = useMemo(() => {
+    let taxable = 0;
+    let cgst = 0;
+    let sgst = 0;
+    let gross = 0;
+    const rows = draftLines
+      .map((line) => {
+        const sku = skus.find((s) => s.id === line.sku_id);
+        if (!sku) return null;
+        const qty = Math.max(1, Number(line.qty) || 1);
+        const lineGross = roundMoney(qty * sku.selling_price);
+        const split = extractInclusiveGst(lineGross, sku.gst_rate);
+        taxable = roundMoney(taxable + split.taxableValue);
+        cgst = roundMoney(cgst + split.cgstAmount);
+        sgst = roundMoney(sgst + split.sgstAmount);
+        gross = roundMoney(gross + lineGross);
+        return { sku, qty, lineGross, split };
+      })
+      .filter(Boolean);
+    return { rows, taxable, cgst, sgst, gross };
+  }, [draftLines, skus]);
+
+  // Enrich any invoice's line items with exact MRP-inclusive HSN & GST slabs (even older seeded ones)
+  const previewDetails = useMemo(() => {
+    if (!previewInv) return null;
+    const customer =
+      customers.find((c) => c.id === previewInv.customer_id) ||
+      customers.find((c) => c.name.toLowerCase() === previewInv.customer_name.toLowerCase()) ||
+      null;
+
+    const lines: EnrichedInvoiceLine[] = previewInv.items.map((it) => {
+      const sku = skus.find((s) => s.id === it.sku_id);
+      const fallbackRule = resolveGstForProduct(sku?.category || 'Staples', it.sku_name);
+      const gstRate =
+        it.gst_rate !== undefined && it.gst_rate !== null
+          ? Number(it.gst_rate)
+          : sku
+            ? sku.gst_rate
+            : fallbackRule.gst_rate;
+      const hsnCode = it.hsn_code || sku?.hsn_code || fallbackRule.hsn_code;
+      const split = extractInclusiveGst(it.line_total, gstRate);
+      return {
+        ...it,
+        hsn_code: hsnCode,
+        gst_rate: gstRate,
+        taxable_value: it.taxable_value ?? split.taxableValue,
+        cgst_amount: it.cgst_amount ?? split.cgstAmount,
+        sgst_amount: it.sgst_amount ?? split.sgstAmount,
+      };
+    });
+
+    const totalTaxable = roundMoney(lines.reduce((s, l) => s + l.taxable_value, 0));
+    const totalCgst = roundMoney(lines.reduce((s, l) => s + l.cgst_amount, 0));
+    const totalSgst = roundMoney(lines.reduce((s, l) => s + l.sgst_amount, 0));
+    const grandTotal = roundMoney(lines.reduce((s, l) => s + l.line_total, 0));
+
+    // Group slab-wise GST summary (0%, 5%, 18%, 40%)
+    const slabMap = new Map<
+      number,
+      { rate: number; taxable: number; cgst: number; sgst: number; total: number }
+    >();
+    for (const l of lines) {
+      const cur = slabMap.get(l.gst_rate) ?? {
+        rate: l.gst_rate,
+        taxable: 0,
+        cgst: 0,
+        sgst: 0,
+        total: 0,
+      };
+      cur.taxable = roundMoney(cur.taxable + l.taxable_value);
+      cur.cgst = roundMoney(cur.cgst + l.cgst_amount);
+      cur.sgst = roundMoney(cur.sgst + l.sgst_amount);
+      cur.total = roundMoney(cur.total + l.line_total);
+      slabMap.set(l.gst_rate, cur);
+    }
+
+    return {
+      customer,
+      lines,
+      totalTaxable,
+      totalCgst,
+      totalSgst,
+      grandTotal,
+      slabs: Array.from(slabMap.values()).sort((a, b) => a.rate - b.rate),
+    };
+  }, [previewInv, customers, skus]);
+
   const handleMarkPaid = async (id: number) => {
     setPayingId(id);
     try {
@@ -44,15 +166,91 @@ export default function InvoicingPage() {
     }
   };
 
+  const handleCreateInvoice = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (draftLines.length === 0) return;
+    setCreatingInv(true);
+    try {
+      const chosenCust = custId ? customers.find((c) => c.id === Number(custId)) : null;
+      const res = await createDirectInvoice({
+        customer_id: chosenCust?.id ?? null,
+        customer_name: chosenCust?.name ?? (walkInName.trim() || 'Walk-in Customer'),
+        items: draftLines,
+      });
+      setCreateOpen(false);
+      showToast(res.summary);
+      await refreshDashboard();
+      // Immediately open the newly created GST invoice for PDF printing
+      setPreviewInv({
+        id: res.id,
+        invoice_number: res.invoice_number,
+        sales_order_id: null,
+        customer_id: chosenCust?.id ?? null,
+        customer_name: chosenCust?.name ?? (walkInName.trim() || 'Walk-in Customer'),
+        status: 'posted',
+        items: draftSummary.rows.map((r) => ({
+          sku_id: r!.sku.id,
+          sku_name: r!.sku.name,
+          qty: r!.qty,
+          unit: r!.sku.base_unit,
+          unit_price: r!.sku.selling_price,
+          line_total: r!.lineGross,
+          hsn_code: r!.sku.hsn_code,
+          gst_rate: r!.sku.gst_rate,
+          taxable_value: r!.split.taxableValue,
+          cgst_amount: r!.split.cgstAmount,
+          sgst_amount: r!.split.sgstAmount,
+        })),
+        subtotal: res.subtotal,
+        cgst_amount: res.cgst_amount,
+        sgst_amount: res.sgst_amount,
+        total_amount: res.total_amount,
+        amount_paid: 0,
+        due_date: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+        paid_at: null,
+        created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to create GST invoice');
+    } finally {
+      setCreatingInv(false);
+    }
+  };
+
   return (
     <div className="space-y-6 pb-16">
-      <div>
-        <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
-          Invoicing &amp; GST Billing
-        </h1>
-        <p className="mt-1 text-xs text-zinc-500">
-          Customer tax invoices, CGST/SGST breakdown, payment status, and printable receipts
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
+            Invoicing &amp; GST Tax Bills
+          </h1>
+          <p className="mt-1 text-xs text-zinc-500">
+            MRP-inclusive Indian GST 2.0 billing (0% / 5% / 18% / 40%), HSN breakdown, and printable
+            A4 PDF tax invoices
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#17171C] cursor-pointer"
+          >
+            <Building2 className="h-3.5 w-3.5 text-zinc-400" />
+            {shopProfile.gstin ? `GSTIN: ${shopProfile.gstin}` : 'Set Shop GSTIN'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDraftLines([{ sku_id: skus[0]?.id ?? 1, qty: 1 }]);
+              setCreateOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            New GST Invoice
+          </button>
+        </div>
       </div>
 
       {/* Summary Strip */}
@@ -114,7 +312,7 @@ export default function InvoicingPage() {
                 <th className="py-3 px-3">Customer</th>
                 <th className="py-3 px-3">Due Date</th>
                 <th className="py-3 px-3 text-right">Tax (CGST+SGST)</th>
-                <th className="py-3 px-3 text-right">Total</th>
+                <th className="py-3 px-3 text-right">Total (MRP Incl.)</th>
                 <th className="py-3 px-3">Status</th>
                 <th className="py-3 pl-3 pr-4 text-right">Actions</th>
               </tr>
@@ -160,10 +358,10 @@ export default function InvoicingPage() {
                       <button
                         type="button"
                         onClick={() => setPreviewInv(inv)}
-                        className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-300 hover:bg-white/[0.06] cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-white/[0.06] cursor-pointer"
                       >
                         <Printer className="h-3 w-3" />
-                        View
+                        GST PDF
                       </button>
                       {inv.status !== 'paid' && (
                         <button
@@ -185,72 +383,422 @@ export default function InvoicingPage() {
         </div>
       </div>
 
-      {/* Printable GST Tax Invoice Preview Modal */}
-      {previewInv && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-xl rounded-xl border border-white/[0.1] bg-[#121216] shadow-2xl overflow-hidden">
+      {/* Create Direct GST Invoice Modal */}
+      {createOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-xl rounded-2xl border border-white/[0.09] bg-[#121216] shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
-              <div className="text-sm font-semibold text-zinc-100">
-                Tax Invoice · {previewInv.invoice_number}
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-100">Create GST Tax Invoice</h2>
+                <p className="text-[11px] text-zinc-500">
+                  Category GST (0% / 5% / 18% / 40%) is automatically extracted from each product&apos;s MRP
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateInvoice} className="p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    Select Customer
+                  </label>
+                  <select
+                    value={custId}
+                    onChange={(e) => setCustId(e.target.value)}
+                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                  >
+                    <option value="">Walk-in Customer</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} {c.email ? `(${c.email})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {!custId && (
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-300 mb-1">
+                      Walk-in Customer Name
+                    </label>
+                    <input
+                      type="text"
+                      value={walkInName}
+                      onChange={(e) => setWalkInName(e.target.value)}
+                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-zinc-300">Line Items</label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftLines((prev) => [...prev, { sku_id: skus[0]?.id ?? 1, qty: 1 }])
+                    }
+                    className="text-[11px] font-medium text-emerald-400 hover:underline cursor-pointer"
+                  >
+                    + Add Product
+                  </button>
+                </div>
+
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  {draftLines.map((line, idx) => {
+                    const sku = skus.find((s) => s.id === line.sku_id);
+                    return (
+                      <div key={idx} className="flex items-center gap-2">
+                        <select
+                          value={line.sku_id}
+                          onChange={(e) =>
+                            setDraftLines((prev) =>
+                              prev.map((l, i) =>
+                                i === idx ? { ...l, sku_id: Number(e.target.value) } : l
+                              )
+                            )
+                          }
+                          className="flex-1 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-100"
+                        >
+                          {skus.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} — ₹{s.selling_price} ({s.gst_rate}% GST)
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          min={1}
+                          value={line.qty}
+                          onChange={(e) =>
+                            setDraftLines((prev) =>
+                              prev.map((l, i) =>
+                                i === idx ? { ...l, qty: Math.max(1, Number(e.target.value)) } : l
+                              )
+                            )
+                          }
+                          className="w-16 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-2 py-2 text-center font-mono text-xs text-zinc-100"
+                        />
+                        <span className="w-16 text-right font-mono text-xs text-zinc-200 tabular-nums">
+                          ₹{sku ? roundMoney(sku.selling_price * line.qty) : 0}
+                        </span>
+                        {draftLines.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftLines((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="rounded p-1 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Live MRP-Inclusive Tax Totals */}
+              <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3.5 space-y-1 text-xs font-mono tabular-nums">
+                <div className="flex justify-between text-zinc-400">
+                  <span>Taxable Value (Excl. GST)</span>
+                  <span>₹{draftSummary.taxable.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-zinc-400">
+                  <span>Included CGST</span>
+                  <span>₹{draftSummary.cgst.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-zinc-400">
+                  <span>Included SGST</span>
+                  <span>₹{draftSummary.sgst.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-white/[0.07] text-sm font-bold text-zinc-100">
+                  <span>Grand Total (MRP Incl. of All Taxes)</span>
+                  <span>₹{draftSummary.gross.toFixed(2)}</span>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingInv}
+                  className="rounded-lg bg-zinc-100 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
+                >
+                  {creatingInv ? 'Generating...' : 'Generate & View GST Bill'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Compliant Printable Indian GST Tax Invoice Modal (A4 PDF Ready) */}
+      {previewInv && previewDetails && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-[2px] overflow-y-auto"
+          onClick={() => setPreviewInv(null)}
+        >
+          <div
+            className="w-full max-w-3xl rounded-2xl border border-white/[0.1] bg-white text-zinc-900 shadow-2xl overflow-hidden my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Non-printable Action Bar */}
+            <div className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-zinc-50 px-5 py-3">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-zinc-900">
+                  GST Tax Invoice · {previewInv.invoice_number}
+                </span>
+                {!shopProfile.gstin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewInv(null);
+                      setSettingsOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100 cursor-pointer"
+                  >
+                    <Settings className="h-3 w-3" />
+                    Add Shop GSTIN
+                  </button>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2.5 py-1 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800 cursor-pointer"
                 >
                   <Printer className="h-3.5 w-3.5" />
-                  Print / PDF
+                  Print / Save PDF
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreviewInv(null)}
-                  className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] cursor-pointer"
+                  className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             </div>
 
-            <div className="p-6 space-y-5 text-xs">
-              <div className="flex justify-between">
-                <div>
-                  <div className="text-base font-bold text-zinc-100">Torus</div>
-                  <div className="text-zinc-500">GST Tax Invoice</div>
-                </div>
-                <div className="text-right font-mono">
-                  <div className="text-zinc-100">{previewInv.invoice_number}</div>
-                  <div className="text-zinc-500">Due: {previewInv.due_date}</div>
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-white/[0.06] bg-[#0B0B0E] p-3">
-                <div className="text-[10px] uppercase text-zinc-500">Billed To</div>
-                <div className="mt-0.5 text-sm font-semibold text-zinc-100">
-                  {previewInv.customer_name}
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-white/[0.06] divide-y divide-white/[0.05]">
-                {previewInv.items.map((it, i) => (
-                  <div key={i} className="flex justify-between px-3.5 py-2.5">
-                    <span className="text-zinc-200">
-                      {it.sku_name}{' '}
-                      <span className="font-mono text-zinc-500">
-                        ({it.qty} {it.unit} × ₹{it.unit_price})
+            {/* Printable A4 GST Tax Invoice Document */}
+            <div
+              id="printable-gst-invoice"
+              className="p-6 sm:p-8 bg-white text-zinc-900 space-y-5 text-xs max-h-[82vh] overflow-y-auto"
+            >
+              {/* Top Seller & Invoice Meta Header */}
+              <div className="flex flex-col sm:flex-row justify-between gap-4 pb-4 border-b-2 border-zinc-900">
+                <div className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-zinc-500">
+                    TAX INVOICE (MRP INCLUSIVE OF GST)
+                  </div>
+                  <div className="text-xl font-bold tracking-tight text-zinc-950">
+                    {shopProfile.shopName || 'Torus Retail Mart'}
+                  </div>
+                  {shopProfile.address && (
+                    <div className="text-[11px] text-zinc-600 max-w-sm">{shopProfile.address}</div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-zinc-700 pt-0.5">
+                    <span>
+                      <strong>GSTIN:</strong>{' '}
+                      <span className="font-mono">
+                        {shopProfile.gstin || 'Unregistered / Not Set'}
                       </span>
                     </span>
-                    <span className="font-mono text-zinc-100 tabular-nums">₹{it.line_total}</span>
+                    <span>
+                      <strong>State:</strong> {shopProfile.stateName || 'Maharashtra (27)'}
+                    </span>
                   </div>
-                ))}
+                  {(shopProfile.phone || shopProfile.email) && (
+                    <div className="text-[11px] text-zinc-600">
+                      {shopProfile.phone ? `Ph: ${shopProfile.phone}` : ''}
+                      {shopProfile.phone && shopProfile.email ? ' · ' : ''}
+                      {shopProfile.email ? `Email: ${shopProfile.email}` : ''}
+                    </div>
+                  )}
+                </div>
+
+                <div className="sm:text-right font-mono space-y-1 shrink-0">
+                  <div className="text-sm font-bold text-zinc-950">{previewInv.invoice_number}</div>
+                  <div className="text-[11px] text-zinc-600">
+                    Invoice Date: {previewInv.created_at.slice(0, 10)}
+                  </div>
+                  <div className="text-[11px] text-zinc-600">Due Date: {previewInv.due_date}</div>
+                  <div className="pt-1">
+                    <span
+                      className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        previewInv.status === 'paid'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {previewInv.status}
+                    </span>
+                  </div>
+                </div>
               </div>
 
-              <div className="space-y-1 text-right font-mono tabular-nums">
-                <div className="text-zinc-400">Subtotal: ₹{previewInv.subtotal.toFixed(2)}</div>
-                <div className="text-zinc-400">CGST (2.5%): ₹{previewInv.cgst_amount.toFixed(2)}</div>
-                <div className="text-zinc-400">SGST (2.5%): ₹{previewInv.sgst_amount.toFixed(2)}</div>
-                <div className="pt-1.5 border-t border-white/[0.06] text-base font-bold text-zinc-100">
-                  Grand Total: ₹{previewInv.total_amount.toLocaleString('en-IN')}
+              {/* Buyer / Customer Details Box */}
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    Billed To (Customer)
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-zinc-950">
+                    {previewInv.customer_name}
+                  </div>
+                  {previewDetails.customer?.address && (
+                    <div className="text-[11px] text-zinc-600 mt-0.5">
+                      {previewDetails.customer.address}
+                    </div>
+                  )}
+                </div>
+                <div className="sm:text-right text-[11px] text-zinc-700 space-y-0.5">
+                  {previewDetails.customer?.phone && (
+                    <div className="font-mono">Ph: {previewDetails.customer.phone}</div>
+                  )}
+                  {previewDetails.customer?.email && (
+                    <div>Email: {previewDetails.customer.email}</div>
+                  )}
+                  {previewDetails.customer?.gstin && (
+                    <div className="font-mono font-semibold text-zinc-900">
+                      Buyer GSTIN: {previewDetails.customer.gstin}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Itemized GST Table */}
+              <div className="overflow-x-auto rounded-xl border border-zinc-200">
+                <table className="w-full text-left border-collapse text-[11px]">
+                  <thead>
+                    <tr className="bg-zinc-100 border-b border-zinc-200 text-[10px] font-semibold uppercase text-zinc-600">
+                      <th className="py-2 pl-3 pr-2">#</th>
+                      <th className="py-2 px-2">Product</th>
+                      <th className="py-2 px-2">HSN</th>
+                      <th className="py-2 px-2 text-right">Qty</th>
+                      <th className="py-2 px-2 text-right">MRP</th>
+                      <th className="py-2 px-2 text-right">Taxable</th>
+                      <th className="py-2 px-2 text-right">GST</th>
+                      <th className="py-2 px-2 text-right">CGST</th>
+                      <th className="py-2 px-2 text-right">SGST</th>
+                      <th className="py-2 pl-2 pr-3 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-200 font-mono tabular-nums">
+                    {previewDetails.lines.map((line, idx) => (
+                      <tr key={idx}>
+                        <td className="py-2 pl-3 pr-2 text-zinc-500">{idx + 1}</td>
+                        <td className="py-2 px-2 font-sans font-medium text-zinc-900">
+                          {line.sku_name}
+                        </td>
+                        <td className="py-2 px-2 text-zinc-600">{line.hsn_code}</td>
+                        <td className="py-2 px-2 text-right text-zinc-700">
+                          {line.qty} {line.unit}
+                        </td>
+                        <td className="py-2 px-2 text-right text-zinc-700">
+                          ₹{line.unit_price.toFixed(2)}
+                        </td>
+                        <td className="py-2 px-2 text-right text-zinc-800">
+                          ₹{line.taxable_value.toFixed(2)}
+                        </td>
+                        <td className="py-2 px-2 text-right text-zinc-700">{line.gst_rate}%</td>
+                        <td className="py-2 px-2 text-right text-zinc-600">
+                          ₹{line.cgst_amount.toFixed(2)}
+                        </td>
+                        <td className="py-2 px-2 text-right text-zinc-600">
+                          ₹{line.sgst_amount.toFixed(2)}
+                        </td>
+                        <td className="py-2 pl-2 pr-3 text-right font-semibold text-zinc-950">
+                          ₹{line.line_total.toFixed(2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Slab-wise Tax Summary & Grand Total */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
+                <div className="sm:col-span-7 rounded-xl border border-zinc-200 p-3 space-y-2">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+                    GST Slab Summary (Included in MRP)
+                  </div>
+                  <table className="w-full text-[11px] font-mono tabular-nums">
+                    <thead>
+                      <tr className="text-[10px] text-zinc-500 border-b border-zinc-200">
+                        <th className="py-1 text-left">Slab</th>
+                        <th className="py-1 text-right">Taxable</th>
+                        <th className="py-1 text-right">CGST</th>
+                        <th className="py-1 text-right">SGST</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100">
+                      {previewDetails.slabs.map((slab) => (
+                        <tr key={slab.rate}>
+                          <td className="py-1 font-semibold">{slab.rate}% GST</td>
+                          <td className="py-1 text-right">₹{slab.taxable.toFixed(2)}</td>
+                          <td className="py-1 text-right">₹{slab.cgst.toFixed(2)}</td>
+                          <td className="py-1 text-right">₹{slab.sgst.toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <div className="pt-1 border-t border-zinc-200 text-[11px] text-zinc-600">
+                    <strong>Amount in Words:</strong>{' '}
+                    {amountToIndianWords(previewDetails.grandTotal)}
+                  </div>
+                </div>
+
+                <div className="sm:col-span-5 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-1.5 font-mono tabular-nums">
+                  <div className="flex justify-between text-zinc-600">
+                    <span>Taxable Subtotal</span>
+                    <span>₹{previewDetails.totalTaxable.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-zinc-600">
+                    <span>Total CGST</span>
+                    <span>₹{previewDetails.totalCgst.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-zinc-600">
+                    <span>Total SGST</span>
+                    <span>₹{previewDetails.totalSgst.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between pt-2 border-t border-zinc-300 text-base font-bold text-zinc-950">
+                    <span>Grand Total</span>
+                    <span>₹{previewDetails.grandTotal.toFixed(2)}</span>
+                  </div>
+                  <div className="text-[10px] text-zinc-500 text-right font-sans">
+                    All prices are MRP inclusive of applicable GST.
+                  </div>
+                </div>
+              </div>
+
+              {/* Footer / Signatory */}
+              <div className="flex items-end justify-between pt-4 border-t border-zinc-200 text-[10px] text-zinc-500">
+                <div>
+                  <div>Generated by Torus Retail OS · CBIC GST 2.0 Compliant</div>
+                  <div>Subject to local jurisdiction. E.&amp;O.E.</div>
+                </div>
+                <div className="text-right">
+                  <div className="font-semibold text-zinc-800">
+                    For {shopProfile.shopName || 'Torus Retail Mart'}
+                  </div>
+                  <div className="mt-5 border-t border-zinc-400 pt-1">Authorized Signatory</div>
                 </div>
               </div>
             </div>

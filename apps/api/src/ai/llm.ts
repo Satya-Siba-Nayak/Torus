@@ -18,7 +18,9 @@ export interface LlmPlannedAction {
   paymentMode?: 'sale_cash' | 'sale_upi' | 'sale_khata';
   customerName?: string | null;
   customerPhone?: string;
+  customerEmail?: string;
   customerAddress?: string;
+  customerGstin?: string;
   customerCreditLimit?: number;
   openingBalance?: number;
   paymentAmount?: number;
@@ -117,13 +119,15 @@ const TOOL_DECLARATIONS = [
   {
     name: 'create_customer',
     description:
-      'Add a new customer to the store CRM / Khata customer list with name and optional phone, address, credit limit, or opening balance.',
+      'Add a new customer to the store CRM / Khata customer list with name and optional phone, email, address, GSTIN, credit limit, or opening balance.',
     parameters: {
       type: 'object',
       properties: {
         name: { type: 'string' },
         phone: { type: 'string' },
+        email: { type: 'string' },
         address: { type: 'string' },
+        gstin: { type: 'string' },
         credit_limit: { type: 'number' },
         opening_balance: { type: 'number' },
       },
@@ -159,7 +163,9 @@ function mapToolCallToPlan(
       intent: 'create_customer',
       customerName: String(args.name || '').trim(),
       customerPhone: args.phone ? String(args.phone).trim() : undefined,
+      customerEmail: args.email ? String(args.email).trim() : undefined,
       customerAddress: args.address ? String(args.address).trim() : undefined,
+      customerGstin: args.gstin ? String(args.gstin).trim().toUpperCase() : undefined,
       customerCreditLimit:
         args.credit_limit !== undefined ? Number(args.credit_limit) : undefined,
       openingBalance:

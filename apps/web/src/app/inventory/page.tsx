@@ -3,23 +3,18 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, ChevronRight, FileScan, Plus, Search, Sliders, X } from 'lucide-react';
+import {
+  CATEGORY_SHELF_LIFE_DEFAULTS,
+  INDIA_GST_CATEGORY_RULES,
+  extractInclusiveGst,
+  resolveGstForProduct,
+} from '@torus/shared';
 import { useShop } from '@/components/ShopProvider';
 import { adjustInventoryStock, createProductSku } from '@/lib/api';
 
 type InventoryTab = 'all' | 'expiring' | 'low_stock' | 'expired_idle' | 'receipts' | 'moves';
 
-const DEFAULT_CATEGORIES = [
-  'Dairy',
-  'Bakery',
-  'Staples',
-  'Grains',
-  'Snacks',
-  'Beverages',
-  'Personal Care',
-  'Household',
-  'OTC',
-  'Gourmet',
-];
+const DEFAULT_CATEGORIES = Object.keys(INDIA_GST_CATEGORY_RULES);
 
 export default function InventoryPage() {
   const { dashboard, refreshDashboard, showToast } = useShop();
@@ -33,7 +28,7 @@ export default function InventoryPage() {
   const [search, setSearch] = useState('');
   const [expandedSkuId, setExpandedSkuId] = useState<number | null>(1);
 
-  // Odoo New Product modal
+  // Odoo New Product modal (with automatic CBIC GST 2.0 rate lookup)
   const [newProdOpen, setNewProdOpen] = useState(false);
   const [prodName, setProdName] = useState('');
   const [prodCat, setProdCat] = useState('Dairy');
@@ -41,7 +36,23 @@ export default function InventoryPage() {
   const [prodPrice, setProdPrice] = useState('60');
   const [prodCost, setProdCost] = useState('48');
   const [prodQty, setProdQty] = useState('20');
+  const [customGstRate, setCustomGstRate] = useState<string>('');
+  const [customHsn, setCustomHsn] = useState<string>('');
   const [savingProd, setSavingProd] = useState(false);
+
+  const autoGstRule = useMemo(
+    () => resolveGstForProduct(prodCat, prodName),
+    [prodCat, prodName]
+  );
+  const effectiveGstRate =
+    customGstRate.trim() !== '' && Number.isFinite(Number(customGstRate))
+      ? Math.max(0, Number(customGstRate))
+      : autoGstRule.gst_rate;
+  const effectiveHsn = customHsn.trim() || autoGstRule.hsn_code;
+  const mrpGstPreview = useMemo(
+    () => extractInclusiveGst(Number(prodPrice) || 0, effectiveGstRate),
+    [prodPrice, effectiveGstRate]
+  );
 
   // Odoo Stock Adjustment / Scrap modal
   const [adjOpen, setAdjOpen] = useState(false);
@@ -62,14 +73,20 @@ export default function InventoryPage() {
         base_unit: prodUnit,
         selling_price: Number(prodPrice) || 50,
         cost_price: Number(prodCost) || 40,
+        gst_rate: effectiveGstRate,
+        hsn_code: effectiveHsn,
         reorder_point: 5,
         opening_qty: Number(prodQty) || 0,
-        shelf_life_days: prodCat === 'Dairy' ? 3 : prodCat === 'Bakery' ? 4 : 180,
+        shelf_life_days: CATEGORY_SHELF_LIFE_DEFAULTS[prodCat] ?? 180,
         supplier_id: suppliers[0]?.id ?? 1,
       });
       setNewProdOpen(false);
       setProdName('');
-      showToast(`Added ${res.name} (${res.sku_code}) to Inventory.`);
+      setCustomGstRate('');
+      setCustomHsn('');
+      showToast(
+        `Added ${res.name} (${res.sku_code}) · ${res.gst_rate}% GST (HSN ${res.hsn_code}) included in MRP.`
+      );
       await refreshDashboard();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create product');
@@ -399,9 +416,14 @@ export default function InventoryPage() {
                         </td>
 
                         <td className="py-3 px-3">
-                          <div className="text-zinc-300">{sku.category}</div>
-                          <div className="text-[11px] text-zinc-500 truncate max-w-[180px]">
-                            {sku.supplier_name}
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-zinc-300">{sku.category}</span>
+                            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-emerald-400">
+                              {sku.gst_rate}% GST
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-zinc-500 truncate max-w-[200px]">
+                            HSN {sku.hsn_code} · {sku.supplier_name}
                           </div>
                         </td>
 
@@ -559,14 +581,21 @@ export default function InventoryPage() {
                   <label className="block text-xs font-medium text-zinc-300 mb-1">Category</label>
                   <select
                     value={prodCat}
-                    onChange={(e) => setProdCat(e.target.value)}
+                    onChange={(e) => {
+                      setProdCat(e.target.value);
+                      setCustomGstRate('');
+                      setCustomHsn('');
+                    }}
                     className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
                   >
-                    {categories.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
+                    {categories.map((c) => {
+                      const rule = INDIA_GST_CATEGORY_RULES[c];
+                      return (
+                        <option key={c} value={c}>
+                          {c} {rule ? `(${rule.gst_rate}% GST)` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
                 <div>
@@ -581,7 +610,7 @@ export default function InventoryPage() {
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">MRP (₹)</label>
+                  <label className="block text-xs font-medium text-zinc-300 mb-1">MRP Incl. GST (₹)</label>
                   <input
                     type="number"
                     min={1}
@@ -609,6 +638,57 @@ export default function InventoryPage() {
                     onChange={(e) => setProdQty(e.target.value)}
                     className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 font-mono text-xs text-zinc-100"
                   />
+                </div>
+              </div>
+
+              {/* Automatic CBIC India GST 2.0 Breakdown Preview */}
+              <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] p-3 space-y-2 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-emerald-400">
+                    Auto GST ({autoGstRule.source})
+                  </span>
+                  <span className="font-mono font-semibold text-zinc-100">
+                    {effectiveGstRate}% · HSN {effectiveHsn}
+                  </span>
+                </div>
+                <p className="text-zinc-400 leading-snug">{autoGstRule.note}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.06] bg-[#0B0B0E] px-2.5 py-1.5 font-mono text-[10px] tabular-nums">
+                  <span className="text-zinc-400">
+                    Base: <strong className="text-zinc-100">₹{mrpGstPreview.taxableValue.toFixed(2)}</strong>
+                  </span>
+                  <span className="text-zinc-400">
+                    CGST ({effectiveGstRate / 2}%): <strong className="text-zinc-100">₹{mrpGstPreview.cgstAmount.toFixed(2)}</strong>
+                  </span>
+                  <span className="text-zinc-400">
+                    SGST ({effectiveGstRate / 2}%): <strong className="text-zinc-100">₹{mrpGstPreview.sgstAmount.toFixed(2)}</strong>
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div>
+                    <label className="block text-[10px] text-zinc-500 mb-0.5">Override GST % (optional)</label>
+                    <select
+                      value={customGstRate}
+                      onChange={(e) => setCustomGstRate(e.target.value)}
+                      className="w-full rounded-md border border-white/[0.08] bg-[#0B0B0E] px-2 py-1 text-[11px] font-mono text-zinc-100"
+                    >
+                      <option value="">Auto ({autoGstRule.gst_rate}%)</option>
+                      <option value="0">0% (Exempt / Nil)</option>
+                      <option value="5">5% (Merit)</option>
+                      <option value="12">12% (Legacy)</option>
+                      <option value="18">18% (Standard)</option>
+                      <option value="40">40% (De-merit)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-zinc-500 mb-0.5">HSN Code</label>
+                    <input
+                      type="text"
+                      value={customHsn}
+                      onChange={(e) => setCustomHsn(e.target.value)}
+                      placeholder={autoGstRule.hsn_code}
+                      className="w-full rounded-md border border-white/[0.08] bg-[#0B0B0E] px-2 py-1 text-[11px] font-mono text-zinc-100"
+                    />
+                  </div>
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">

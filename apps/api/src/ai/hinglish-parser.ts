@@ -29,7 +29,9 @@ export interface HinglishParseResult {
   newCustomer?: {
     name: string;
     phone?: string;
+    email?: string;
     address?: string;
+    gstin?: string;
     credit_limit?: number;
     opening_balance?: number;
   };
@@ -297,24 +299,30 @@ export function parseHinglishCommand(
     const phoneMatch = raw.match(/(?:\+91[\s-]?)?([6-9]\d{9})\b/);
     const phone = phoneMatch ? (phoneMatch[0].startsWith('+') ? phoneMatch[0] : `+91${phoneMatch[1]}`) : undefined;
 
+    const emailMatch = raw.match(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/);
+    const email = emailMatch ? emailMatch[1].trim().toLowerCase() : undefined;
+
+    const gstinMatch = raw.match(/\b(\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d])\b/i);
+    const gstin = gstinMatch ? gstinMatch[1].toUpperCase() : undefined;
+
     const limitMatch = raw.match(/\b(?:credit\s*limit|limit)\s*(?:of|is|:|₹|rs\.?)?\s*(\d+(?:\.\d+)?)/i);
     const creditLimit = limitMatch ? Number(limitMatch[1]) : undefined;
 
     const addressMatch = raw.match(
-      /\b(?:address|from|lives?\s+(?:at|in)|rehta\s+hai|pata)\s*(?:is|:)?\s*([^.,\n]+?)(?=\s*(?:\bphone\b|\bmobile\b|\bnumber\b|\bcredit\b|\blimit\b|$))/i
+      /\b(?:address|from|lives?\s+(?:at|in)|rehta\s+hai|pata)\s*(?:is|:)?\s*([^.,\n]+?)(?=\s*(?:\bphone\b|\bmobile\b|\bnumber\b|\bemail\b|\bgst|\bcredit\b|\blimit\b|$))/i
     );
     const address = addressMatch ? addressMatch[1].trim() : undefined;
 
     // Try explicit "named <Name>" / "name <Name>" / "naam <Name>" first
     const namedMatch = raw.match(
-      /\b(?:named|called|name\s+is|name|naam)\s+([A-Za-z][A-Za-z.\s'-]{1,48}?)(?=\s*(?:\bto\s+the\b|\bin\s+the\b|\bto\s+list\b|\bto\s+my\b|\bphone\b|\bmobile\b|\bnumber\b|\baddress\b|\bfrom\b|\bwith\b|\blimit\b|\bcredit\b|\badd\s+kar|\bkar\s*do|\bkaro|$|[,\n]))/i
+      /\b(?:named|called|name\s+is|name|naam)\s+([A-Za-z][A-Za-z.\s'-]{1,48}?)(?=\s*(?:\bto\s+the\b|\bin\s+the\b|\bto\s+list\b|\bto\s+my\b|\bphone\b|\bmobile\b|\bnumber\b|\bemail\b|\bgst|\baddress\b|\bfrom\b|\bwith\b|\blimit\b|\bcredit\b|\badd\s+kar|\bkar\s*do|\bkaro|$|[,\n]))/i
     );
     if (namedMatch?.[1]) {
       extractedName = namedMatch[1].trim();
     } else {
       // Pattern: "add [a] [new] customer <Name>" or "naya customer <Name> add karo"
       const afterCust = raw.match(
-        /\b(?:customer|grahak|client)\s+([A-Za-z][A-Za-z.\s'-]{1,48}?)(?=\s*(?:\bto\s+the\b|\bin\s+the\b|\bto\s+list\b|\bphone\b|\bmobile\b|\baddress\b|\bfrom\b|\bwith\b|\blimit\b|\badd\b|\bkar|\bjod|$|[,\n]))/i
+        /\b(?:customer|grahak|client)\s+([A-Za-z][A-Za-z.\s'-]{1,48}?)(?=\s*(?:\bto\s+the\b|\bin\s+the\b|\bto\s+list\b|\bphone\b|\bmobile\b|\bemail\b|\bgst|\baddress\b|\bfrom\b|\bwith\b|\blimit\b|\badd\b|\bkar|\bjod|$|[,\n]))/i
       );
       if (afterCust?.[1]) {
         extractedName = afterCust[1].trim();
@@ -345,7 +353,9 @@ export function parseHinglishCommand(
         newCustomer: {
           name: extractedName,
           phone,
+          email,
           address,
+          gstin,
           credit_limit: creditLimit,
         },
         confidenceFlags: [],
