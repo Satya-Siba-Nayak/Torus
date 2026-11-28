@@ -1,4 +1,4 @@
-# Torus KiranaOS — Voice-First Indian Shop OS & Inventory Intelligence
+# Torus OS — Voice-First Indian Shop OS & Inventory Intelligence
 
 A production-clean, dual-target (**Docker Compose** + **Cloudflare Workers Free**) monorepo for Indian retail & Kirana stores featuring a dark high-contrast minimalist fintech PWA, a Hono TypeScript orchestrator, and **three truly decoupled Streamable HTTP MCP servers** (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) sharing one SQLite/D1 schema (`db/schema.sql`, `db/seed.sql`).
 
