@@ -32,7 +32,7 @@ import { GlassBoxDrawer } from '@/components/GlassBoxDrawer';
 import { SettingsModal } from '@/components/SettingsModal';
 import { useShop } from '@/components/ShopProvider';
 import { useTheme } from '@/components/ThemeProvider';
-import { TorusMarkBadge, TorusWordmarkBadge } from '@/components/TorusLogo';
+import { TorusMarkBadge } from '@/components/TorusLogo';
 import { AddedStockConfirmModal, UniversalScannerModal } from '@/components/UniversalScannerModal';
 import { ADDON_CATALOG, removeAddon, useInstalledAddons, type AddonId } from '@/lib/addon-catalog';
 
@@ -288,26 +288,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => setMobileNavOpen(false)}
           className="flex items-center gap-2.5 min-w-0"
         >
-          {hasCustomStoreName ? (
-            <>
-              <TorusMarkBadge size="sm" />
-              <div className="min-w-0 leading-tight">
-                <div className="text-[14px] font-bold tracking-[-0.025em] text-[var(--text-primary)] truncate">
-                  {brandTitle}
-                </div>
-                <div className="text-[10px] font-medium text-[var(--text-muted)] truncate">
-                  {brandSubtitle}
-                </div>
-              </div>
-            </>
-          ) : (
-            <>
-              <TorusWordmarkBadge size="md" />
-              <span className="text-[10px] font-medium text-[var(--text-muted)] truncate">
-                {brandSubtitle}
-              </span>
-            </>
-          )}
+          <TorusMarkBadge size="sm" />
+          <div className="min-w-0 leading-tight">
+            <div className="text-[14px] font-bold tracking-[-0.025em] text-[var(--text-primary)] truncate">
+              {brandTitle}
+            </div>
+            <div className="text-[10px] font-medium text-[var(--text-muted)] truncate">
+              {brandSubtitle}
+            </div>
+          </div>
         </Link>
         <button
           type="button"
@@ -479,17 +468,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <Link href="/" className="flex items-center justify-center min-w-0 px-2">
-            {hasCustomStoreName ? (
-              <div className="text-center leading-tight min-w-0">
-                <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
-                  {brandTitle}
-                </div>
-                <div className="text-[9px] font-medium text-[var(--text-muted)]">by Torus</div>
+          <Link href="/" className="flex items-center justify-center gap-2 min-w-0 px-2">
+            <TorusMarkBadge size="sm" />
+            <div className="text-left leading-tight min-w-0">
+              <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
+                {brandTitle}
               </div>
-            ) : (
-              <TorusWordmarkBadge size="sm" />
-            )}
+              {hasCustomStoreName && (
+                <div className="text-[9px] font-medium text-[var(--text-muted)]">by Torus</div>
+              )}
+            </div>
           </Link>
           <div className="flex items-center gap-1.5">
             <button

@@ -143,6 +143,7 @@ function nowTimeLabel(): string {
 
 export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [cachedShopProfile, setCachedShopProfile] = useState<ShopProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
@@ -155,6 +156,16 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
+      const rawProfile = window.localStorage.getItem('torus_shop_profile_v1');
+      if (rawProfile) {
+        const parsedProfile = JSON.parse(rawProfile) as Partial<ShopProfile>;
+        if (parsedProfile && typeof parsedProfile.shopName === 'string') {
+          setCachedShopProfile({
+            ...DEFAULT_SHOP_PROFILE,
+            ...parsedProfile,
+          });
+        }
+      }
       const raw = window.localStorage.getItem('torus_chat_messages_v1');
       if (raw) {
         const parsed = JSON.parse(raw) as unknown;
@@ -259,6 +270,14 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
           try {
             const data = await fetchDashboard();
             setDashboard(data);
+            if (data.shopProfile) {
+              setCachedShopProfile(data.shopProfile);
+              try {
+                window.localStorage.setItem('torus_shop_profile_v1', JSON.stringify(data.shopProfile));
+              } catch {
+                // ignore storage quota errors
+              }
+            }
             setLastSyncedAt(Date.now());
             if (data.traces?.length) {
               setTraces((prev) => (prev.length === 0 ? data.traces : prev));
@@ -536,6 +555,12 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     async (profile: ShopProfile) => {
       const res = await saveShopProfile(profile);
       setDashboard((prev) => (prev ? { ...prev, shopProfile: res.shopProfile } : prev));
+      setCachedShopProfile(res.shopProfile);
+      try {
+        window.localStorage.setItem('torus_shop_profile_v1', JSON.stringify(res.shopProfile));
+      } catch {
+        // ignore storage quota errors
+      }
       notifyStoreMutated();
       showToast(`Saved store profile for ${res.shopProfile.shopName}`);
     },
@@ -636,7 +661,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       busy,
       lastSyncedAt,
       aiStatus: dashboard?.ai ?? DEFAULT_AI,
-      shopProfile: dashboard?.shopProfile ?? DEFAULT_SHOP_PROFILE,
+      shopProfile: dashboard?.shopProfile ?? cachedShopProfile ?? DEFAULT_SHOP_PROFILE,
       traces,
       sseConnected,
       messages,
