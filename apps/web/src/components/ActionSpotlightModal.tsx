@@ -153,13 +153,14 @@ export function ActionSpotlightModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-md p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-md p-3 sm:p-4 overflow-y-auto"
       onClick={() => setActiveSpotlight(null)}
     >
       <div
-        className="animate-spotlight-enter torus-card relative w-full max-w-lg overflow-hidden rounded-3xl shadow-2xl"
+        className="animate-spotlight-enter torus-card relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         onMouseEnter={() => setPaused(true)}
+        onTouchStart={() => setPaused(true)}
         onMouseLeave={() => {
           if (!isCustomerCreate && !refineOpen) setPaused(false);
         }}

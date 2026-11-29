@@ -167,7 +167,7 @@ export default function CustomersPage() {
       setNewLimit('3000');
       setAddModalOpen(false);
       showToast(`Added ${res.customer.name} to Customers.`);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -197,11 +197,11 @@ export default function CustomersPage() {
         email: editEmail.trim(),
         address: editAddress.trim(),
         gstin: editGstin.trim().toUpperCase(),
-        credit_limit: Math.max(500, Number(editLimit) || 3000),
+        credit_limit: Math.max(0, Number(editLimit) || 0),
       });
       setEditModalOpen(false);
       showToast(res.summary || `Updated ${res.customer.name}`);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -216,7 +216,7 @@ export default function CustomersPage() {
     try {
       await updateCrmDealStage(deal.id, next.id);
       showToast(`Moved "${deal.title}" → ${next.label}`);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to move deal');
     }
@@ -239,7 +239,9 @@ export default function CustomersPage() {
       setDealCustomer('');
       setDealRev('5000');
       showToast('Added opportunity to CRM pipeline.');
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to create deal');
     } finally {
       setCreatingDeal(false);
     }
@@ -684,8 +686,8 @@ export default function CustomersPage() {
 
       {/* New CRM Deal Modal */}
       {dealModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px] overflow-y-auto">
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
               <h2 className="text-sm font-semibold text-zinc-100">New Opportunity</h2>
               <button

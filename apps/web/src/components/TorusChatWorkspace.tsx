@@ -1089,7 +1089,7 @@ export function TorusChatWorkspace() {
   return (
     <div className="flex flex-col h-[calc(100vh-3.25rem)] lg:h-screen -my-6 sm:-my-8">
       {/* Subtle Top Store Pulse Header */}
-      <div className="shrink-0 flex items-center justify-between gap-3 py-3.5 border-b border-white/[0.06]">
+      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 py-3 border-b border-white/[0.06]">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
           <Link
             href="/inventory"
@@ -1125,7 +1125,7 @@ export function TorusChatWorkspace() {
               aria-label="Select AI Model"
               value={selectedModel}
               onChange={(e) => void handleModelChange(e.target.value as ModelOptionValue)}
-              className="bg-transparent text-[11px] text-zinc-300 focus:outline-none cursor-pointer"
+              className="bg-transparent text-[11px] text-zinc-300 focus:outline-none cursor-pointer max-w-[52vw] sm:max-w-none truncate"
             >
               <option value="auto" className="bg-[#121216] text-zinc-100">
                 Auto (Smart Failover)
@@ -1164,9 +1164,9 @@ export function TorusChatWorkspace() {
           <div className="w-full max-w-[680px] space-y-6">
             {/* Minimalist Welcome */}
             <div className="text-center space-y-2">
-              <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-white/[0.09] bg-[#141418] mb-1">
+              <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent-solid)] shadow-xs mb-1">
                 <svg viewBox="0 0 32 32" className="h-5 w-5" fill="none">
-                  <circle cx="16" cy="16" r="10" stroke="#F4F4F5" strokeWidth="3.2" />
+                  <circle cx="16" cy="16" r="10" stroke="var(--accent-contrast)" strokeWidth="3.2" />
                   <circle cx="16" cy="16" r="3" fill="#10B981" />
                 </svg>
               </div>
@@ -1207,7 +1207,7 @@ export function TorusChatWorkspace() {
                   className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
                   {msg.role === 'user' ? (
-                    <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-white/[0.08] border border-white/[0.08] px-4 py-2.5 text-[13.5px] text-zinc-100">
+                    <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-[var(--accent-solid)] px-4 py-2.5 text-[13.5px] text-[var(--accent-contrast)] shadow-xs">
                       {msg.text}
                     </div>
                   ) : (

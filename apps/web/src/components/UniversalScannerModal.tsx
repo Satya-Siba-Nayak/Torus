@@ -74,6 +74,11 @@ export function UniversalScannerModal() {
       setParsing(false);
       setCommitting(false);
       setSendingToAi(false);
+      setParsed(null);
+      setItems([]);
+      setPreviewImg(null);
+      setAssistantPrompt('');
+      setShowRawText(false);
     }
   }, [scannerOpen]);
 

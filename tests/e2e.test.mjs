@@ -1654,3 +1654,491 @@ test('Top-Up mode preserves user-created data while Reset restores clean 30-SKU 
     db.close();
   }
 });
+
+test('Sales/invoicing guards: unknown SKU rejection, FEFO shortfall stock_moves capping, 409 duplicate invoice, and ledger-first invoice payment', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  try {
+    // 1. Unknown SKU or invalid qty rejected with 400
+    for (const badPayload of [
+      { customer_name: 'Sharma ji', items: [{ sku_id: 999999, qty: 2 }] },
+      { customer_name: 'Sharma ji', items: [{ sku_id: 1, qty: 2 }, { sku_id: 999999, qty: 1 }] },
+      { customer_name: 'Sharma ji', items: [{ sku_id: 1, qty: 0 }] },
+      { customer_name: 'Sharma ji', items: [{ sku_id: 1, qty: -3 }] },
+    ]) {
+      const badOrderRes = await app.request('/api/sales/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(badPayload),
+      });
+      assert.equal(badOrderRes.status, 400);
+      const badOrderJson = await badOrderRes.json();
+      assert.equal(badOrderJson.error, 'Invalid or unknown SKU in order items.');
+    }
+
+    const badDirectInvRes = await app.request('/api/invoices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customer_name: 'Sharma ji', items: [{ sku_id: 999999, qty: 1 }] }),
+    });
+    assert.equal(badDirectInvRes.status, 400);
+
+    // 2. Confirm order exceeding available stock caps delivery stock_moves to -actual_deducted and reports shortfalls
+    const limitedSkuRes = await app.request('/api/inventory/skus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Limited Saffron Pack 1g',
+        category: 'Staples',
+        base_unit: 'pack',
+        selling_price: 150,
+        opening_qty: 3,
+        supplier_id: 1,
+      }),
+    });
+    assert.equal(limitedSkuRes.status, 200);
+    const limitedSku = await limitedSkuRes.json();
+
+    const shortOrderRes = await app.request('/api/sales/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customer_name: 'Sharma ji',
+        items: [{ sku_id: limitedSku.sku_id, qty: 10 }],
+      }),
+    });
+    assert.equal(shortOrderRes.status, 200);
+    const shortOrder = await shortOrderRes.json();
+
+    const confirmRes = await app.request(`/api/sales/orders/${shortOrder.id}/confirm`, {
+      method: 'POST',
+    });
+    assert.equal(confirmRes.status, 200);
+    const confirmJson = await confirmRes.json();
+    assert.equal(confirmJson.ok, true);
+    assert.ok(Array.isArray(confirmJson.shortfalls));
+    assert.equal(confirmJson.shortfalls.length, 1);
+    assert.equal(confirmJson.shortfalls[0].actual_deducted, 3);
+    assert.equal(confirmJson.shortfalls[0].shortfall, 7);
+    assert.ok(confirmJson.summary.includes('shortfall'));
+
+    const deliveryMove = await db.get(
+      "SELECT * FROM stock_moves WHERE reference = ? AND move_type = 'delivery'",
+      [shortOrder.order_number]
+    );
+    assert.ok(deliveryMove);
+    assert.equal(Number(deliveryMove.qty_delta), -3);
+
+    // Zero-stock order confirm must not insert a negative delivery stock_move
+    const zeroOrderRes = await app.request('/api/sales/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customer_name: 'Sharma ji',
+        items: [{ sku_id: limitedSku.sku_id, qty: 5 }],
+      }),
+    });
+    const zeroOrder = await zeroOrderRes.json();
+    const zeroConfirmRes = await app.request(`/api/sales/orders/${zeroOrder.id}/confirm`, {
+      method: 'POST',
+    });
+    assert.equal(zeroConfirmRes.status, 200);
+    const zeroConfirmJson = await zeroConfirmRes.json();
+    assert.equal(zeroConfirmJson.shortfalls[0].actual_deducted, 0);
+    assert.equal(zeroConfirmJson.shortfalls[0].shortfall, 5);
+    const zeroDeliveryMove = await db.get(
+      "SELECT * FROM stock_moves WHERE reference = ? AND move_type = 'delivery'",
+      [zeroOrder.order_number]
+    );
+    assert.equal(zeroDeliveryMove, null);
+
+    // 3. Duplicate invoice prevention returns 409 with existing id & invoice_number
+    const firstInvRes = await app.request(`/api/sales/orders/${shortOrder.id}/invoice`, {
+      method: 'POST',
+    });
+    assert.equal(firstInvRes.status, 200);
+    const firstInvJson = await firstInvRes.json();
+
+    const dupInvRes = await app.request(`/api/sales/orders/${shortOrder.id}/invoice`, {
+      method: 'POST',
+    });
+    assert.equal(dupInvRes.status, 409);
+    const dupInvJson = await dupInvRes.json();
+    assert.equal(dupInvJson.error, 'An invoice already exists for this sales order.');
+    assert.equal(dupInvJson.id, firstInvJson.id);
+    assert.equal(dupInvJson.invoice_number, firstInvJson.invoice_number);
+
+    const invCount = await db.get(
+      'SELECT COUNT(*) as cnt FROM invoices WHERE sales_order_id = ?',
+      [shortOrder.id]
+    );
+    assert.equal(Number(invCount.cnt), 1);
+
+    // 4. Invoice payment writes billing ledger FIRST so ledger failure keeps invoice unpaid for clean retry
+    const origRun = db.run.bind(db);
+    let failLedgerOnce = true;
+    db.run = async (sql, params = []) => {
+      if (failLedgerOnce && sql.includes('INSERT INTO transactions')) {
+        failLedgerOnce = false;
+        throw new Error('Simulated ledger failure');
+      }
+      return origRun(sql, params);
+    };
+
+    const failedPayRes = await app.request(`/api/invoices/${firstInvJson.id}/pay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_method: 'UPI' }),
+    });
+    assert.ok(failedPayRes.status >= 500);
+    const unpaidRow = await db.get('SELECT status, amount_paid FROM invoices WHERE id = ?', [
+      firstInvJson.id,
+    ]);
+    assert.equal(unpaidRow.status, 'posted');
+    assert.equal(Number(unpaidRow.amount_paid), 0);
+
+    db.run = origRun;
+    const retryPayRes = await app.request(`/api/invoices/${firstInvJson.id}/pay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_method: 'UPI' }),
+    });
+    assert.equal(retryPayRes.status, 200);
+    const paidRow = await db.get('SELECT status, amount_paid FROM invoices WHERE id = ?', [
+      firstInvJson.id,
+    ]);
+    assert.equal(paidRow.status, 'paid');
+    assert.ok(Number(paidRow.amount_paid) > 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('Negative inventory adjustment caps stock_moves to actual removed quantity', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  try {
+    const skuRes = await app.request('/api/inventory/skus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Capped Adjust Paneer 200g',
+        category: 'Dairy',
+        base_unit: 'pack',
+        selling_price: 90,
+        opening_qty: 5,
+        supplier_id: 1,
+      }),
+    });
+    assert.equal(skuRes.status, 200);
+    const sku = await skuRes.json();
+
+    const adjRes = await app.request('/api/inventory/adjust', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sku_id: sku.sku_id,
+        qty_delta: -12,
+        move_type: 'scrap',
+        reason: 'Expired stock write-off',
+      }),
+    });
+    assert.equal(adjRes.status, 200);
+    const adjJson = await adjRes.json();
+    assert.equal(adjJson.applied_delta, -5);
+    assert.equal(adjJson.unremoved_remainder, 7);
+    assert.ok(adjJson.summary.includes('7'));
+
+    const moveRow = await db.get('SELECT qty_delta FROM stock_moves WHERE reference = ?', [
+      adjJson.reference,
+    ]);
+    assert.ok(moveRow);
+    assert.equal(Number(moveRow.qty_delta), -5);
+
+    const batchRow = await db.get(
+      'SELECT SUM(qty_remaining) as total FROM inventory_batches WHERE sku_id = ?',
+      [sku.sku_id]
+    );
+    assert.equal(Number(batchRow.total), 0);
+
+    // Further negative adjustment when 0 stock remains records no stock_moves row
+    const adjZeroRes = await app.request('/api/inventory/adjust', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sku_id: sku.sku_id,
+        qty_delta: -3,
+        move_type: 'scrap',
+        reason: 'No stock left',
+      }),
+    });
+    assert.equal(adjZeroRes.status, 200);
+    const adjZeroJson = await adjZeroRes.json();
+    assert.equal(adjZeroJson.applied_delta, 0);
+    assert.equal(adjZeroJson.unremoved_remainder, 3);
+    const zeroMoveRow = await db.get('SELECT * FROM stock_moves WHERE reference = ?', [
+      adjZeroJson.reference,
+    ]);
+    assert.equal(zeroMoveRow, null);
+  } finally {
+    db.close();
+  }
+});
+
+test('Atomic undo_last_transaction blocks double-undo and overpayment undo preserves Khata balance', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  try {
+    const beforeDash = await (await app.request('/api/dashboard')).json();
+    const sharmaBefore = beforeDash.customers.find((c) => c.name === 'Sharma ji').khata_balance;
+    const amulBefore = beforeDash.skus.find((s) => s.sku_code === 'MLK-AMUL-500').total_stock;
+
+    // 1. Concurrent & repeated undo on a single Khata sale restores stock & balance exactly once
+    const saleRes = await app.request('/api/voice/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript: 'Sharma ji ko 2 Amul doodh khate mein likh do' }),
+    });
+    assert.equal(saleRes.status, 200);
+    const saleJson = await saleRes.json();
+    const txId = saleJson.transaction.id;
+
+    const [undoA, undoB] = await Promise.all([
+      app.request('/api/transactions/undo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactionId: txId }),
+      }),
+      app.request('/api/transactions/undo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactionId: txId }),
+      }),
+    ]);
+    assert.equal(undoA.status, 200);
+    assert.equal(undoB.status, 200);
+    const [jsonA, jsonB] = await Promise.all([undoA.json(), undoB.json()]);
+    const undoneFlags = [jsonA.data.undone, jsonB.data.undone].sort();
+    assert.deepEqual(undoneFlags, [false, true]);
+    const rejectedUndo = jsonA.data.undone ? jsonB : jsonA;
+    assert.equal(rejectedUndo.data.reason, 'Transaction was already reverted.');
+
+    const afterUndoDash = await (await app.request('/api/dashboard')).json();
+    assert.equal(
+      afterUndoDash.customers.find((c) => c.name === 'Sharma ji').khata_balance,
+      sharmaBefore
+    );
+    assert.equal(
+      afterUndoDash.skus.find((s) => s.sku_code === 'MLK-AMUL-500').total_stock,
+      amulBefore
+    );
+
+    // 2. Overpayment Khata undo restores only applied_to_balance, never inflating customer debt
+    const custRes = await app.request('/api/crm/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Overpay Guard Customer',
+        phone: '+919800098000',
+        opening_balance: 100,
+        credit_limit: 2000,
+      }),
+    });
+    assert.equal(custRes.status, 200);
+    const custJson = await custRes.json();
+    assert.equal(custJson.customer.khata_balance, 100);
+
+    const overpayRes = await app.request('/api/crm/payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customer_name: 'Overpay Guard Customer',
+        amount: 250,
+        payment_method: 'Cash',
+      }),
+    });
+    assert.equal(overpayRes.status, 200);
+    const overpayJson = await overpayRes.json();
+    assert.equal(overpayJson.data.new_balance, 0);
+    assert.equal(overpayJson.data.applied_to_balance, 100);
+
+    // Dashboard & list_recent_transactions must still yield Array for confidence_flags
+    const dashWithOverpay = await (await app.request('/api/dashboard')).json();
+    const overpayTx = dashWithOverpay.transactions.find(
+      (t) => t.id === overpayJson.data.transaction_id
+    );
+    assert.ok(overpayTx);
+    assert.ok(Array.isArray(overpayTx.confidence_flags));
+
+    const recentMcpRes = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'billing_khata_mcp',
+        tool: 'list_recent_transactions',
+        args: { limit: 5 },
+      }),
+    });
+    assert.equal(recentMcpRes.status, 200);
+    const recentMcpJson = await recentMcpRes.json();
+    const mcpOverpayTx = recentMcpJson.data.transactions.find(
+      (t) => t.id === overpayJson.data.transaction_id
+    );
+    assert.ok(mcpOverpayTx && Array.isArray(mcpOverpayTx.confidence_flags));
+
+    const undoOverpayRes = await app.request('/api/transactions/undo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transactionId: overpayJson.data.transaction_id }),
+    });
+    assert.equal(undoOverpayRes.status, 200);
+    assert.equal((await undoOverpayRes.json()).data.undone, true);
+
+    const afterOverpayUndo = await (await app.request('/api/dashboard')).json();
+    const restoredCust = afterOverpayUndo.customers.find(
+      (c) => c.name === 'Overpay Guard Customer'
+    );
+    assert.equal(restoredCust.khata_balance, 100);
+  } finally {
+    db.close();
+  }
+});
+
+test('D1Adapter.ensureUpgrades rethrows unexpected DB errors instead of caching d1SchemaVerified', async () => {
+  const rawDb = new DatabaseSync(':memory:');
+  rawDb.exec('PRAGMA foreign_keys = ON;');
+  let failAlter = true;
+  let alterCalls = 0;
+
+  function makeStmt(sql, params = []) {
+    return {
+      bind(...values) {
+        return makeStmt(sql, values);
+      },
+      async all() {
+        return { results: rawDb.prepare(sql).all(...params) };
+      },
+      async first() {
+        return rawDb.prepare(sql).get(...params) ?? null;
+      },
+      async run() {
+        if (sql.startsWith('ALTER TABLE')) {
+          alterCalls++;
+          if (failAlter) {
+            throw new Error('D1_ERROR: network unavailable');
+          }
+        }
+        const res = rawDb.prepare(sql).run(...params);
+        return { meta: { changes: Number(res.changes ?? 0), last_row_id: Number(res.lastInsertRowid ?? 0) } };
+      },
+    };
+  }
+
+  const mockD1 = {
+    prepare(query) {
+      return makeStmt(query);
+    },
+    async batch(statements) {
+      const out = [];
+      for (const s of statements) out.push(await s.run());
+      return out;
+    },
+    async exec(query) {
+      rawDb.exec(query);
+    },
+  };
+
+  try {
+    const adapter1 = new D1Adapter(mockD1);
+    await assert.rejects(() => adapter1.resetDemoData(), /D1_ERROR: network unavailable/);
+
+    // Subsequent call on a fresh D1Adapter instance must still run upgrades (d1SchemaVerified stayed false)
+    failAlter = false;
+    alterCalls = 0;
+    const adapter2 = new D1Adapter(mockD1);
+    await adapter2.resetDemoData();
+    assert.equal(alterCalls, 4);
+    assert.equal(Number((await adapter2.get('SELECT COUNT(*) as cnt FROM skus')).cnt), 30);
+  } finally {
+    rawDb.close();
+  }
+});
+
+test('Live Bill OCR returns 502 when configured AI keys fail, while preserving sampleId & Zero-Key Demo Mode', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+  const origFetch = globalThis.fetch;
+
+  try {
+    globalThis.fetch = async () => new Response('upstream error', { status: 503 });
+
+    // Both Sarvam and Gemini keys configured and failing -> HTTP 502 (no silent sample fallback)
+    const liveFailBoth = await app.request('/api/bill/ocr', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-sarvam-key': 'sarvam-fail-key',
+        'x-gemini-key': 'gemini-fail-key',
+      },
+      body: JSON.stringify({
+        imageBase64: 'ZmFrZS1pbWFnZQ==',
+        mimeType: 'image/jpeg',
+        filename: 'broken-bill.jpg',
+      }),
+    });
+    assert.equal(liveFailBoth.status, 502);
+    const errBoth = await liveFailBoth.json();
+    assert.equal(
+      errBoth.error,
+      'Live Vision OCR failed to read this image. Please retake a clearer photo or try again.'
+    );
+
+    // Single Gemini key failing -> HTTP 502
+    const liveFailGemini = await app.request('/api/bill/ocr', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gemini-key': 'gemini-fail-key',
+      },
+      body: JSON.stringify({
+        imageBase64: 'ZmFrZS1pbWFnZQ==',
+        mimeType: 'image/jpeg',
+      }),
+    });
+    assert.equal(liveFailGemini.status, 502);
+
+    // Explicit sampleId still works even when keys are configured
+    const sampleRes = await app.request('/api/bill/ocr', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gemini-key': 'gemini-fail-key',
+      },
+      body: JSON.stringify({ sampleId: 'sample-bill-1' }),
+    });
+    assert.equal(sampleRes.status, 200);
+    const sampleJson = await sampleRes.json();
+    assert.equal(sampleJson.parsed.bill_id, 'sample-bill-1');
+
+    // Zero-Key Demo Mode (0 Sarvam keys and 0 Gemini keys) returns sample demo bill cleanly
+    const zeroKeyRes = await app.request('/api/bill/ocr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        imageBase64: 'ZmFrZS1pbWFnZQ==',
+        mimeType: 'image/jpeg',
+        filename: 'demo-upload.jpg',
+      }),
+    });
+    assert.equal(zeroKeyRes.status, 200);
+    const zeroKeyJson = await zeroKeyRes.json();
+    assert.equal(zeroKeyJson.parsed.source_mode, 'zero_key_demo');
+    assert.ok(zeroKeyJson.parsed.items.length >= 4);
+  } finally {
+    globalThis.fetch = origFetch;
+    db.close();
+  }
+});

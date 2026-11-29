@@ -767,6 +767,12 @@ export async function parseSupplierBill(options: {
     return sarvamPartialResult;
   }
 
+  if (options.imageBase64?.trim() && (sarvamPool.length > 0 || geminiPool.length > 0)) {
+    throw new Error(
+      'Live Vision OCR failed to read this image. Please retake a clearer photo or try again.'
+    );
+  }
+
   // 3. Final Demo Fallback when no live AI key succeeded
   const fname = (options.filename || '').toLowerCase();
   if (fname.includes('staple') || fname.includes('ganesh') || fname.includes('atta') || fname.includes('oil')) {

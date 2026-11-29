@@ -130,6 +130,9 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
     }>('SELECT id, name, cost_price, default_shelf_life_days FROM skus WHERE id = ?', [skuId]);
     if (!sku) return c.json({ error: 'Product not found.' }, 404);
 
+    let appliedDelta = delta;
+    let unremovedRemainder = 0;
+
     if (delta > 0) {
       const exp = body.expiry_date || addDaysIso(Number(sku.default_shelf_life_days || 180));
       const code = `ADJ-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -140,6 +143,7 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
       );
     } else {
       let toRemove = Math.abs(delta);
+      let actualRemoved = 0;
       const batches = await db.all<{ id: number; qty_remaining: number }>(
         'SELECT id, qty_remaining FROM inventory_batches WHERE sku_id = ? AND qty_remaining > 0 ORDER BY expiry_date ASC, id ASC',
         [sku.id]
@@ -147,36 +151,48 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
       for (const b of batches) {
         if (toRemove <= 0) break;
         const avail = Number(b.qty_remaining);
-        const take = Math.min(avail, toRemove);
+        const take = roundQty(Math.min(avail, toRemove));
         await db.run('UPDATE inventory_batches SET qty_remaining = ? WHERE id = ?', [
           roundQty(avail - take),
           b.id,
         ]);
+        actualRemoved = roundQty(actualRemoved + take);
         toRemove = roundQty(toRemove - take);
       }
+      appliedDelta = actualRemoved > 0 ? -actualRemoved : 0;
+      unremovedRemainder = toRemove;
     }
 
     const moveType = body.move_type || (delta < 0 ? 'adjustment' : 'receipt');
     const ref = `WH/${moveType === 'scrap' ? 'SCRAP' : 'ADJ'}/${Math.floor(100 + Math.random() * 900)}`;
-    await db.run(
-      `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        ref,
-        moveType,
-        sku.id,
-        sku.name,
-        delta,
-        delta > 0 ? 'Inventory Adjustment' : 'Main Store',
-        delta > 0 ? 'Main Store' : moveType === 'scrap' ? 'Scrap / Expired' : 'Inventory Loss',
-        body.reason || 'Manual inventory adjustment',
-      ]
-    );
+    if (appliedDelta !== 0) {
+      await db.run(
+        `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          ref,
+          moveType,
+          sku.id,
+          sku.name,
+          appliedDelta,
+          appliedDelta > 0 ? 'Inventory Adjustment' : 'Main Store',
+          appliedDelta > 0 ? 'Main Store' : moveType === 'scrap' ? 'Scrap / Expired' : 'Inventory Loss',
+          body.reason || 'Manual inventory adjustment',
+        ]
+      );
+    }
+
+    const remainderNote =
+      unremovedRemainder > 0
+        ? ` (${unremovedRemainder} requested could not be removed — insufficient batch stock)`
+        : '';
 
     return c.json({
       ok: true,
       reference: ref,
-      summary: `Adjusted ${sku.name} by ${delta > 0 ? '+' : ''}${delta}`,
+      applied_delta: appliedDelta,
+      unremoved_remainder: unremovedRemainder,
+      summary: `Adjusted ${sku.name} by ${appliedDelta > 0 ? '+' : ''}${appliedDelta}${remainderNote}`,
     });
   });
 

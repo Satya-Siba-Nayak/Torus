@@ -178,6 +178,7 @@ export function FloatingAssistantWidget() {
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
     if (!SpeechRec) {
       startingRef.current = false;
+      showToast('Voice recognition is unavailable in this browser — type your command below.');
       return;
     }
 
@@ -234,6 +235,12 @@ export function FloatingAssistantWidget() {
     onStop: () => stopVoice(false),
   });
 
+  useEffect(() => {
+    if (isAssistantPage && listening) {
+      stopVoice(true);
+    }
+  }, [isAssistantPage, listening, stopVoice]);
+
   if (isAssistantPage) {
     return null;
   }
@@ -248,7 +255,7 @@ export function FloatingAssistantWidget() {
 
   if (!open) {
     return (
-      <div className="torus-card fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex items-center gap-2 rounded-full p-2 pl-4 sm:p-1.5 sm:pl-3.5 shadow-2xl backdrop-blur-md">
+      <div className="torus-card fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 sm:bottom-5 sm:right-5 z-40 flex items-center gap-2 rounded-full p-2 pl-4 sm:p-1.5 sm:pl-3.5 shadow-2xl backdrop-blur-md">
         <button
           type="button"
           onClick={() => setOpen(true)}

@@ -339,7 +339,7 @@ export function SettingsModal({
 
         {/* 4-Tab Settings Bar */}
         <div className="px-5 pt-4">
-          <div className="grid grid-cols-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-0.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
             <button
               type="button"
               onClick={() => {

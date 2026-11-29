@@ -352,8 +352,8 @@ export default function SalesOrdersPage() {
 
       {/* New Quotation Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-lg rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px] overflow-y-auto">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
               <h2 className="text-sm font-semibold text-zinc-100">New Quotation / Sales Order</h2>
               <button
@@ -435,7 +435,7 @@ export default function SalesOrdersPage() {
 
               <div className="rounded-lg border border-white/[0.06] bg-[#0B0B0E] p-3 flex justify-between text-xs font-mono tabular-nums">
                 <span className="text-zinc-400">
-                  Subtotal ₹{draftTotals.subtotal} + 5% GST ₹{draftTotals.tax}
+                  Taxable ₹{draftTotals.subtotal} + GST (Incl.) ₹{draftTotals.tax}
                 </span>
                 <span className="font-semibold text-zinc-100">Total ₹{draftTotals.total}</span>
               </div>

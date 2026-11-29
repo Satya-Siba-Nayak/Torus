@@ -212,7 +212,12 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const refreshDashboard = useCallback(
     async (options?: { broadcast?: boolean; silent?: boolean }) => {
       if (inFlightRefreshRef.current) {
-        return inFlightRefreshRef.current;
+        if (options?.broadcast) {
+          // Wait for stale poll to finish, then run a fresh authoritative fetch + broadcast
+          await inFlightRefreshRef.current;
+        } else {
+          return inFlightRefreshRef.current;
+        }
       }
 
       const task = (async () => {

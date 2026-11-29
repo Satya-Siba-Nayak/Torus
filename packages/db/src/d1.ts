@@ -76,8 +76,11 @@ export class D1Adapter implements DbAdapter {
     for (const stmt of upgrades) {
       try {
         await this.run(stmt);
-      } catch {
-        // Column or table already exists
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/duplicate column|already exists/i.test(msg)) {
+          throw err;
+        }
       }
     }
     d1SchemaVerified = true;

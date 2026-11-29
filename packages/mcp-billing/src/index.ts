@@ -261,6 +261,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
 
       const sqliteDiff: SqliteDiffEntry[] = [];
       const prevBal = customer.khata_balance;
+      const appliedToBalance = roundMoney(Math.max(0, Math.min(prevBal, amount)));
       const nextBal = roundMoney(Math.max(0, prevBal - amount));
       const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
@@ -280,8 +281,15 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       const summary = `Received ₹${amount} Khata payment${viaPart} from ${customer.name} (new balance ₹${nextBal})`;
       const res = await db.run(
         `INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at)
-         VALUES ('khata_payment', ?, ?, ?, ?, '[]', '[]', 0, ?)`,
-        [customer.id, roundMoney(amount), transcript ?? null, summary, nowIso]
+         VALUES ('khata_payment', ?, ?, ?, ?, '[]', ?, 0, ?)`,
+        [
+          customer.id,
+          roundMoney(amount),
+          transcript ?? null,
+          summary,
+          JSON.stringify({ applied_to_balance: appliedToBalance }),
+          nowIso,
+        ]
       );
 
       sqliteDiff.push({
@@ -308,6 +316,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
                 transaction_id: res.lastInsertRowid,
                 customer: { ...customer, khata_balance: nextBal },
                 amount_paid: roundMoney(amount),
+                applied_to_balance: appliedToBalance,
                 payment_method: payment_method ?? null,
                 previous_balance: prevBal,
                 new_balance: nextBal,
@@ -332,7 +341,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
             `SELECT t.*, c.name AS customer_name
              FROM transactions t
              LEFT JOIN khata_customers c ON c.id = t.customer_id
-             WHERE t.id = ? AND t.undone = 0`,
+             WHERE t.id = ?`,
             [transaction_id]
           )
         : await db.get<RawTxRow>(
@@ -359,7 +368,34 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         };
       }
 
-      const sqliteDiff: SqliteDiffEntry[] = [];
+      const claimRes = await db.run(
+        'UPDATE transactions SET undone = 1 WHERE id = ? AND undone = 0',
+        [tx.id]
+      );
+      if (claimRes.changes !== 1) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                summary: `Transaction #${tx.id} was already reverted.`,
+                sqliteDiff: [],
+                data: { undone: false, reason: 'Transaction was already reverted.' },
+              }),
+            },
+          ],
+        };
+      }
+
+      const sqliteDiff: SqliteDiffEntry[] = [
+        {
+          table: 'transactions',
+          action: 'UPDATE',
+          rowKey: `id=${tx.id}`,
+          before: { undone: 0, summary: tx.summary },
+          after: { undone: 1, summary: tx.summary },
+        },
+      ];
       let items: TransactionLineItem[] = [];
       try {
         items = JSON.parse(tx.items_json);
@@ -403,7 +439,26 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         ]);
         if (cust) {
           const prevBal = roundMoney(Number(cust.khata_balance));
-          const delta = tx.tx_type === 'sale_khata' ? -Number(tx.total_amount) : Number(tx.total_amount);
+          let revertAmount = Number(tx.total_amount);
+          if (tx.tx_type === 'khata_payment') {
+            try {
+              const meta = JSON.parse(tx.confidence_flags_json || '[]') as unknown;
+              if (
+                meta &&
+                typeof meta === 'object' &&
+                !Array.isArray(meta) &&
+                typeof (meta as Record<string, unknown>).applied_to_balance === 'number' &&
+                Number.isFinite((meta as Record<string, unknown>).applied_to_balance)
+              ) {
+                revertAmount = roundMoney(
+                  Math.max(0, Number((meta as Record<string, unknown>).applied_to_balance))
+                );
+              }
+            } catch {
+              // Fall back to total_amount for legacy rows
+            }
+          }
+          const delta = tx.tx_type === 'sale_khata' ? -Number(tx.total_amount) : revertAmount;
           const nextBal = roundMoney(Math.max(0, prevBal + delta));
           await db.run('UPDATE khata_customers SET khata_balance = ? WHERE id = ?', [
             nextBal,
@@ -418,15 +473,6 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
           });
         }
       }
-
-      await db.run('UPDATE transactions SET undone = 1 WHERE id = ?', [tx.id]);
-      sqliteDiff.push({
-        table: 'transactions',
-        action: 'UPDATE',
-        rowKey: `id=${tx.id}`,
-        before: { undone: 0, summary: tx.summary },
-        after: { undone: 1, summary: tx.summary },
-      });
 
       return {
         content: [
@@ -482,7 +528,8 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         })(),
         confidence_flags: (() => {
           try {
-            return JSON.parse(r.confidence_flags_json);
+            const parsed = JSON.parse(r.confidence_flags_json);
+            return Array.isArray(parsed) ? parsed : [];
           } catch {
             return [];
           }

@@ -915,20 +915,32 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
       { traceId, mode: aiStatus.mode }
     );
 
-    const parsed = await parseSupplierBill({
-      sampleId: body.sampleId,
-      imageBase64: body.imageBase64,
-      mimeType: body.mimeType,
-      filename: body.filename,
-      skus: inv.data.skus ?? [],
-      geminiApiKey: settings.geminiKeys[0],
-      geminiApiKeys: settings.geminiKeys,
-      geminiModel: settings.geminiModel,
-      sarvamApiKey: settings.sarvamKeys[0],
-      sarvamApiKeys: settings.sarvamKeys,
-    });
+    try {
+      const parsed = await parseSupplierBill({
+        sampleId: body.sampleId,
+        imageBase64: body.imageBase64,
+        mimeType: body.mimeType,
+        filename: body.filename,
+        skus: inv.data.skus ?? [],
+        geminiApiKey: settings.geminiKeys[0],
+        geminiApiKeys: settings.geminiKeys,
+        geminiModel: settings.geminiModel,
+        sarvamApiKey: settings.sarvamKeys[0],
+        sarvamApiKeys: settings.sarvamKeys,
+      });
 
-    return c.json({ parsed, trace: inv.trace });
+      return c.json({ parsed, trace: inv.trace });
+    } catch (err) {
+      return c.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Live Vision OCR failed to read this image. Please retake a clearer photo or try again.',
+        },
+        502
+      );
+    }
   });
 
   router.post('/api/bill/commit', async (c) => {

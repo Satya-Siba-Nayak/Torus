@@ -297,6 +297,7 @@ function isReleaseKeyForBinding(code: string, binding: VoiceShortcutBinding): bo
   if (binding.requireAltRight && code === 'AltRight') return true;
   if (binding.altKey && (code === 'AltLeft' || code === 'AltRight')) return true;
   if (binding.ctrlKey && (code === 'ControlLeft' || code === 'ControlRight')) return true;
+  if (binding.shiftKey && (code === 'ShiftLeft' || code === 'ShiftRight')) return true;
   if (binding.metaKey && (code === 'MetaLeft' || code === 'MetaRight')) return true;
   return false;
 }
@@ -352,6 +353,7 @@ export function useGlobalVoiceShortcut({
         Boolean(p.shortcut.requireAltRight) ||
         p.shortcut.altKey ||
         p.shortcut.ctrlKey ||
+        p.shortcut.shiftKey ||
         p.shortcut.metaKey ||
         isModifierCode(p.shortcut.code);
 

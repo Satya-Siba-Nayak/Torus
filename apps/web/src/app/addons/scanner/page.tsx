@@ -158,19 +158,21 @@ export default function BarcodeScannerAddonPage() {
   );
 
   const billItemsNow = useCallback(
-    async (itemsToBill: Array<{ sku: SkuRecord; qty: number }>) => {
-      if (itemsToBill.length === 0) return;
+    async (itemsToBill: Array<{ sku: SkuRecord; qty: number }>): Promise<boolean> => {
+      if (itemsToBill.length === 0) return false;
+      const chosenCustomer = selectedCustomerId
+        ? customers.find((c) => c.id === Number(selectedCustomerId))
+        : null;
+      if (paymentMode === 'sale_khata' && !chosenCustomer) {
+        showToast('Select a customer account before billing on Store Credit.');
+        return false;
+      }
+
       setBillingBusy(true);
       try {
-        const chosenCustomer = selectedCustomerId
-          ? customers.find((c) => c.id === Number(selectedCustomerId))
-          : null;
-        const effectiveMode =
-          paymentMode === 'sale_khata' && !chosenCustomer ? 'sale_cash' : paymentMode;
-
         const res = await checkoutScannedItems({
           items: itemsToBill.map((i) => ({ sku_id: i.sku.id, qty: i.qty })),
-          payment_mode: effectiveMode,
+          payment_mode: paymentMode,
           customer_id: chosenCustomer?.id ?? null,
           customer_name: chosenCustomer?.name ?? null,
           generate_gst_invoice: generateInvoice,
@@ -189,9 +191,11 @@ export default function BarcodeScannerAddonPage() {
           ...prev.slice(0, 14),
         ]);
         showToast(res.summary);
-        await refreshDashboard();
+        await refreshDashboard({ broadcast: true });
+        return true;
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Auto-billing failed');
+        return false;
       } finally {
         setBillingBusy(false);
       }
@@ -357,8 +361,10 @@ export default function BarcodeScannerAddonPage() {
   const handleCheckoutCart = async () => {
     if (cart.length === 0) return;
     const toBill = cart.map((c) => ({ sku: c.sku, qty: c.qty }));
-    await billItemsNow(toBill);
-    setCart([]);
+    const ok = await billItemsNow(toBill);
+    if (ok) {
+      setCart([]);
+    }
   };
 
   return (
@@ -495,8 +501,8 @@ export default function BarcodeScannerAddonPage() {
                   className="h-full w-full object-cover"
                 />
                 {/* Viewfinder reticle & animated laser scan line */}
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="relative h-44 w-72 rounded-2xl border-2 border-emerald-400/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]">
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+                  <div className="relative w-[72%] max-w-[280px] aspect-[16/10] max-h-full rounded-2xl border-2 border-emerald-400/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]">
                     <div className="absolute inset-x-3 top-1/2 h-[2px] bg-emerald-400 shadow-[0_0_12px_#10b981] animate-pulse" />
                   </div>
                 </div>

@@ -310,8 +310,8 @@ export default function BillScannerPage() {
       )}
 
       {committedBanner && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.07] px-4 py-3 text-xs text-emerald-200">
-          <Check className="h-4 w-4 text-emerald-400 shrink-0" />
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.08] px-4 py-3 text-xs font-medium text-emerald-700 dark:text-emerald-200">
+          <Check className="h-4 w-4 text-emerald-500 shrink-0" />
           <span>{committedBanner}</span>
         </div>
       )}

@@ -150,38 +150,37 @@ html.light .text-zinc-500 {
   color: #71717a !important;
 }
 
-html.light .bg-zinc-100 {
+html.light .bg-zinc-100.text-zinc-950 {
   background-color: #18181b !important;
   color: #ffffff !important;
 }
 
-html.light .bg-zinc-100.text-zinc-950,
-html.light .bg-zinc-100 .text-zinc-950 {
-  color: #ffffff !important;
+html.light .bg-zinc-100.text-zinc-950 * {
+  color: inherit;
 }
 
-html.light .text-amber-200,
-html.light .text-amber-300 {
+html.light .text-amber-200:not(.torus-keep-dark):not(.torus-keep-dark *),
+html.light .text-amber-300:not(.torus-keep-dark):not(.torus-keep-dark *) {
   color: #b45309 !important;
 }
 
-html.light .text-emerald-300,
-html.light .text-emerald-400 {
+html.light .text-emerald-300:not(.torus-keep-dark):not(.torus-keep-dark *),
+html.light .text-emerald-400:not(.torus-keep-dark):not(.torus-keep-dark *) {
   color: #047857 !important;
 }
 
-html.light .text-rose-300,
-html.light .text-rose-400 {
+html.light .text-rose-300:not(.torus-keep-dark):not(.torus-keep-dark *),
+html.light .text-rose-400:not(.torus-keep-dark):not(.torus-keep-dark *) {
   color: #be123c !important;
 }
 
-html.light .text-sky-300,
-html.light .text-sky-400 {
+html.light .text-sky-300:not(.torus-keep-dark):not(.torus-keep-dark *),
+html.light .text-sky-400:not(.torus-keep-dark):not(.torus-keep-dark *) {
   color: #0369a1 !important;
 }
 
-html.light .text-violet-300,
-html.light .text-violet-400 {
+html.light .text-violet-300:not(.torus-keep-dark):not(.torus-keep-dark *),
+html.light .text-violet-400:not(.torus-keep-dark):not(.torus-keep-dark *) {
   color: #6d28d9 !important;
 }
 
@@ -190,15 +189,12 @@ html.light .placeholder-zinc-600::placeholder {
   color: #9ca3af !important;
 }
 
-/* Preserve dark tooltip/spotlight elements in light mode when explicitly marked */
+/* Preserve dark tooltip/toast/spotlight elements in both light and dark modes */
+.torus-keep-dark,
 html.light .torus-keep-dark {
   background-color: #18181b !important;
   color: #ffffff !important;
-  border-color: rgba(255, 255, 255, 0.12) !important;
-}
-
-html.light .torus-keep-dark * {
-  color: inherit;
+  border-color: rgba(255, 255, 255, 0.14) !important;
 }
 
 /* ============================================================================
@@ -319,6 +315,11 @@ html.light .torus-keep-dark * {
   #printable-gst-invoice,
   #printable-gst-invoice * {
     visibility: visible !important;
+  }
+
+  #printable-gst-invoice .bg-zinc-100 {
+    background-color: #f4f4f5 !important;
+    color: #3f3f46 !important;
   }
 
   #printable-gst-invoice {

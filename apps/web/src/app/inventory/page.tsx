@@ -607,8 +607,8 @@ export default function InventoryPage() {
 
       {/* New Product Modal */}
       {newProdOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px] overflow-y-auto">
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
             <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
               <h2 className="text-sm font-semibold text-zinc-100">New Inventory Product</h2>
               <button
@@ -663,7 +663,7 @@ export default function InventoryPage() {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-zinc-300 mb-1">MRP Incl. GST (₹)</label>
                   <input

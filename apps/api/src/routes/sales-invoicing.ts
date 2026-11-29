@@ -5,6 +5,7 @@ import {
   extractInclusiveGst,
   resolveGstForProduct,
   roundMoney,
+  roundQty,
   type SalesOrderLine,
 } from '@torus/shared';
 import type { AppBindings, AppRouteContext } from './context.js';
@@ -12,9 +13,16 @@ import type { AppBindings, AppRouteContext } from './context.js';
 async function buildGstOrderLines(
   db: DbAdapter,
   rawItems: Array<{ sku_id: number; qty: number }>
-): Promise<SalesOrderLine[]> {
+): Promise<{ lines: SalesOrderLine[]; invalidCount: number }> {
   const lines: SalesOrderLine[] = [];
+  let invalidCount = 0;
   for (const ri of rawItems) {
+    const skuId = Number(ri?.sku_id);
+    const rawQty = Number(ri?.qty);
+    if (!Number.isInteger(skuId) || skuId <= 0 || !Number.isFinite(rawQty) || rawQty <= 0) {
+      invalidCount++;
+      continue;
+    }
     const sku = await db.get<{
       id: number;
       name: string;
@@ -24,10 +32,17 @@ async function buildGstOrderLines(
       gst_rate?: number | null;
       hsn_code?: string | null;
     }>('SELECT id, name, category, base_unit, selling_price, gst_rate, hsn_code FROM skus WHERE id = ?', [
-      ri.sku_id,
+      skuId,
     ]);
-    if (!sku) continue;
-    const qty = Math.max(1, Number(ri.qty || 1));
+    if (!sku) {
+      invalidCount++;
+      continue;
+    }
+    const qty = roundQty(rawQty);
+    if (!Number.isFinite(qty) || qty <= 0) {
+      invalidCount++;
+      continue;
+    }
     const grossTotal = roundMoney(qty * Number(sku.selling_price));
     const gstRule = resolveGstForProduct(sku.category, sku.name);
     const hasCustomHsn = Boolean(sku.hsn_code && String(sku.hsn_code).trim().length > 0);
@@ -52,7 +67,7 @@ async function buildGstOrderLines(
       sgst_amount: gstSplit.sgstAmount,
     });
   }
-  return lines;
+  return { lines, invalidCount };
 }
 
 export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
@@ -66,10 +81,13 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
       items?: Array<{ sku_id: number; qty: number }>;
       notes?: string;
     };
-    const rawItems = body.items ?? [];
+    const rawItems = Array.isArray(body.items) ? body.items : [];
     if (rawItems.length === 0) return c.json({ error: 'Add at least one line item.' }, 400);
 
-    const lines = await buildGstOrderLines(db, rawItems);
+    const { lines, invalidCount } = await buildGstOrderLines(db, rawItems);
+    if (invalidCount > 0 || lines.length === 0) {
+      return c.json({ error: 'Invalid or unknown SKU in order items.' }, 400);
+    }
     const subtotal = roundMoney(lines.reduce((s, l) => s + (l.taxable_value ?? l.line_total), 0));
     const totalAmount = roundMoney(lines.reduce((s, l) => s + l.line_total, 0));
     const taxAmount = roundMoney(totalAmount - subtotal);
@@ -104,31 +122,67 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
     const traceId = `so_confirm_${id}_${Date.now()}`;
 
     const items = JSON.parse(String(order.items_json || '[]')) as SalesOrderLine[];
+    const shortfalls: Array<{
+      sku_id: number;
+      sku_name: string;
+      requested: number;
+      actual_deducted: number;
+      shortfall: number;
+      unit: string;
+    }> = [];
+
     for (const item of items) {
-      await mcp.callTool(
+      const dedRes = await mcp.callTool<{
+        actual_deducted: number;
+        shortfall: number;
+        base_unit?: string;
+      }>(
         'inventory_mcp',
         'deduct_stock_fefo',
         { sku_id: item.sku_id, quantity: item.qty, unit: item.unit, prefer_newest_batch: false },
         { traceId, mode: aiStatus.mode }
       );
-      await db.run(
-        `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
-         VALUES (?, 'delivery', ?, ?, ?, 'Main Store', ?, ?)`,
-        [
-          String(order.order_number),
-          item.sku_id,
-          item.sku_name,
-          -item.qty,
-          String(order.customer_name),
-          'Sales Order confirmed',
-        ]
-      );
+      const actualDeducted = roundQty(Number(dedRes.data?.actual_deducted ?? 0));
+      const shortfall = roundQty(Number(dedRes.data?.shortfall ?? 0));
+
+      if (actualDeducted > 0) {
+        await db.run(
+          `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+           VALUES (?, 'delivery', ?, ?, ?, 'Main Store', ?, ?)`,
+          [
+            String(order.order_number),
+            item.sku_id,
+            item.sku_name,
+            -actualDeducted,
+            String(order.customer_name),
+            shortfall > 0
+              ? `Sales Order confirmed (partial: ${actualDeducted}/${item.qty}, short ${shortfall})`
+              : 'Sales Order confirmed',
+          ]
+        );
+      }
+
+      if (shortfall > 0) {
+        shortfalls.push({
+          sku_id: item.sku_id,
+          sku_name: item.sku_name,
+          requested: item.qty,
+          actual_deducted: actualDeducted,
+          shortfall,
+          unit: dedRes.data?.base_unit || item.unit,
+        });
+      }
     }
 
     await db.run("UPDATE sales_orders SET status = 'confirmed' WHERE id = ?", [id]);
+    const shortfallNote =
+      shortfalls.length > 0
+        ? ` (shortfall: ${shortfalls.map((s) => `${s.sku_name} short by ${s.shortfall} ${s.unit}`).join(', ')})`
+        : '';
     return c.json({
       ok: true,
-      summary: `Confirmed ${order.order_number} and deducted FEFO inventory via inventory_mcp`,
+      ...(shortfalls.length > 0 ? { shortfalls } : {}),
+      summary: `Confirmed ${order.order_number} and deducted FEFO inventory via inventory_mcp${shortfallNote}`,
     });
   });
 
@@ -137,6 +191,21 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
     const id = Number(c.req.param('id'));
     const order = await db.get<Record<string, unknown>>('SELECT * FROM sales_orders WHERE id = ?', [id]);
     if (!order) return c.json({ error: 'Sales order not found' }, 404);
+
+    const existingInvoice = await db.get<{ id: number; invoice_number: string }>(
+      'SELECT id, invoice_number FROM invoices WHERE sales_order_id = ?',
+      [id]
+    );
+    if (existingInvoice) {
+      return c.json(
+        {
+          error: 'An invoice already exists for this sales order.',
+          id: Number(existingInvoice.id),
+          invoice_number: String(existingInvoice.invoice_number),
+        },
+        409
+      );
+    }
 
     const invNo = `INV-2026-${Math.floor(100 + Math.random() * 899)}`;
     const subtotal = roundMoney(Number(order.subtotal));
@@ -173,11 +242,13 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
       due_days?: number;
       deduct_stock?: boolean;
     };
-    const rawItems = body.items ?? [];
+    const rawItems = Array.isArray(body.items) ? body.items : [];
     if (rawItems.length === 0) return c.json({ error: 'Add at least one product to invoice.' }, 400);
 
-    const lines = await buildGstOrderLines(db, rawItems);
-    if (lines.length === 0) return c.json({ error: 'No valid products found.' }, 400);
+    const { lines, invalidCount } = await buildGstOrderLines(db, rawItems);
+    if (invalidCount > 0 || lines.length === 0) {
+      return c.json({ error: 'Invalid or unknown SKU in invoice items.' }, 400);
+    }
 
     const subtotal = roundMoney(lines.reduce((s, l) => s + (l.taxable_value ?? l.line_total), 0));
     const cgst = roundMoney(lines.reduce((s, l) => s + (l.cgst_amount ?? 0), 0));
@@ -232,11 +303,6 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
 
     const total = roundMoney(Number(inv.total_amount));
     const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
-    await db.run("UPDATE invoices SET status = 'paid', amount_paid = ?, paid_at = ? WHERE id = ?", [
-      total,
-      nowIso,
-      id,
-    ]);
 
     const aiStatus = ctx.getAiStatus(c);
     const mcp = ctx.getMcp(db);
@@ -245,7 +311,8 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
       'create_bill_entry',
       {
         tx_type: txType,
-        customer_id: inv.customer_id !== null ? Number(inv.customer_id) : null,
+        customer_id:
+          inv.customer_id !== null && inv.customer_id !== undefined ? Number(inv.customer_id) : null,
         customer_name: String(inv.customer_name),
         summary: `Invoice ${inv.invoice_number} paid by ${inv.customer_name} (via ${paymentMethod})`,
         items: JSON.parse(String(inv.items_json || '[]')),
@@ -253,6 +320,12 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
       },
       { traceId: `inv_pay_${id}_${Date.now()}`, mode: aiStatus.mode }
     );
+
+    await db.run("UPDATE invoices SET status = 'paid', amount_paid = ?, paid_at = ? WHERE id = ?", [
+      total,
+      nowIso,
+      id,
+    ]);
 
     return c.json({
       ok: true,

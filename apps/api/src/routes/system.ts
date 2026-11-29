@@ -404,7 +404,8 @@ export function createSystemRoutes(ctx: AppRouteContext) {
       })(),
       confidence_flags: (() => {
         try {
-          return JSON.parse(String(r.confidence_flags_json));
+          const parsed = JSON.parse(String(r.confidence_flags_json));
+          return Array.isArray(parsed) ? parsed : [];
         } catch {
           return [];
         }
