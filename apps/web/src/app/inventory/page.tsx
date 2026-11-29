@@ -292,8 +292,8 @@ export default function InventoryPage() {
       </div>
 
       {/* Filter & Search Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-nowrap items-center gap-1 overflow-x-auto max-w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {[
             { id: 'all', label: `All (${skus.length})` },
             { id: 'expiring', label: `Expiring Soon (${summary.expiring})` },
@@ -306,7 +306,7 @@ export default function InventoryPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as InventoryTab)}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition-colors cursor-pointer ${
                 activeTab === tab.id
                   ? 'bg-[var(--bg-active-nav)] text-[var(--text-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -318,7 +318,7 @@ export default function InventoryPage() {
         </div>
 
         {activeTab !== 'receipts' && activeTab !== 'moves' && (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
@@ -334,7 +334,7 @@ export default function InventoryPage() {
               ))}
             </select>
 
-            <div className="relative flex-1 sm:w-56">
+            <div className="relative flex-1 sm:w-48 2xl:w-56">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 type="text"
