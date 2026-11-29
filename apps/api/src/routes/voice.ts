@@ -929,7 +929,23 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
         sarvamApiKeys: settings.sarvamKeys,
       });
 
-      return c.json({ parsed, trace: inv.trace });
+      return c.json({
+        parsed,
+        ocrMeta: {
+          defaultProvider: 'sarvam_ocr',
+          fallbackProvider: 'gemini_vision',
+          providerUsed: parsed.ocr_provider_used ?? 'demo_parser',
+          fallbackUsed: Boolean(parsed.ocr_fallback_used),
+          fallbackReason: parsed.ocr_fallback_reason,
+          attempts: parsed.ocr_attempts ?? [],
+        },
+        trace: {
+          ...inv.trace,
+          resultSummary: `${inv.trace.resultSummary} · OCR: ${parsed.ocr_provider_used ?? parsed.source_mode}${
+            parsed.ocr_fallback_used ? ' (fallback)' : ''
+          }`,
+        },
+      });
     } catch (err) {
       return c.json(
         {
@@ -982,6 +998,19 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
         ...(i.expiry_date ? { expiry_date: String(i.expiry_date).trim() } : {}),
         ...(i.notes ? { notes: String(i.notes).trim() } : {}),
       }));
+
+    // Enforce product category for newly created supplier-bill products so GST is calculated accurately
+    const missingCategoryItem = normalizedItems.find(
+      (i) => i.create_if_missing && (!i.sku_id || i.sku_id <= 0) && !i.category
+    );
+    if (missingCategoryItem) {
+      return c.json(
+        {
+          error: `Product category is required for new product "${missingCategoryItem.sku_name || 'item'}" so GST can be calculated accurately.`,
+        },
+        400
+      );
+    }
 
     const res = await mcp.callTool<{
       invoice_no: string;

@@ -1,11 +1,15 @@
 import {
   addDaysIso,
   CATEGORY_SHELF_LIFE_DEFAULTS,
+  matchProductAgainstCatalog,
   normalizeIndianUnit,
+  resolveGstForProduct,
   roundMoney,
   roundQty,
+  SKU_AUTO_MATCH_THRESHOLD,
   type OcrBillLineItem,
   type OcrBillParseResult,
+  type OcrProviderAttempt,
   type SkuRecord,
 } from '@torus/shared';
 import {
@@ -160,46 +164,80 @@ export function normalizeExpiryDate(
   return { expiryDate: addDaysIso(shelfLifeDays), expirySource: 'default_shelf_life' };
 }
 
-function findMatchingSku(
+function resolveCatalogMatch(
   skus: SkuRecord[],
   candidateId: number | null | undefined,
   candidateNames: Array<string | undefined>
-): SkuRecord | null {
+): {
+  matchedSku: SkuRecord | null;
+  matchSimilarity: number;
+  suggestedSku: SkuRecord | null;
+  suggestedSimilarity: number;
+} {
+  const cleanNames = candidateNames
+    .map((n) => (n || '').trim())
+    .filter((n) => n.length > 0);
+
+  let bestSuggestion: { sku: SkuRecord; similarity: number } | null = null;
+
+  for (const name of cleanNames) {
+    const res = matchProductAgainstCatalog(name, skus, SKU_AUTO_MATCH_THRESHOLD);
+    if (res.autoMatchedSku) {
+      return {
+        matchedSku: res.autoMatchedSku,
+        matchSimilarity: res.matchSimilarity,
+        suggestedSku: null,
+        suggestedSimilarity: 0,
+      };
+    }
+    if (
+      res.suggestedSku &&
+      (!bestSuggestion || res.suggestedSimilarity > bestSuggestion.similarity)
+    ) {
+      bestSuggestion = {
+        sku: res.suggestedSku,
+        similarity: res.suggestedSimilarity,
+      };
+    }
+  }
+
+  // If the vision model returned a candidateId directly, only auto-link if no name was supplied
+  // or if it is the exact suggested match at >= 98%; otherwise surface it as a suggestion.
   if (candidateId && Number(candidateId) > 0) {
     const byId = skus.find((s) => s.id === Number(candidateId));
-    if (byId) return byId;
-  }
-  for (const rawName of candidateNames) {
-    const q = (rawName || '').trim().toLowerCase();
-    if (!q) continue;
-    const exact = skus.find(
-      (s) =>
-        s.name.toLowerCase() === q ||
-        s.sku_code.toLowerCase() === q ||
-        s.hinglish_aliases.some((a) => a.toLowerCase() === q)
-    );
-    if (exact) return exact;
-
-    const tokens = q
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter((t) => t.length >= 3);
-    if (tokens.length === 0) continue;
-    let best: { sku: SkuRecord; score: number } | null = null;
-    for (const s of skus) {
-      const target = `${s.name} ${s.hinglish_aliases.join(' ')}`.toLowerCase();
-      let hits = 0;
-      for (const tok of tokens) {
-        if (target.includes(tok)) hits++;
+    if (byId) {
+      if (cleanNames.length === 0) {
+        return {
+          matchedSku: byId,
+          matchSimilarity: 1,
+          suggestedSku: null,
+          suggestedSimilarity: 0,
+        };
       }
-      const score = hits / tokens.length;
-      if (score >= 0.5 && (!best || score > best.score)) {
-        best = { sku: s, score };
+      const idCheck = matchProductAgainstCatalog(cleanNames[0], [byId], SKU_AUTO_MATCH_THRESHOLD);
+      if (idCheck.autoMatchedSku) {
+        return {
+          matchedSku: byId,
+          matchSimilarity: idCheck.matchSimilarity,
+          suggestedSku: null,
+          suggestedSimilarity: 0,
+        };
+      }
+      if (!bestSuggestion || idCheck.suggestedSimilarity > bestSuggestion.similarity) {
+        bestSuggestion = {
+          sku: byId,
+          similarity: Math.max(0.5, idCheck.suggestedSimilarity || idCheck.matchSimilarity),
+        };
       }
     }
-    if (best) return best.sku;
   }
-  return null;
+
+  return {
+    matchedSku: null,
+    matchSimilarity: bestSuggestion?.similarity ?? 0,
+    suggestedSku: bestSuggestion?.sku ?? null,
+    suggestedSimilarity: bestSuggestion?.similarity ?? 0,
+  };
 }
 
 export interface SampleBillMeta {
@@ -577,11 +615,12 @@ ${skuCatalog}`;
 
         const rawItems = Array.isArray(parsedJson.items) ? parsedJson.items : [];
         const normalizedItems: OcrBillLineItem[] = rawItems.map((it, idx) => {
-          const matchedSku = findMatchingSku(options.skus, it.matched_sku_id, [
+          const matchResult = resolveCatalogMatch(options.skus, it.matched_sku_id, [
             it.matched_sku_name,
             it.new_product_name,
             it.raw_text,
           ]);
+          const matchedSku = matchResult.matchedSku;
 
           const rawQty = Math.max(0.01, Number(it.qty || 1));
           const rawUnit = String(it.unit || matchedSku?.base_unit || 'pack').trim();
@@ -632,13 +671,22 @@ ${skuCatalog}`;
           if (expirySource === 'default_shelf_life' && !flags.some((f) => /expiry|shelf/i.test(f))) {
             flags.push(`Expiry not printed — applied +${shelfDays}d shelf-life rule`);
           }
-          if (!matchedSku && !flags.some((f) => /new sku|catalog/i.test(f))) {
-            flags.push('New product not in store catalog — will auto-create SKU on commit');
+          if (!matchedSku && !flags.some((f) => /new sku|catalog|match/i.test(f))) {
+            flags.push(
+              matchResult.suggestedSku
+                ? `Below 98% catalog match (${Math.round(matchResult.suggestedSimilarity * 100)}%) — review suggestion or select category to create new product`
+                : 'New product not in store catalog — select Product Category for accurate GST'
+            );
           }
 
           const displayName =
             matchedSku?.name ||
             (it.new_product_name || it.matched_sku_name || it.raw_text || 'Scanned Product').trim();
+          const gstMeta = matchedSku
+            ? { gst_rate: matchedSku.gst_rate, hsn_code: matchedSku.hsn_code }
+            : it.category
+              ? resolveGstForProduct(String(it.category), displayName)
+              : null;
 
           return {
             temp_id: `gv_${idx + 1}_${Date.now().toString().slice(-4)}`,
@@ -647,9 +695,12 @@ ${skuCatalog}`;
             matched_sku_name: displayName,
             ...(!matchedSku ? { new_product_name: displayName } : {}),
             ...(sellingPrice !== undefined ? { selling_price: sellingPrice } : {}),
-            ...(it.category || matchedSku?.category
-              ? { category: String(matchedSku?.category || it.category) }
-              : {}),
+            ...(matchedSku?.category ? { category: matchedSku.category } : { category: '' }),
+            ...(gstMeta ? { gst_rate: gstMeta.gst_rate, hsn_code: gstMeta.hsn_code } : {}),
+            match_similarity: matchResult.matchSimilarity,
+            suggested_sku_id: matchResult.suggestedSku?.id ?? null,
+            suggested_sku_name: matchResult.suggestedSku?.name ?? null,
+            suggested_similarity: matchResult.suggestedSimilarity,
             qty,
             unit: unitConv.baseUnit,
             converted_base_qty: qty,
@@ -710,26 +761,38 @@ export async function parseSupplierBill(options: {
   sarvamApiKeys?: string[];
 }): Promise<OcrBillParseResult> {
   if (options.sampleId) {
-    return buildSampleBillResult(options.sampleId, options.skus);
+    const sample = buildSampleBillResult(options.sampleId, options.skus);
+    return {
+      ...sample,
+      ocr_provider_used: 'demo_parser',
+      ocr_fallback_used: false,
+      ocr_attempts: [{ provider: 'demo_parser', status: 'ok', latencyMs: 0 }],
+    };
   }
 
-  // 1. Primary Live OCR: Sarvam Vision 2.1 Document AI (best for Indian bills, handwriting & 22 Indian languages)
+  // 1. Primary Live OCR: Sarvam Vision 2.1 Document AI (default for Indian bills, handwriting & 22 Indian languages)
   const sarvamPool = parseKeyPool(options.sarvamApiKey, options.sarvamApiKeys);
   const geminiPool = parseKeyPool(options.geminiApiKey, options.geminiApiKeys);
+  const attempts: OcrProviderAttempt[] = [];
   let sarvamPartialResult: OcrBillParseResult | null = null;
+  let sarvamFallbackReason = '';
 
   if (sarvamPool.length > 0 && options.imageBase64) {
+    const sarvamStart = Date.now();
     const liveResult = await extractBillWithSarvamExtract(
       options.imageBase64,
       options.mimeType || 'image/jpeg',
       options.skus,
       sarvamPool
     );
+    const sarvamMs = Date.now() - sarvamStart;
     if (liveResult) {
       const normalizedSarvam: OcrBillParseResult = {
         ...liveResult,
         document_type: liveResult.document_type ?? 'supplier_bill',
         ocr_engine: liveResult.ocr_engine ?? 'Sarvam Vision 2.1 OCR',
+        ocr_provider_used: 'sarvam_ocr',
+        ocr_fallback_used: false,
         raw_text:
           liveResult.raw_text ?? liveResult.items.map((item) => item.raw_text).join('\n'),
         assistant_suggestion:
@@ -738,15 +801,43 @@ export async function parseSupplierBill(options: {
       };
       // If Sarvam extracted structured items OR no Gemini fallback key exists, return Sarvam immediately
       if (normalizedSarvam.items.length > 0 || geminiPool.length === 0) {
-        return normalizedSarvam;
+        attempts.push({ provider: 'sarvam_ocr', status: 'ok', latencyMs: sarvamMs });
+        return {
+          ...normalizedSarvam,
+          ocr_attempts: attempts,
+        };
       }
       // Keep Sarvam's raw text in case Gemini Vision fallback fails
+      sarvamFallbackReason = 'Sarvam OCR returned no structured line items';
+      attempts.push({
+        provider: 'sarvam_ocr',
+        status: 'failed',
+        reason: sarvamFallbackReason,
+        latencyMs: sarvamMs,
+      });
       sarvamPartialResult = normalizedSarvam;
+    } else {
+      sarvamFallbackReason = 'Sarvam OCR unavailable or timed out';
+      attempts.push({
+        provider: 'sarvam_ocr',
+        status: 'failed',
+        reason: sarvamFallbackReason,
+        latencyMs: sarvamMs,
+      });
     }
+  } else if (options.imageBase64) {
+    sarvamFallbackReason = 'Sarvam OCR API key not configured';
+    attempts.push({
+      provider: 'sarvam_ocr',
+      status: 'skipped',
+      reason: sarvamFallbackReason,
+      latencyMs: 0,
+    });
   }
 
   // 2. Fallback Live Multimodal OCR: Gemini Vision (excels at product labels, new SKUs & structured JSON)
   if (geminiPool.length > 0 && options.imageBase64) {
+    const geminiStart = Date.now();
     const visionResult = await extractDocumentWithGeminiVision({
       imageBase64: options.imageBase64,
       mimeType: options.mimeType,
@@ -755,16 +846,35 @@ export async function parseSupplierBill(options: {
       geminiApiKeys: geminiPool,
       geminiModel: options.geminiModel,
     });
+    const geminiMs = Date.now() - geminiStart;
     if (visionResult) {
+      attempts.push({ provider: 'gemini_vision', status: 'ok', latencyMs: geminiMs });
       if (sarvamPartialResult?.raw_text && !visionResult.raw_text) {
         visionResult.raw_text = sarvamPartialResult.raw_text;
       }
-      return visionResult;
+      return {
+        ...visionResult,
+        ocr_provider_used: 'gemini_vision',
+        ocr_fallback_used: true,
+        ocr_fallback_reason: sarvamFallbackReason || 'Fell back to Gemini Vision',
+        ocr_attempts: attempts,
+      };
     }
+    attempts.push({
+      provider: 'gemini_vision',
+      status: 'failed',
+      reason: 'Gemini Vision failed or timed out',
+      latencyMs: geminiMs,
+    });
   }
 
   if (sarvamPartialResult) {
-    return sarvamPartialResult;
+    return {
+      ...sarvamPartialResult,
+      ocr_provider_used: 'sarvam_ocr',
+      ocr_fallback_used: false,
+      ocr_attempts: attempts,
+    };
   }
 
   if (options.imageBase64?.trim() && (sarvamPool.length > 0 || geminiPool.length > 0)) {
@@ -774,18 +884,25 @@ export async function parseSupplierBill(options: {
   }
 
   // 3. Final Demo Fallback when no live AI key succeeded
+  attempts.push({ provider: 'demo_parser', status: 'ok', latencyMs: 0 });
   const fname = (options.filename || '').toLowerCase();
   if (fname.includes('staple') || fname.includes('ganesh') || fname.includes('atta') || fname.includes('oil')) {
     const sample2 = buildSampleBillResult('sample-bill-2', options.skus);
     sample2.ocr_engine = 'Demo Bill Parser (No AI Key)';
+    sample2.ocr_provider_used = 'demo_parser';
+    sample2.ocr_fallback_used = false;
+    sample2.ocr_attempts = attempts;
     sample2.items[0]?.amber_flags.push(
-      'Demo fallback active — add a Gemini or Sarvam API key in Settings for live Vision OCR'
+      'Demo fallback active — add a Sarvam or Gemini API key in Settings for live Vision OCR'
     );
     return sample2;
   }
 
   const base = buildSampleBillResult('sample-bill-1', options.skus);
   base.ocr_engine = 'Demo Bill Parser (No AI Key)';
+  base.ocr_provider_used = 'demo_parser';
+  base.ocr_fallback_used = false;
+  base.ocr_attempts = attempts;
   const maggi = options.skus.find((s) => s.sku_code === 'NOD-MAG-70G');
   if (options.imageBase64) {
     base.invoice_no = `UPL-${Math.floor(1000 + Math.random() * 9000)}`;

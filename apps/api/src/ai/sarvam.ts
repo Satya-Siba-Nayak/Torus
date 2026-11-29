@@ -1,5 +1,11 @@
 import type { OcrBillLineItem, OcrBillParseResult, SkuRecord } from '@torus/shared';
-import { addDaysIso, CATEGORY_SHELF_LIFE_DEFAULTS, roundMoney } from '@torus/shared';
+import {
+  addDaysIso,
+  CATEGORY_SHELF_LIFE_DEFAULTS,
+  matchProductAgainstCatalog,
+  roundMoney,
+  SKU_AUTO_MATCH_THRESHOLD,
+} from '@torus/shared';
 import {
   formatHttpFailureReason,
   getRotatedKeyOrder,
@@ -454,44 +460,84 @@ export async function extractBillWithSarvamExtract(
     const parsedItems: OcrBillLineItem[] = [];
 
     for (const line of lines) {
-      const lower = line.toLowerCase();
-      const matched = skus.find(
-        (s) =>
-          lower.includes(s.name.toLowerCase().split(' ')[0]) ||
-          s.hinglish_aliases.some((a) => a.length >= 4 && lower.includes(a.toLowerCase()))
+      // Extract clean product name candidate (left-most table cell or text before qty/price/expiry markers)
+      const primaryCell = line.split('|')[0]?.trim() || line;
+      const candidateName = primaryCell
+        .replace(/(?:exp(?:iry)?|bb|best\s*before|use\s*by)[:\s-]*.*$/i, '')
+        .replace(/(?:@|₹|rs\.?|mrp)\s*\d+(?:\.\d+)?.*$/i, '')
+        .replace(/[-–—]\s*\d+(?:\.\d+)?\s*(?:pcs|pc|pack|packs|pkt|pouch|pouches|kg|g|l|ltr|bag|bags|loaf|loaves|crate|peti|box|tray)\b.*$/i, '')
+        .trim();
+
+      if (candidateName.length < 3 || /^(?:item|product|description|qty|quantity|rate|amount|total|subtotal|gst|cgst|sgst|invoice|date|bill)\b/i.test(candidateName)) {
+        continue;
+      }
+
+      const matchResult = matchProductAgainstCatalog(
+        candidateName,
+        skus,
+        SKU_AUTO_MATCH_THRESHOLD
       );
-      if (!matched) continue;
+      const matched = matchResult.autoMatchedSku;
 
       const qtyMatch = line.match(
-        /\b(\d+(?:\.\d+)?)\s*(pcs|pc|pack|packs|pkt|pouch|pouches|kg|g|l|ltr|bag|bags|loaf|loaves|crate|peti|box|tray)?\b/i
+        /\b(\d+(?:\.\d+)?)\s*(pcs|pc|pack|packs|pkt|pouch|pouches|kg|g|l|ltr|bag|bags|loaf|loaves|crate|peti|box|tray)\b/i
       );
-      const qty = qtyMatch && Number(qtyMatch[1]) > 0 ? Number(qtyMatch[1]) : matched.reorder_qty;
-
       const priceMatch = line.match(/(?:@|₹|rs\.?|mrp)\s*(\d+(?:\.\d+)?)/i);
+
+      // Skip non-item lines unless they matched/suggested a SKU or contain explicit qty/price
+      if (!matched && !matchResult.suggestedSku && !qtyMatch && !priceMatch) {
+        continue;
+      }
+
+      const qty =
+        qtyMatch && Number(qtyMatch[1]) > 0
+          ? Number(qtyMatch[1])
+          : matched?.reorder_qty ?? 1;
       const unitCost =
-        priceMatch && Number(priceMatch[1]) > 0 ? Number(priceMatch[1]) : matched.cost_price;
+        priceMatch && Number(priceMatch[1]) > 0
+          ? Number(priceMatch[1])
+          : matched?.cost_price ?? 0;
 
       const lineExpiry = extractPrintedExpiryIso(line) || globalExpiry;
-      const shelfDays =
-        matched.default_shelf_life_days || CATEGORY_SHELF_LIFE_DEFAULTS[matched.category] || 180;
+      const shelfDays = matched
+        ? matched.default_shelf_life_days || CATEGORY_SHELF_LIFE_DEFAULTS[matched.category] || 180
+        : 180;
+      const unit = matched?.base_unit || qtyMatch?.[2]?.toLowerCase() || 'pack';
+
+      const flags: string[] = [];
+      if (!lineExpiry) {
+        flags.push(`Expiry date not printed on bill — auto-set +${shelfDays}d shelf-life rule`);
+      }
+      if (!matched) {
+        flags.push(
+          matchResult.suggestedSku
+            ? `Below 98% catalog match (${Math.round(matchResult.suggestedSimilarity * 100)}%) — review suggestion or select category to create new product`
+            : 'New product not in store catalog — select Product Category for accurate GST'
+        );
+      }
 
       parsedItems.push({
-        temp_id: `sarvam_${matched.id}_${parsedItems.length}`,
+        temp_id: `sarvam_${matched?.id ?? 'new'}_${parsedItems.length}`,
         raw_text: line,
-        matched_sku_id: matched.id,
-        matched_sku_name: matched.name,
+        matched_sku_id: matched ? matched.id : null,
+        matched_sku_name: matched ? matched.name : candidateName,
+        ...(!matched ? { new_product_name: candidateName } : {}),
+        category: matched ? matched.category : '',
+        ...(matched ? { gst_rate: matched.gst_rate, hsn_code: matched.hsn_code } : {}),
+        match_similarity: matchResult.matchSimilarity,
+        suggested_sku_id: matchResult.suggestedSku?.id ?? null,
+        suggested_sku_name: matchResult.suggestedSku?.name ?? null,
+        suggested_similarity: matchResult.suggestedSimilarity,
         qty,
-        unit: matched.base_unit,
+        unit,
         converted_base_qty: qty,
-        base_unit: matched.base_unit,
+        base_unit: unit,
         unit_cost: roundMoney(unitCost),
         line_total: roundMoney(qty * unitCost),
         expiry_date: lineExpiry || addDaysIso(shelfDays),
         expiry_source: lineExpiry ? 'printed' : 'default_shelf_life',
-        amber_flags: lineExpiry
-          ? []
-          : [`Expiry date not printed on bill — auto-set +${shelfDays}d shelf-life rule`],
-        confidence: 0.91,
+        amber_flags: flags,
+        confidence: matched ? 0.94 : 0.8,
       });
     }
 

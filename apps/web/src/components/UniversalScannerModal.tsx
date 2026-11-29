@@ -18,6 +18,10 @@ import {
   X,
 } from 'lucide-react';
 import type { OcrBillLineItem, OcrBillParseResult } from '@torus/shared';
+import {
+  BillItemInlineMatchControls,
+  OcrProviderBadge,
+} from '@/components/BillItemMatchCard';
 import { useShop } from '@/components/ShopProvider';
 import {
   commitBillBatches,
@@ -26,6 +30,14 @@ import {
   type CommittedBatchInfo,
   type SampleBillMeta,
 } from '@/lib/api';
+import { BILLS_SCANNER_TRANSLATIONS } from '@/lib/bills-i18n';
+import {
+  loadMcpUiLang,
+  MCP_UI_LANG_EVENT,
+  MCP_UI_LANG_OPTIONS,
+  saveMcpUiLang,
+  type McpUiLang,
+} from '@/lib/mcp-trace-i18n';
 
 type ExtendedOcrResult = OcrBillParseResult & {
   raw_text?: string;
@@ -57,6 +69,7 @@ export function UniversalScannerModal() {
   const skus = dashboard?.skus ?? [];
   const sampleBills = dashboard?.sampleBills ?? [];
 
+  const [lang, setLang] = useState<McpUiLang>('en');
   const [parsing, setParsing] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [sendingToAi, setSendingToAi] = useState(false);
@@ -65,9 +78,23 @@ export function UniversalScannerModal() {
   const [items, setItems] = useState<ExtendedOcrItem[]>([]);
   const [assistantPrompt, setAssistantPrompt] = useState('');
   const [showRawText, setShowRawText] = useState(false);
+  const [highlightMissingCategory, setHighlightMissingCategory] = useState(false);
 
   const cameraRef = useRef<HTMLInputElement | null>(null);
   const uploadRef = useRef<HTMLInputElement | null>(null);
+
+  const t = BILLS_SCANNER_TRANSLATIONS[lang];
+
+  useEffect(() => {
+    const syncLang = () => setLang(loadMcpUiLang());
+    syncLang();
+    window.addEventListener(MCP_UI_LANG_EVENT, syncLang);
+    window.addEventListener('storage', syncLang);
+    return () => {
+      window.removeEventListener(MCP_UI_LANG_EVENT, syncLang);
+      window.removeEventListener('storage', syncLang);
+    };
+  }, []);
 
   useEffect(() => {
     if (!scannerOpen) {
@@ -79,6 +106,7 @@ export function UniversalScannerModal() {
       setPreviewImg(null);
       setAssistantPrompt('');
       setShowRawText(false);
+      setHighlightMissingCategory(false);
     }
   }, [scannerOpen]);
 
@@ -155,6 +183,16 @@ export function UniversalScannerModal() {
 
   const handleCommitToInventory = async () => {
     if (!parsed || items.length === 0) return;
+
+    const missingCategory = items.some(
+      (i) => Number(i.qty) > 0 && !i.matched_sku_id && !(i.category || '').trim()
+    );
+    if (missingCategory) {
+      setHighlightMissingCategory(true);
+      showToast(t.categoryRequiredToast);
+      return;
+    }
+
     setCommitting(true);
     try {
       const payloadItems = items
@@ -165,7 +203,7 @@ export function UniversalScannerModal() {
             sku_id: i.matched_sku_id ?? 0,
             create_if_missing: isNew,
             sku_name: i.new_product_name || i.matched_sku_name || i.raw_text,
-            category: i.category || 'Staples',
+            category: (i.category || '').trim() || undefined,
             base_unit: i.base_unit || i.unit || 'pack',
             selling_price: i.selling_price || Math.round(Number(i.unit_cost || 10) * 1.15),
             qty: Number(i.qty),
@@ -254,20 +292,47 @@ export function UniversalScannerModal() {
             </div>
             <div>
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                Universal Camera &amp; Bill OCR
+                {t.modalTitle}
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Snap bills, product labels, expiry dates, or notes → Add to Stock or send to Assistant
+                {t.modalSubtitle}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={closeScanner}
-            className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <div
+              className="inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5"
+              role="group"
+              aria-label="Language"
+            >
+              {MCP_UI_LANG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.code}
+                  type="button"
+                  onClick={() => {
+                    setLang(opt.code);
+                    saveMcpUiLang(opt.code);
+                  }}
+                  title={opt.nativeLabel}
+                  aria-pressed={lang === opt.code}
+                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                    lang === opt.code
+                      ? 'bg-[var(--accent-solid)] text-[var(--accent-contrast)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={closeScanner}
+              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         {/* Hidden Inputs */}
@@ -346,13 +411,13 @@ export function UniversalScannerModal() {
 
           {/* Scanning Spinner */}
           {parsing && (
-            <div className="flex flex-col items-center justify-center gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] py-10 text-center">
+            <div className="flex flex-col items-center justify-center gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] py-10 px-4 text-center">
               <Loader2 className="h-6 w-6 animate-spin text-emerald-500" />
               <div className="text-xs font-medium text-[var(--text-primary)]">
-                Reading image with Vision OCR...
+                {t.scanningTitle}
               </div>
               <div className="text-[11px] text-[var(--text-muted)]">
-                Extracting products, quantities, MRP/costs, and printed expiry dates
+                {t.scanningSubtitle}
               </div>
             </div>
           )}
@@ -369,14 +434,12 @@ export function UniversalScannerModal() {
                     className="h-16 w-16 rounded-lg object-cover border border-[var(--border-hairline)] shrink-0"
                   />
                 )}
-                <div className="min-w-0 flex-1 space-y-1">
+                <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-xs font-semibold text-[var(--text-primary)]">
                       {parsed.supplier_name || 'Scanned Document'}
                     </span>
-                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-600 dark:text-emerald-300">
-                      {parsed.ocr_engine || parsed.source_mode}
-                    </span>
+                    <OcrProviderBadge parsed={parsed} labels={t} />
                     {parsed.document_type && (
                       <span className="rounded-full border border-[var(--border-hairline)] px-2 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
                         {parsed.document_type.replace('_', ' ')}
@@ -430,7 +493,11 @@ export function UniversalScannerModal() {
                             onChange={(e) => {
                               const raw = e.target.value;
                               if (!raw) {
-                                updateItem(idx, { matched_sku_id: null });
+                                updateItem(idx, {
+                                  matched_sku_id: null,
+                                  new_product_name: item.new_product_name || item.matched_sku_name || item.raw_text,
+                                  category: '',
+                                });
                                 return;
                               }
                               const nextId = Number(raw);
@@ -438,7 +505,12 @@ export function UniversalScannerModal() {
                               updateItem(idx, {
                                 matched_sku_id: nextId,
                                 matched_sku_name: found?.name ?? item.matched_sku_name,
+                                new_product_name: undefined,
+                                category: found?.category ?? item.category,
                                 base_unit: found?.base_unit ?? item.base_unit,
+                                gst_rate: found?.gst_rate,
+                                hsn_code: found?.hsn_code,
+                                match_similarity: 1,
                               });
                             }}
                             className="flex-1 min-w-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)]"
@@ -517,6 +589,14 @@ export function UniversalScannerModal() {
                             />
                           </div>
                         </div>
+
+                        <BillItemInlineMatchControls
+                          item={item}
+                          skus={skus}
+                          labels={t}
+                          highlightMissingCategory={highlightMissingCategory}
+                          onChange={(patch) => updateItem(idx, patch)}
+                        />
 
                         {item.amber_flags?.length > 0 && (
                           <div className="flex items-center gap-1.5 text-[10px] text-amber-600 dark:text-amber-300">

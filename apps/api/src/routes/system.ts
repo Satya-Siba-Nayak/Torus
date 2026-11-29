@@ -131,12 +131,24 @@ export function createSystemRoutes(ctx: AppRouteContext) {
   router.get('/api/health', async (c) => {
     const db = await ctx.getDb(c);
     const storeState = await db.getStoreState();
+    const ai = ctx.getAiStatus(c);
     return c.json({
       status: 'ok',
       runtime: db.dialect === 'd1' ? 'cloudflare_workers_d1' : 'docker_node_sqlite_wal',
       storeState,
       adminPinConfigured: Boolean(ctx.getAdminResetPin(c)),
-      ai: ctx.getAiStatus(c),
+      ai,
+      ocr: {
+        defaultProvider: 'sarvam_ocr',
+        fallbackProvider: 'gemini_vision',
+        activeProvider: ai.hasSarvamKey
+          ? 'sarvam_ocr'
+          : ai.hasGeminiKey
+            ? 'gemini_vision'
+            : 'demo_parser',
+        sarvamConfigured: ai.hasSarvamKey,
+        geminiConfigured: ai.hasGeminiKey,
+      },
       mcpEndpoints: {
         inventory: '/mcp/inventory',
         billing: '/mcp/billing',

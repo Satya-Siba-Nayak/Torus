@@ -211,11 +211,11 @@ export function computeAiStatus(settings: ResolvedAiSettings): AiModeStatus {
     ttsProvider: hasSarvamKey ? 'Sarvam Bulbul v4 Flash' : 'Browser SpeechSynthesis',
     ocrProvider:
       hasSarvamKey && hasGeminiKey
-        ? 'Sarvam Vision 2.1 OCR + Gemini Fallback'
+        ? 'Sarvam OCR (Default) + Gemini Vision Fallback'
         : hasSarvamKey
-          ? 'Sarvam Vision 2.1 OCR'
+          ? 'Sarvam OCR (Default)'
           : hasGeminiKey
-            ? 'Gemini Vision Multimodal'
+            ? 'Gemini Vision (Sarvam Fallback)'
             : 'Demo Bill Parser',
     llmProvider,
   };

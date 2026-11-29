@@ -290,6 +290,13 @@ export interface McpTraceEvent {
   transport: 'streamable_http' | 'worker_mcp_http';
 }
 
+export interface OcrProviderAttempt {
+  provider: 'sarvam_ocr' | 'gemini_vision' | 'demo_parser';
+  status: 'ok' | 'failed' | 'skipped';
+  reason?: string;
+  latencyMs: number;
+}
+
 export interface OcrBillLineItem {
   temp_id: string;
   raw_text: string;
@@ -298,6 +305,12 @@ export interface OcrBillLineItem {
   new_product_name?: string;
   selling_price?: number;
   category?: string;
+  gst_rate?: number;
+  hsn_code?: string;
+  match_similarity?: number;
+  suggested_sku_id?: number | null;
+  suggested_sku_name?: string | null;
+  suggested_similarity?: number;
   qty: number;
   unit: string;
   converted_base_qty: number;
@@ -321,6 +334,10 @@ export interface OcrBillParseResult {
   document_type?: 'supplier_bill' | 'product_label' | 'receipt' | 'customer_card' | 'general_note';
   assistant_suggestion?: string;
   ocr_engine?: string;
+  ocr_provider_used?: 'sarvam_ocr' | 'gemini_vision' | 'demo_parser';
+  ocr_fallback_used?: boolean;
+  ocr_fallback_reason?: string;
+  ocr_attempts?: OcrProviderAttempt[];
   items: OcrBillLineItem[];
   total_amount: number;
 }
@@ -1121,4 +1138,142 @@ export function amountToIndianWords(amount: number): string {
 
   const rupeeText = parts.length ? `Rupees ${parts.join(' ')}` : 'Rupees Zero';
   return paise > 0 ? `${rupeeText} and ${twoDigit(paise)} Paise Only` : `${rupeeText} Only`;
+}
+
+export const SKU_AUTO_MATCH_THRESHOLD = 0.98;
+
+export const PRODUCT_CATEGORIES: string[] = Object.keys(INDIA_GST_CATEGORY_RULES);
+
+function normalizeProductMatchText(input: string): string {
+  return String(input || '')
+    .toLowerCase()
+    .replace(/(\d+)\s+(ml|l|ltr|g|gm|kg|pcs|pc|pack|pkt|pouch)\b/gi, '$1$2')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function levenshteinDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+
+  const prev = new Array<number>(b.length + 1);
+  const curr = new Array<number>(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+
+  for (let i = 1; i <= a.length; i++) {
+    curr[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= b.length; j++) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+  }
+  return prev[b.length];
+}
+
+export function computeProductNameSimilarity(rawA: string, rawB: string): number {
+  const a = normalizeProductMatchText(rawA);
+  const b = normalizeProductMatchText(rawB);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+
+  const maxLen = Math.max(a.length, b.length);
+  const directSim = Math.max(0, 1 - levenshteinDistance(a, b) / maxLen);
+
+  const tokensA = a.split(' ').filter(Boolean);
+  const tokensB = b.split(' ').filter(Boolean);
+  const sortedA = [...tokensA].sort().join(' ');
+  const sortedB = [...tokensB].sort().join(' ');
+  const sortedSim =
+    sortedA === sortedB
+      ? 0.99
+      : Math.max(
+          0,
+          (1 - levenshteinDistance(sortedA, sortedB) / Math.max(sortedA.length, sortedB.length)) * 0.98
+        );
+
+  return Math.round(Math.max(directSim, sortedSim) * 10000) / 10000;
+}
+
+export interface ProductCatalogMatchResult {
+  autoMatchedSku: SkuRecord | null;
+  matchSimilarity: number;
+  suggestedSku: SkuRecord | null;
+  suggestedSimilarity: number;
+  needsReview: boolean;
+}
+
+export function matchProductAgainstCatalog(
+  query: string,
+  skus: SkuRecord[],
+  threshold = SKU_AUTO_MATCH_THRESHOLD
+): ProductCatalogMatchResult {
+  const normalizedQuery = normalizeProductMatchText(query);
+  if (!normalizedQuery || skus.length === 0) {
+    return {
+      autoMatchedSku: null,
+      matchSimilarity: 0,
+      suggestedSku: null,
+      suggestedSimilarity: 0,
+      needsReview: true,
+    };
+  }
+
+  const queryTokens = normalizedQuery.split(' ').filter((t) => t.length >= 2);
+  let bestStrict: { sku: SkuRecord; score: number } | null = null;
+  let bestSuggestion: { sku: SkuRecord; score: number } | null = null;
+
+  for (const sku of skus) {
+    const candidates = [sku.name, sku.sku_code, ...(sku.hinglish_aliases ?? [])].filter(Boolean);
+    let strictScore = 0;
+    for (const candidate of candidates) {
+      const sim = computeProductNameSimilarity(normalizedQuery, candidate);
+      if (sim > strictScore) strictScore = sim;
+    }
+
+    if (!bestStrict || strictScore > bestStrict.score) {
+      bestStrict = { sku, score: strictScore };
+    }
+
+    // Compute suggestion score (including token overlap capped at 0.96 so partial hits never auto-link at >=98%)
+    let suggestionScore = strictScore;
+    if (queryTokens.length > 0 && suggestionScore < threshold) {
+      const targetText = normalizeProductMatchText(
+        `${sku.name} ${(sku.hinglish_aliases ?? []).join(' ')}`
+      );
+      let tokenHits = 0;
+      for (const tok of queryTokens) {
+        if (targetText.includes(tok)) tokenHits += 1;
+      }
+      const overlap = tokenHits / queryTokens.length;
+      const blended = Math.min(0.96, Math.round((strictScore * 0.55 + overlap * 0.45) * 10000) / 10000);
+      if (blended > suggestionScore) suggestionScore = blended;
+    }
+
+    if (!bestSuggestion || suggestionScore > bestSuggestion.score) {
+      bestSuggestion = { sku, score: suggestionScore };
+    }
+  }
+
+  if (bestStrict && bestStrict.score >= threshold) {
+    return {
+      autoMatchedSku: bestStrict.sku,
+      matchSimilarity: bestStrict.score,
+      suggestedSku: null,
+      suggestedSimilarity: 0,
+      needsReview: false,
+    };
+  }
+
+  const suggested = bestSuggestion && bestSuggestion.score >= 0.35 ? bestSuggestion : null;
+  return {
+    autoMatchedSku: null,
+    matchSimilarity: bestStrict?.score ?? 0,
+    suggestedSku: suggested?.sku ?? null,
+    suggestedSimilarity: suggested?.score ?? 0,
+    needsReview: true,
+  };
 }
