@@ -431,6 +431,9 @@ export interface VoiceCommandResponse {
     | 'add_stock'
     | 'create_supplier'
     | 'create_invoice'
+    | 'fridge_watch'
+    | 'staff_log'
+    | 'cctv_floor'
     | 'query'
     | 'chat'
     | 'unknown';

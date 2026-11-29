@@ -19,10 +19,14 @@ export interface HinglishParseResult {
     | 'create_customer'
     | 'add_stock'
     | 'create_supplier'
+    | 'fridge_watch'
+    | 'staff_log'
+    | 'cctv_floor'
     | 'query'
     | 'unknown';
   queryKind?: 'sku_lookup' | 'khata_lookup' | 'customer_history';
   queryTarget?: string;
+  addonAction?: 'in' | 'out' | 'list' | 'scan';
   cleanedTranscript: string;
   selfCorrectionApplied: string | null;
   items: ParsedSaleItem[];
@@ -299,6 +303,49 @@ export function parseHinglishCommand(
   ) {
     return {
       intent: 'restock',
+      cleanedTranscript: raw,
+      selfCorrectionApplied: null,
+      items: [],
+      paymentMode: 'sale_cash',
+      customer: null,
+      confidenceFlags: [],
+    };
+  }
+
+  if (/\b(fridge|freezer|chiller|deep\s*freezer|temperature|thanda\s*kitna)\b/i.test(lower)) {
+    return {
+      intent: 'fridge_watch',
+      cleanedTranscript: raw,
+      selfCorrectionApplied: null,
+      items: [],
+      paymentMode: 'sale_cash',
+      customer: null,
+      confidenceFlags: [],
+    };
+  }
+
+  if (/\b(cctv|camera|walk[\s-]*out|shelf\s*attention)\b/i.test(lower)) {
+    return {
+      intent: 'cctv_floor',
+      addonAction: /\b(scan|frame)\b/i.test(lower) ? 'scan' : 'list',
+      cleanedTranscript: raw,
+      selfCorrectionApplied: null,
+      items: [],
+      paymentMode: 'sale_cash',
+      customer: null,
+      confidenceFlags: [],
+    };
+  }
+
+  if (/\b(sign[\s-]*in|sign[\s-]*out|punch|attendance|employee\s*log|staff\s*log|haziri)\b/i.test(lower)) {
+    const action = /\b(sign[\s-]*out|punch[\s-]*out|nikla|nikli)\b/i.test(lower) ? 'out' : /\b(sign[\s-]*in|punch[\s-]*in|aaya|aayi)\b/i.test(lower) ? 'in' : 'list';
+    const name = raw
+      .replace(/\b(sign[\s-]*in|sign[\s-]*out|punch[\s-]*in|punch[\s-]*out|attendance|employee\s*log|staff\s*log|haziri|karo|kar|do)\b/gi, '')
+      .trim();
+    return {
+      intent: 'staff_log',
+      addonAction: action,
+      queryTarget: name,
       cleanedTranscript: raw,
       selfCorrectionApplied: null,
       items: [],

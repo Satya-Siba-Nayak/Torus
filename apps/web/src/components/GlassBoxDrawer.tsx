@@ -27,6 +27,7 @@ import { useShop } from '@/components/ShopProvider';
 import { fetchSystemTopology, pingMcpServer } from '@/lib/api';
 import {
   loadMcpUiLang,
+  translateWorkspace,
   MCP_TRACE_TRANSLATIONS,
   MCP_UI_LANG_EVENT,
   MCP_UI_LANG_OPTIONS,
@@ -907,7 +908,7 @@ export function GlassBoxDrawer({
                                   key={ws}
                                   className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]"
                                 >
-                                  {ws}
+                                  {translateWorkspace(lang, ws)}
                                 </span>
                               ))}
                             </div>

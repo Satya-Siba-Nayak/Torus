@@ -310,6 +310,78 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
     }
   );
 
+  server.tool(
+    'get_cctv_snapshot',
+    'CCTV Floor: list cameras, shelf zones, recent vision events, and open unpaid walk-out alerts.',
+    {},
+    async () => {
+      await db.ensureSeeded();
+      const cameras = await db.all('SELECT * FROM cctv_cameras ORDER BY id');
+      const zones = await db.all('SELECT * FROM cctv_zones ORDER BY id');
+      const events = await db.all(
+        'SELECT * FROM cctv_events ORDER BY datetime(created_at) DESC, id DESC LIMIT 12'
+      );
+      const alerts = await db.all(
+        "SELECT * FROM cctv_alerts WHERE status = 'open' ORDER BY datetime(created_at) DESC LIMIT 12"
+      );
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `CCTV Floor: ${cameras.length} cameras, ${alerts.length} open walk-out alert(s)`,
+              sqliteDiff: [],
+              data: { cameras, zones, events, alerts },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'dismiss_cctv_alert',
+    'CCTV Floor: dismiss an open unpaid walk-out alert after the shopkeeper reviews it.',
+    { alert_id: z.number().int().positive() },
+    async ({ alert_id }) => {
+      await db.ensureSeeded();
+      const alert = await db.get<{ id: number; sku_name: string; status: string }>(
+        'SELECT id, sku_name, status FROM cctv_alerts WHERE id = ?',
+        [alert_id]
+      );
+      if (!alert) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: 'Alert not found', summary: 'Alert not found' }) }],
+        };
+      }
+      await db.run(
+        `UPDATE cctv_alerts SET status = 'dismissed', resolved_at = datetime('now') WHERE id = ?`,
+        [alert_id]
+      );
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Dismissed walk-out alert for ${alert.sku_name}`,
+              sqliteDiff: [
+                {
+                  table: 'cctv_alerts',
+                  action: 'UPDATE',
+                  rowKey: `id=${alert_id}`,
+                  before: { status: alert.status },
+                  after: { status: 'dismissed' },
+                },
+              ],
+              data: { alert_id, status: 'dismissed' },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
   return server;
 }
 

@@ -28,10 +28,14 @@ export interface LlmPlannedAction {
     | 'create_customer'
     | 'add_stock'
     | 'create_supplier'
+    | 'fridge_watch'
+    | 'staff_log'
+    | 'cctv_floor'
     | 'query'
     | 'chat';
   queryKind?: 'sku_lookup' | 'khata_lookup' | 'customer_history';
   queryTarget?: string;
+  addonAction?: 'in' | 'out' | 'list' | 'scan';
   directReply?: string;
   selfCorrectionNote?: string | null;
   paymentMode?: 'sale_cash' | 'sale_upi' | 'sale_khata';
@@ -255,6 +259,33 @@ const TOOL_DECLARATIONS = [
     },
   },
   {
+    name: 'list_fridges',
+    description: 'Fridge Watch: list chillers, freezers, and deep freezers with temperature and open doors.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'list_employee_log',
+    description: 'Employee Log: show who is signed in and the recent sign-in / sign-out punches.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
+    name: 'punch_employee',
+    description: 'Employee Log: sign a named staff member in or out.',
+    parameters: {
+      type: 'object',
+      properties: {
+        employee_name: { type: 'string' },
+        action: { type: 'string', enum: ['in', 'out'] },
+      },
+      required: ['employee_name', 'action'],
+    },
+  },
+  {
+    name: 'get_cctv_snapshot',
+    description: 'CCTV Floor: report cameras, shelf attention, and open unpaid walk-out alerts.',
+    parameters: { type: 'object', properties: {} },
+  },
+  {
     name: 'query_store_data',
     description:
       'Look up stock/batches of a SKU (sku_lookup), all customer balances (khata_lookup), or a specific customer purchase/order/invoice history (customer_history).',
@@ -281,6 +312,17 @@ function mapToolCallToPlan(
     keySlot: meta.keySlot,
   };
 
+  if (name === 'list_fridges') return { ...base, intent: 'fridge_watch' };
+  if (name === 'list_employee_log') return { ...base, intent: 'staff_log', addonAction: 'list' };
+  if (name === 'punch_employee') {
+    return {
+      ...base,
+      intent: 'staff_log',
+      addonAction: args.action === 'out' ? 'out' : 'in',
+      queryTarget: String(args.employee_name || '').trim(),
+    };
+  }
+  if (name === 'get_cctv_snapshot') return { ...base, intent: 'cctv_floor', addonAction: 'list' };
   if (name === 'undo_last_entry') return { ...base, intent: 'undo' };
   if (name === 'run_morning_briefing') return { ...base, intent: 'briefing' };
   if (name === 'generate_whatsapp_restock') return { ...base, intent: 'restock' };

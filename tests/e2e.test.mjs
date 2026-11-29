@@ -409,6 +409,37 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   });
   assert.equal(dismissed.status, 200);
 
+  const fridgeTools = await app.request('/api/system/invoke-mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ server: 'inventory_mcp', tool: 'list_fridges', args: {} }),
+  });
+  assert.equal(fridgeTools.status, 200);
+  assert.match((await fridgeTools.json()).summary, /Fridge Watch/);
+  const staffTools = await app.request('/api/system/invoke-mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      server: 'billing_khata_mcp',
+      tool: 'punch_employee',
+      args: { employee_name: 'Sunita', action: 'out' },
+    }),
+  });
+  assert.equal(staffTools.status, 200);
+  const cctvTools = await app.request('/api/system/invoke-mcp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ server: 'restock_mcp', tool: 'get_cctv_snapshot', args: {} }),
+  });
+  assert.equal(cctvTools.status, 200);
+  const voiceFridge = await app.request('/api/voice/command', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ transcript: 'fridge temperature check' }),
+  });
+  assert.equal(voiceFridge.status, 200);
+  assert.equal((await voiceFridge.json()).intent, 'fridge_watch');
+
   const topoRes = await app.request('/api/system/topology');
   assert.equal(topoRes.status, 200);
   const topo = await topoRes.json();

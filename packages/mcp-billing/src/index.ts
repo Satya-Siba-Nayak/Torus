@@ -908,6 +908,79 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
     }
   );
 
+  server.tool(
+    'list_employee_log',
+    'Employee Log: list staff with their latest sign-in or sign-out and the recent punch history.',
+    {},
+    async () => {
+      await db.ensureSeeded();
+      const employees = await db.all<Record<string, unknown>>('SELECT id, name, role FROM employees ORDER BY name');
+      const logs = await db.all<Record<string, unknown>>(
+        `SELECT l.id, l.employee_id, e.name, l.action, l.created_at
+         FROM employee_logs l JOIN employees e ON e.id = l.employee_id
+         ORDER BY datetime(l.created_at) DESC, l.id DESC LIMIT 20`
+      );
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Employee Log: ${employees.length} staff, ${logs.length} recent punches`,
+              sqliteDiff: [],
+              data: { employees, logs },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'punch_employee',
+    'Employee Log: record a sign-in or sign-out for a staff member by id or name.',
+    {
+      action: z.enum(['in', 'out']),
+      employee_id: z.number().int().positive().optional(),
+      employee_name: z.string().optional(),
+    },
+    async ({ action, employee_id, employee_name }) => {
+      await db.ensureSeeded();
+      const person = employee_id
+        ? await db.get<{ id: number; name: string }>('SELECT id, name FROM employees WHERE id = ?', [employee_id])
+        : await db.get<{ id: number; name: string }>(
+            'SELECT id, name FROM employees WHERE lower(name) = lower(?) LIMIT 1',
+            [String(employee_name || '').trim()]
+          );
+      if (!person) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: 'Employee not found', summary: 'Employee not found' }) }],
+        };
+      }
+      await db.run('INSERT INTO employee_logs (employee_id, action) VALUES (?, ?)', [person.id, action]);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `${person.name} signed ${action === 'in' ? 'in' : 'out'}`,
+              sqliteDiff: [
+                {
+                  table: 'employee_logs',
+                  action: 'INSERT',
+                  rowKey: `employee=${person.id}`,
+                  before: null,
+                  after: { name: person.name, action },
+                },
+              ],
+              data: { employee_id: person.id, name: person.name, action },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
   return server;
 }
 

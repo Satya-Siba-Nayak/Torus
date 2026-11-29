@@ -7,6 +7,7 @@ import {
   CATEGORY_SHELF_LIFE_DEFAULTS,
   normalizeIndianUnit,
   defaultSkuBarcode,
+  isColdChainProduct,
   resolveGstForProduct,
   roundMoney,
   roundQty,
@@ -1006,6 +1007,186 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
                 low_stock: lowStock,
                 dead_stock: deadStock,
               },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'list_fridges',
+    'Fridge Watch: list chillers, freezers, and deep freezers with temperature, door state, and alerts.',
+    {},
+    async () => {
+      await db.ensureSeeded();
+      const rows = await db.all<Record<string, unknown>>('SELECT * FROM fridges ORDER BY id');
+      const fridges = rows.map((row) => ({
+        id: Number(row.id),
+        name: String(row.name),
+        location: String(row.location),
+        kind: String(row.kind || 'chiller'),
+        temperature_c: Number(row.temperature_c),
+        door_open: Number(row.door_open) === 1,
+        target_min: Number(row.target_min),
+        target_max: Number(row.target_max),
+      }));
+      const open = fridges.filter((unit) => unit.door_open).length;
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Fridge Watch: ${fridges.length} units, ${open} door(s) open`,
+              sqliteDiff: [],
+              data: { fridges },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'register_cold_unit',
+    'Fridge Watch: pair a new freezer or deep freezer (demo Wi-Fi registration) so it can be tracked.',
+    {
+      name: z.string().min(1),
+      kind: z.enum(['freezer', 'deep_freezer', 'chiller']),
+      location: z.string().optional(),
+    },
+    async ({ name, kind, location }) => {
+      await db.ensureSeeded();
+      const preset =
+        kind === 'deep_freezer'
+          ? { min: -28, max: -18, temp: -23 }
+          : kind === 'freezer'
+            ? { min: -20, max: -12, temp: -16 }
+            : { min: 2, max: 6, temp: 4 };
+      const res = await db.run(
+        `INSERT INTO fridges (name, location, target_min, target_max, temperature_c, door_open, kind)
+         VALUES (?, ?, ?, ?, ?, 0, ?)`,
+        [name.trim(), (location || 'Back store').trim(), preset.min, preset.max, preset.temp, kind]
+      );
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Paired ${kind.replace('_', ' ')} "${name.trim()}"`,
+              sqliteDiff: [
+                {
+                  table: 'fridges',
+                  action: 'INSERT',
+                  rowKey: `id=${res.lastInsertRowid}`,
+                  before: null,
+                  after: { name: name.trim(), kind },
+                },
+              ],
+              data: { id: res.lastInsertRowid, name: name.trim(), kind },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'set_fridge_door',
+    'Fridge Watch: mark a fridge, freezer, or deep freezer door open or closed.',
+    {
+      fridge_id: z.number().int().positive(),
+      open: z.boolean(),
+    },
+    async ({ fridge_id, open }) => {
+      await db.ensureSeeded();
+      const existing = await db.get<{ id: number; name: string; door_open: number }>(
+        'SELECT id, name, door_open FROM fridges WHERE id = ?',
+        [fridge_id]
+      );
+      if (!existing) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: 'Fridge not found', summary: 'Fridge not found' }) }],
+        };
+      }
+      await db.run(`UPDATE fridges SET door_open = ?, updated_at = datetime('now') WHERE id = ?`, [
+        open ? 1 : 0,
+        fridge_id,
+      ]);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `${existing.name} door ${open ? 'opened' : 'closed'}`,
+              sqliteDiff: [
+                {
+                  table: 'fridges',
+                  action: 'UPDATE',
+                  rowKey: `id=${fridge_id}`,
+                  before: { door_open: Number(existing.door_open) === 1 },
+                  after: { door_open: open },
+                },
+              ],
+              data: { id: fridge_id, door_open: open },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'assign_product_fridge',
+    'Fridge Watch: store a cold-chain product (dairy, beverages, aerated drinks, milk, paneer, frozen snacks) in a specific fridge.',
+    {
+      sku_id: z.number().int().positive(),
+      fridge_id: z.number().int().positive().nullable(),
+    },
+    async ({ sku_id, fridge_id }) => {
+      await db.ensureSeeded();
+      const sku = await db.get<{ id: number; name: string; category: string }>(
+        'SELECT id, name, category FROM skus WHERE id = ?',
+        [sku_id]
+      );
+      if (!sku) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: JSON.stringify({ error: 'Product not found', summary: 'Product not found' }) }],
+        };
+      }
+      if (!isColdChainProduct(sku.category, sku.name)) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                error: 'Only cold-chain products can be assigned to a fridge',
+                summary: `${sku.name} is not a cold-chain product`,
+              }),
+            },
+          ],
+        };
+      }
+      await db.run('UPDATE skus SET fridge_id = ? WHERE id = ?', [fridge_id, sku_id]);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: fridge_id ? `Stored ${sku.name} in fridge #${fridge_id}` : `Cleared fridge for ${sku.name}`,
+              sqliteDiff: [
+                {
+                  table: 'skus',
+                  action: 'UPDATE',
+                  rowKey: `id=${sku_id}`,
+                  before: null,
+                  after: { fridge_id },
+                },
+              ],
+              data: { sku_id, fridge_id },
             }),
           },
         ],

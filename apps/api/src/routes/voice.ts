@@ -218,6 +218,65 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
       });
     }
 
+    if (effectiveIntent === 'fridge_watch') {
+      const fridgeRes = await mcp.callTool<{ fridges: Array<{ name: string; temperature_c: number; door_open: boolean }> }>(
+        'inventory_mcp',
+        'list_fridges',
+        {},
+        { traceId, mode: modeUsed }
+      );
+      traces.push(fridgeRes.trace);
+      const units = fridgeRes.data.fridges ?? [];
+      return respond({
+        intent: 'fridge_watch',
+        headline: 'Fridge Watch',
+        spokenReply: units.length
+          ? units.map((unit) => `${unit.name} ${unit.temperature_c} degrees, door ${unit.door_open ? 'open' : 'closed'}`).join('. ')
+          : 'No fridges are registered yet.',
+      });
+    }
+
+    if (effectiveIntent === 'staff_log') {
+      const action = effectivePlan?.addonAction || deterministic.addonAction || 'list';
+      const name = effectivePlan?.queryTarget || deterministic.queryTarget || '';
+      if (action === 'in' || action === 'out') {
+        const punchRes = await mcp.callTool<{ name: string; action: string }>(
+          'billing_khata_mcp',
+          'punch_employee',
+          { employee_name: name, action },
+          { traceId, mode: modeUsed }
+        );
+        traces.push(punchRes.trace);
+        return respond({
+          intent: 'staff_log',
+          headline: 'Employee Log',
+          spokenReply: punchRes.summary,
+        });
+      }
+      const logRes = await mcp.callTool('billing_khata_mcp', 'list_employee_log', {}, { traceId, mode: modeUsed });
+      traces.push(logRes.trace);
+      return respond({
+        intent: 'staff_log',
+        headline: 'Employee Log',
+        spokenReply: logRes.summary,
+      });
+    }
+
+    if (effectiveIntent === 'cctv_floor') {
+      const cctvRes = await mcp.callTool<{ alerts: unknown[] }>(
+        'restock_mcp',
+        'get_cctv_snapshot',
+        {},
+        { traceId, mode: modeUsed }
+      );
+      traces.push(cctvRes.trace);
+      return respond({
+        intent: 'cctv_floor',
+        headline: 'CCTV Floor',
+        spokenReply: cctvRes.summary,
+      });
+    }
+
     // --- Intent 4: Khata Payment ---
     if (effectiveIntent === 'khata_payment') {
       const customerQuery = effectivePlan?.customerName || deterministic.customer?.name || '';

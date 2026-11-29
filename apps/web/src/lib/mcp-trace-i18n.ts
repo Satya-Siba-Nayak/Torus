@@ -76,6 +76,7 @@ export interface McpTraceLabels {
     billing_khata_mcp: string;
     restock_mcp: string;
   };
+  workspaces: Record<string, string>;
 }
 
 export const MCP_TRACE_TRANSLATIONS: Record<McpUiLang, McpTraceLabels> = {
@@ -151,6 +152,11 @@ export const MCP_TRACE_TRANSLATIONS: Record<McpUiLang, McpTraceLabels> = {
       billing_khata_mcp: 'Billing',
       restock_mcp: 'Restock',
     },
+    workspaces: {
+      'Fridge Watch': 'Fridge Watch',
+      'Employee Log': 'Employee Log',
+      'CCTV Floor': 'CCTV Floor',
+    },
   },
   hi: {
     windowTitle: 'MCP ट्रेस',
@@ -223,6 +229,11 @@ export const MCP_TRACE_TRANSLATIONS: Record<McpUiLang, McpTraceLabels> = {
       inventory_mcp: 'इन्वेंटरी',
       billing_khata_mcp: 'बिलिंग',
       restock_mcp: 'रीस्टॉक',
+    },
+    workspaces: {
+      'Fridge Watch': 'फ्रिज वॉच',
+      'Employee Log': 'कर्मचारी लॉग',
+      'CCTV Floor': 'सीसीटीवी फ्लोर',
     },
   },
   mr: {
@@ -297,6 +308,11 @@ export const MCP_TRACE_TRANSLATIONS: Record<McpUiLang, McpTraceLabels> = {
       billing_khata_mcp: 'बिलिंग',
       restock_mcp: 'रीस्टॉक',
     },
+    workspaces: {
+      'Fridge Watch': 'फ्रिज वॉच',
+      'Employee Log': 'कर्मचारी नोंद',
+      'CCTV Floor': 'सीसीटीव्ही फ्लोअर',
+    },
   },
 };
 
@@ -305,6 +321,10 @@ export const MCP_UI_LANG_OPTIONS: Array<{ code: McpUiLang; shortLabel: string; n
   { code: 'hi', shortLabel: 'हिं', nativeLabel: 'हिन्दी' },
   { code: 'mr', shortLabel: 'मर', nativeLabel: 'मराठी' },
 ];
+
+export function translateWorkspace(lang: McpUiLang, name: string): string {
+  return MCP_TRACE_TRANSLATIONS[lang].workspaces[name] || name;
+}
 
 export function loadMcpUiLang(): McpUiLang {
   if (typeof window === 'undefined') return 'en';
