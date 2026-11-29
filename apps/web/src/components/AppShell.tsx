@@ -17,7 +17,6 @@ import {
   Moon,
   Network,
   ReceiptText,
-  RotateCcw,
   Settings,
   ShoppingBag,
   Store,
@@ -70,10 +69,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setDrawerOpen,
     settingsOpen,
     setSettingsOpen,
+    settingsTab,
+    openSettings,
     toast,
     showToast,
-    busy,
-    handleResetDemo,
     updateAiStatus,
     openScanner,
     lastSyncedAt,
@@ -440,23 +439,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => {
-              setSettingsOpen(true);
+              openSettings('shop');
               setMobileNavOpen(false);
             }}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           >
             <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
             <span>{aiStatus.mode === 'live_ai' ? 'Settings · AI' : 'Settings'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleResetDemo()}
-            title="Reset Demo Data"
-            className="flex items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-40"
-          >
-            <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
         </div>
       </div>
@@ -572,6 +561,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <SettingsModal
         open={settingsOpen}
+        initialTab={settingsTab}
         aiStatus={aiStatus}
         onClose={() => setSettingsOpen(false)}
         onUpdated={updateAiStatus}

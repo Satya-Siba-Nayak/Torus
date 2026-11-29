@@ -60,8 +60,13 @@ async function recentBillCoversSku(db: DbAdapter, skuName: string): Promise<numb
 }
 
 export async function ensureCctvDemo(db: DbAdapter): Promise<void> {
+  if ((await db.getStoreState()) === 'wiped') return;
   const row = await db.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM cctv_cameras');
   if (row && Number(row.cnt) > 0) return;
+  const skuCheck = await db.get<{ cnt: number }>(
+    'SELECT COUNT(*) as cnt FROM skus WHERE id IN (1, 6, 12, 13)'
+  );
+  if (!skuCheck || Number(skuCheck.cnt) < 4) return;
   await db.exec(DEMO_SEED);
 }
 
@@ -115,6 +120,10 @@ export async function loadCctvSnapshot(db: DbAdapter): Promise<CctvSnapshot> {
 
 export async function runCctvScan(db: DbAdapter): Promise<{ summary: string }> {
   await ensureCctvDemo(db);
+  const camCount = await db.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM cctv_cameras');
+  if (!camCount || Number(camCount.cnt) === 0) {
+    return { summary: 'No CCTV cameras configured yet.' };
+  }
   const countRow = await db.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM cctv_events');
   const step = SCAN_STEPS[Number(countRow?.cnt ?? 0) % SCAN_STEPS.length];
   await db.run(

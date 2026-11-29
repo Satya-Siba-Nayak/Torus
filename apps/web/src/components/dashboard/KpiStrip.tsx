@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 function MiniBarcodeSparkline({ ratio, bars = 14 }: { ratio: number; bars?: number }) {
-  const filled = Math.max(1, Math.min(bars, Math.round(ratio * bars)));
+  const filled = ratio <= 0 ? 0 : Math.max(1, Math.min(bars, Math.round(ratio * bars)));
   return (
     <div className="flex items-end gap-[3px] h-7" aria-hidden="true">
       {Array.from({ length: bars }).map((_, idx) => (
@@ -82,7 +82,7 @@ export function KpiStrip({
               <span>live DB</span>
             </div>
           </div>
-          <MiniBarcodeSparkline ratio={Math.min(1, Math.max(0.25, salesCount / 8))} />
+          <MiniBarcodeSparkline ratio={salesCount > 0 ? Math.min(1, Math.max(0.2, salesCount / 16)) : 0} />
         </div>
       </Link>
 
@@ -106,7 +106,7 @@ export function KpiStrip({
               <span>customer accounts</span>
             </div>
           </div>
-          <MiniBarcodeSparkline ratio={Math.max(0.25, creditUtilRatio)} />
+          <MiniBarcodeSparkline ratio={receivables > 0 ? Math.max(0.15, creditUtilRatio) : 0} />
         </div>
       </Link>
 

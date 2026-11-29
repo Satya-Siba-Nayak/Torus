@@ -1,6 +1,24 @@
 import { Hono } from 'hono';
+import type { DbAdapter } from '@torus/db';
 import { addDaysIso, resolveGstForProduct, roundMoney, roundQty } from '@torus/shared';
 import type { AppBindings, AppRouteContext } from './context.js';
+
+async function resolveOrCreateSupplierId(db: DbAdapter, preferredId?: number): Promise<number> {
+  if (preferredId && Number(preferredId) > 0) {
+    const found = await db.get<{ id: number }>('SELECT id FROM suppliers WHERE id = ?', [
+      Number(preferredId),
+    ]);
+    if (found) return found.id;
+  }
+  const first = await db.get<{ id: number }>('SELECT id FROM suppliers ORDER BY id ASC LIMIT 1');
+  if (first) return first.id;
+
+  const created = await db.run(
+    `INSERT INTO suppliers (name, contact_name, whatsapp_phone, category, lead_time_days)
+     VALUES ('Default Wholesale Supplier', 'Desk', '+910000000000', 'General Wholesale', 1)`
+  );
+  return created.lastInsertRowid;
+}
 
 export function createInventoryRoutes(ctx: AppRouteContext) {
   const router = new Hono<{ Bindings: AppBindings }>();
@@ -39,7 +57,7 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
     const hsnCode = String(body.hsn_code || '').trim() || gstRule.hsn_code;
     const reorderPoint = Math.max(1, Number(body.reorder_point || 5));
     const shelfLife = Math.max(1, Number(body.shelf_life_days || 180));
-    const supplierId = Number(body.supplier_id || 1);
+    const supplierId = await resolveOrCreateSupplierId(db, body.supplier_id);
     const aliases = Array.from(
       new Set([name.toLowerCase(), ...name.toLowerCase().split(/\s+/).filter((w) => w.length >= 3)])
     );

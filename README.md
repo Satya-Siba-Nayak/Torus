@@ -38,7 +38,7 @@ flowchart LR
 Torus/
 ├── db/
 │   ├── schema.sql                # Unified SQLite WAL + Cloudflare D1 schema
-│   └── seed.sql                  # 20 seeded retail SKUs, multi-batch perishables, dead stock, suppliers, CRM ledger
+│   └── seed.sql                  # 30 seeded retail SKUs across 4 GST slabs, 6 suppliers, 10 customers, 14-day tx showcase
 ├── packages/
 │   ├── shared/                   # Domain types, GST 2.0 rules, Indian unit normalizer, telemetry contracts
 │   ├── db/                       # DbAdapter abstraction: SqliteAdapter (Node 24 WAL) & D1Adapter (Workers D1)
@@ -93,13 +93,22 @@ npx wrangler secret put GEMINI_API_KEYS
 npx wrangler secret put OPENROUTER_API_KEYS
 npx wrangler secret put GROQ_API_KEYS
 npx wrangler secret put SARVAM_API_KEYS
+
+# Optional Admin PIN protecting Wipe Database, Seed / Reset Demo Data, and Top-Up endpoints
+npx wrangler secret put ADMIN_RESET_PIN
 ```
 
 Singular secrets (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `SARVAM_API_KEY`) are also automatically merged into each provider's pool if present.
 
 **Docker / Node.js (`.env`)**:
 
-Populate `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS`, `GROQ_API_KEYS`, and `SARVAM_API_KEYS` in `.env` (see [.env.example](.env.example)), or leave them blank to run in Zero-Key Demo Mode.
+Populate `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS`, `GROQ_API_KEYS`, `SARVAM_API_KEYS`, and optionally `ADMIN_RESET_PIN` in `.env` (see [.env.example](.env.example)), or leave them blank to run in Zero-Key Demo Mode.
+
+### Database Management Endpoints (PIN-Protected)
+
+- `POST /api/admin/database/wipe` — Intentionally wipes operational data (`store_state = 'wiped'`, preserving `shop_profile` by default unless `wipeShopProfile: true`) so refreshes and MCP calls keep the store empty without auto-reseeding.
+- `POST /api/admin/database/seed` — Supports `mode: 'reset'` (restores the full 30-SKU, 6-supplier, 10-customer, 14-day showcase baseline) or `mode: 'topup'` (additively inserts missing showcase records without removing user-created items).
+- `POST /api/demo/reset` — Resets demo data (enforcing `ADMIN_RESET_PIN` whenever configured on the server).
 
 ---
 

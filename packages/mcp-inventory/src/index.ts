@@ -166,7 +166,13 @@ async function resolveValidSupplierId(db: DbAdapter, preferredId?: number): Prom
     if (found) return found.id;
   }
   const first = await db.get<{ id: number }>('SELECT id FROM suppliers ORDER BY id ASC LIMIT 1');
-  return first?.id ?? 1;
+  if (first) return first.id;
+
+  const created = await db.run(
+    `INSERT INTO suppliers (name, contact_name, whatsapp_phone, category, lead_time_days)
+     VALUES ('Default Wholesale Supplier', 'Desk', '+910000000000', 'General Wholesale', 1)`
+  );
+  return created.lastInsertRowid;
 }
 
 async function createSkuInDb(
@@ -781,6 +787,8 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
     },
     async ({ supplier_id, invoice_no, items }) => {
       await db.ensureSeeded();
+      const resolvedSupplierId =
+        items.length > 0 ? await resolveValidSupplierId(db, supplier_id) : supplier_id;
       const sqliteDiff: SqliteDiffEntry[] = [];
       const insertedBatches: Array<Record<string, unknown>> = [];
       let totalCost = 0;
@@ -809,7 +817,7 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
               base_unit: item.base_unit || 'pack',
               selling_price: derivedPrice,
               cost_price: item.unit_cost,
-              supplier_id,
+              supplier_id: resolvedSupplierId,
             });
             sku = created.sku;
             sqliteDiff.push(created.diff);
@@ -825,7 +833,7 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
         const batchCode = `${sku.sku_code.split('-')[0]}-${invoice_no.replace(/[^A-Z0-9]/gi, '').slice(-5)}-${Math.floor(100 + Math.random() * 900)}`;
         const cleanQty = roundQty(item.qty);
         const cleanCost = roundMoney(item.unit_cost);
-        const batchNote = item.notes ?? `Supplier invoice ${invoice_no} (supplier #${supplier_id})`;
+        const batchNote = item.notes ?? `Supplier invoice ${invoice_no} (supplier #${resolvedSupplierId})`;
 
         const res = await db.run(
           `INSERT INTO inventory_batches (sku_id, batch_code, qty_remaining, qty_initial, cost_price, expiry_date, source, notes)
@@ -903,7 +911,7 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
               sqliteDiff,
               data: {
                 invoice_no,
-                supplier_id,
+                supplier_id: resolvedSupplierId,
                 batches: insertedBatches,
                 batches_created: insertedBatches,
                 total_cost: totalCost,

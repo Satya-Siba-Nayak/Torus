@@ -21,14 +21,29 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   const { db, app } = createTestHarness();
   await db.ensureSeeded();
 
-  // 1. Verify 20 seeded SKUs, multi-batch perishables, dead stock, Khata customers, and security headers
+  // 1. Verify 30 seeded SKUs across 4 GST slabs, 10 customers, 6 suppliers, 14 days of transactions, and security headers
   const dashRes = await app.request('/api/dashboard');
   assert.equal(dashRes.status, 200);
   assert.equal(dashRes.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(dashRes.headers.get('x-frame-options'), 'DENY');
   assert.equal(dashRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
   const dash = await dashRes.json();
-  assert.equal(dash.skus.length, 20);
+  assert.equal(dash.skus.length, 30);
+  assert.equal(dash.customers.length, 10);
+  assert.equal(dash.suppliers.length, 6);
+  assert.ok(dash.transactions.length >= 28);
+  assert.equal(dash.deals.length, 8);
+  assert.equal(dash.salesOrders.length, 8);
+  assert.equal(dash.invoices.length, 8);
+  assert.ok(dash.stockMoves.length >= 10);
+  assert.equal(dash.storeState, 'seeded');
+  assert.equal(dash.adminPinConfigured, false);
+  const gstRates = new Set(dash.skus.map((s) => s.gst_rate));
+  for (const slab of [0, 5, 18, 40]) {
+    assert.ok(gstRates.has(slab), `Expected GST slab ${slab}% to be seeded`);
+  }
+  const txDays = new Set(dash.transactions.map((t) => String(t.created_at).slice(0, 10)));
+  assert.equal(txDays.size, 14);
   assert.equal(dash.ai.mode, 'zero_key_demo');
   assert.deepEqual(dash.ai.keyPoolCounts, { gemini: 0, openrouter: 0, groq: 0, sarvam: 0 });
   assert.equal(dash.ai.managedByServer, false);
@@ -1162,8 +1177,9 @@ test('Gemini Vision multimodal OCR parses document_type, expiry dates, raw_text 
   }
 });
 
-test('D1Adapter caches schema verification across warm instances and resets cleanly', async () => {
+test('D1Adapter caches schema verification across warm instances, supports wipe/topup, and resets cleanly', async () => {
   const rawDb = new DatabaseSync(':memory:');
+  rawDb.exec('PRAGMA foreign_keys = ON;');
   const executedSql = [];
 
   function createMockStatement(sql, params = []) {
@@ -1211,7 +1227,8 @@ test('D1Adapter caches schema verification across warm instances and resets clea
   assert.equal(coldAlterCount, 4);
 
   const countRow = await coldAdapter.get('SELECT COUNT(*) as cnt FROM skus');
-  assert.equal(Number(countRow.cnt), 20);
+  assert.equal(Number(countRow.cnt), 30);
+  assert.equal(await coldAdapter.getStoreState(), 'seeded');
 
   // Warm request creates a fresh D1Adapter instance: should skip ALTER TABLE upgrades
   executedSql.length = 0;
@@ -1220,6 +1237,24 @@ test('D1Adapter caches schema verification across warm instances and resets clea
   const warmAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
   assert.equal(warmAlterCount, 0);
 
+  // Wipe keeps store empty across fresh D1Adapter instances
+  await warmAdapter.wipeAllData();
+  assert.equal(await warmAdapter.getStoreState(), 'wiped');
+  assert.equal(Number((await warmAdapter.get('SELECT COUNT(*) as cnt FROM skus')).cnt), 0);
+
+  const afterWipeAdapter = new D1Adapter(mockD1);
+  await afterWipeAdapter.ensureSeeded();
+  assert.equal(Number((await afterWipeAdapter.get('SELECT COUNT(*) as cnt FROM skus')).cnt), 0);
+  assert.equal(await afterWipeAdapter.getStoreState(), 'wiped');
+
+  // Top-up populates full 30-SKU showcase and marks seeded
+  const topUpCounts = await afterWipeAdapter.topUpDemoData();
+  assert.equal(topUpCounts.skusCount, 30);
+  assert.equal(topUpCounts.customersCount, 10);
+  assert.equal(topUpCounts.suppliersCount, 6);
+  assert.equal(topUpCounts.transactionsCount, 28);
+  assert.equal(await afterWipeAdapter.getStoreState(), 'seeded');
+
   // resetDemoData resets module-level verification flag and re-runs upgrades + seed
   executedSql.length = 0;
   await warmAdapter.resetDemoData();
@@ -1227,4 +1262,395 @@ test('D1Adapter caches schema verification across warm instances and resets clea
   assert.equal(resetAlterCount, 4);
 
   rawDb.close();
+});
+
+function createPinTestHarness(adminResetPin) {
+  const db = new SqliteAdapter(':memory:');
+  const app = createApp({
+    getDb: () => db,
+    envSettings: adminResetPin !== undefined ? { adminResetPin } : {},
+    mcpConfig: { useInProcessWorkerDispatch: true },
+  });
+  return { db, app };
+}
+
+test('ADMIN_RESET_PIN enforces 403/200 on wipe, seed, and demo reset without leaking the PIN', async () => {
+  const secretPin = '8421';
+  const { db, app } = createPinTestHarness(secretPin);
+  try {
+    await db.ensureSeeded();
+
+    const healthRes = await app.request('/api/health');
+    assert.equal(healthRes.status, 200);
+    const healthJson = await healthRes.json();
+    assert.equal(healthJson.adminPinConfigured, true);
+    assert.equal(healthJson.storeState, 'seeded');
+    assert.ok(!JSON.stringify(healthJson).includes(secretPin));
+
+    const settingsRes = await app.request('/api/settings');
+    assert.equal(settingsRes.status, 200);
+    assert.ok(!JSON.stringify(await settingsRes.json()).includes(secretPin));
+
+    const dashRes = await app.request('/api/dashboard');
+    assert.equal(dashRes.status, 200);
+    const dashJson = await dashRes.json();
+    assert.equal(dashJson.adminPinConfigured, true);
+    assert.equal(dashJson.storeState, 'seeded');
+    assert.ok(!JSON.stringify(dashJson).includes(secretPin));
+
+    // Wrong or missing PIN must return 403 across all admin & reset endpoints
+    for (const [path, payload] of [
+      ['/api/admin/database/wipe', {}],
+      ['/api/admin/database/wipe', { confirm: 'CONFIRM' }],
+      ['/api/admin/database/wipe', { pin: '0000' }],
+      ['/api/admin/database/seed', {}],
+      ['/api/admin/database/seed', { pin: 'wrong', mode: 'topup' }],
+      ['/api/demo/reset', {}],
+      ['/api/demo/reset', { pin: '9999' }],
+    ]) {
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(res.status, 403, `Expected 403 for ${path} with ${JSON.stringify(payload)}`);
+      const errBody = await res.json();
+      assert.ok(!JSON.stringify(errBody).includes(secretPin));
+    }
+
+    // Valid PIN succeeds on wipe, topup seed, and demo reset
+    const wipeOk = await app.request('/api/admin/database/wipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: ` ${secretPin} ` }),
+    });
+    assert.equal(wipeOk.status, 200);
+    assert.equal((await wipeOk.json()).state, 'wiped');
+
+    const topUpOk = await app.request('/api/admin/database/seed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: secretPin, mode: 'topup' }),
+    });
+    assert.equal(topUpOk.status, 200);
+    const topUpJson = await topUpOk.json();
+    assert.equal(topUpJson.state, 'seeded');
+    assert.equal(topUpJson.counts.skusCount, 30);
+
+    const resetOk = await app.request('/api/demo/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: secretPin }),
+    });
+    assert.equal(resetOk.status, 200);
+    assert.equal((await resetOk.json()).state, 'seeded');
+  } finally {
+    db.close();
+  }
+
+  // Local dev mode without ADMIN_RESET_PIN: requires CONFIRM on /api/admin/database/*
+  const devHarness = createPinTestHarness(undefined);
+  try {
+    await devHarness.db.ensureSeeded();
+    const missingConfirm = await devHarness.app.request('/api/admin/database/wipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(missingConfirm.status, 403);
+
+    const withConfirm = await devHarness.app.request('/api/admin/database/wipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: 'CONFIRM' }),
+    });
+    assert.equal(withConfirm.status, 200);
+    assert.equal((await withConfirm.json()).state, 'wiped');
+  } finally {
+    devHarness.db.close();
+  }
+});
+
+test('Wiped store persists empty state across refreshes and hardens all MCP tools & supplier FK paths', async () => {
+  const { db, app } = createPinTestHarness('4321');
+  try {
+    await db.ensureSeeded();
+
+    // Configure shop profile first
+    const profileRes = await app.request('/api/shop-profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        shopName: 'Kaveri Kirana Hub',
+        gstin: '27AABCK1234L1Z9',
+        address: 'MG Road, Pune',
+        phone: '+919820011111',
+        email: 'kaveri@shop.in',
+        stateName: 'Maharashtra (27)',
+      }),
+    });
+    assert.equal(profileRes.status, 200);
+
+    // Wipe store (preserving shop_profile by default)
+    const wipeRes = await app.request('/api/admin/database/wipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '4321' }),
+    });
+    assert.equal(wipeRes.status, 200);
+
+    // Subsequent ensureSeeded() / /api/health / /api/dashboard must NOT auto-reseed
+    await db.ensureSeeded();
+    assert.equal(await db.getStoreState(), 'wiped');
+
+    const healthJson = await (await app.request('/api/health')).json();
+    assert.equal(healthJson.storeState, 'wiped');
+
+    const dashJson = await (await app.request('/api/dashboard')).json();
+    assert.equal(dashJson.storeState, 'wiped');
+    assert.equal(dashJson.shopProfile.shopName, 'Kaveri Kirana Hub');
+    assert.equal(dashJson.skus.length, 0);
+    assert.equal(dashJson.customers.length, 0);
+    assert.equal(dashJson.suppliers.length, 0);
+    assert.equal(dashJson.transactions.length, 0);
+    assert.equal(dashJson.deals.length, 0);
+    assert.equal(dashJson.salesOrders.length, 0);
+    assert.equal(dashJson.invoices.length, 0);
+    assert.equal(dashJson.stockMoves.length, 0);
+
+    const dashTraceJson = await (await app.request('/api/dashboard?trace=1')).json();
+    assert.equal(dashTraceJson.storeState, 'wiped');
+    assert.equal(dashTraceJson.skus.length, 0);
+    assert.equal(dashTraceJson.customers.length, 0);
+    assert.equal(dashTraceJson.suppliers.length, 0);
+
+    // Every read/query MCP tool across all 3 servers works cleanly on 0-row wiped DB
+    for (const [server, tool, args] of [
+      ['inventory_mcp', 'list_inventory', {}],
+      ['inventory_mcp', 'lookup_sku', { query: 'amul' }],
+      ['inventory_mcp', 'get_morning_briefing_data', {}],
+      ['billing_khata_mcp', 'get_khata_ledger', {}],
+      ['billing_khata_mcp', 'list_recent_transactions', { limit: 10 }],
+      ['billing_khata_mcp', 'undo_last_transaction', {}],
+      ['restock_mcp', 'list_suppliers', {}],
+      ['restock_mcp', 'analyze_restock_needs', {}],
+      ['restock_mcp', 'generate_whatsapp_restock_orders', {}],
+    ]) {
+      const invRes = await app.request('/api/system/invoke-mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ server, tool, args }),
+      });
+      assert.equal(invRes.status, 200, `Expected 200 for ${server}.${tool} on wiped DB`);
+    }
+
+    // deduct_stock_fefo on empty DB returns clean 400 error without crashing
+    const emptyDeduct = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'inventory_mcp',
+        tool: 'deduct_stock_fefo',
+        args: { sku_query: 'milk', quantity: 1 },
+      }),
+    });
+    assert.equal(emptyDeduct.status, 400);
+
+    // Addons on wiped DB stay empty and do not crash or auto-reseed
+    const cctvEmpty = await (await app.request('/api/addons/cctv')).json();
+    assert.equal(cctvEmpty.cameras.length, 0);
+    const cctvScanEmpty = await app.request('/api/addons/cctv/scan', { method: 'POST', body: '{}' });
+    assert.equal(cctvScanEmpty.status, 200);
+    const staffEmpty = await (await app.request('/api/addons/staff')).json();
+    assert.equal(staffEmpty.employees.length, 0);
+    const fridgesEmpty = await (await app.request('/api/addons/fridges')).json();
+    assert.equal(fridgesEmpty.fridges.length, 0);
+
+    // FK hardening 1: POST /api/inventory/skus on 0-supplier DB auto-creates Default Wholesale Supplier
+    const restSkuRes = await app.request('/api/inventory/skus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Empty Store Soap 100g',
+        category: 'Personal Care',
+        base_unit: 'bar',
+        selling_price: 40,
+        opening_qty: 5,
+      }),
+    });
+    assert.equal(restSkuRes.status, 200);
+    const restSkuJson = await restSkuRes.json();
+    assert.equal(restSkuJson.ok, true);
+
+    // Wipe back to 0 suppliers and test FK hardening 2: inventory_mcp.create_sku
+    await app.request('/api/admin/database/wipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '4321' }),
+    });
+    const mcpCreateSkuRes = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'inventory_mcp',
+        tool: 'create_sku',
+        args: {
+          name: 'MCP Empty Store Biscuit',
+          category: 'Bakery',
+          base_unit: 'pack',
+          selling_price: 25,
+          opening_qty: 10,
+        },
+      }),
+    });
+    assert.equal(mcpCreateSkuRes.status, 200);
+    const mcpCreateSkuJson = await mcpCreateSkuRes.json();
+    assert.equal(mcpCreateSkuJson.ok, true);
+    assert.equal(mcpCreateSkuJson.data.sku.total_stock, 10);
+
+    // Wipe back to 0 suppliers and test FK hardening 3: POST /api/bill/commit with create_if_missing
+    await app.request('/api/admin/database/wipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '4321' }),
+    });
+    const ocrCommitRes = await app.request('/api/bill/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        supplier_id: 99,
+        invoice_no: 'EMPTY-OCR-1',
+        items: [
+          {
+            sku_id: 0,
+            create_if_missing: true,
+            sku_name: 'OCR Empty Store Atta 5kg',
+            category: 'Staples',
+            base_unit: 'bag',
+            selling_price: 240,
+            qty: 3,
+            unit_cost: 200,
+          },
+        ],
+      }),
+    });
+    assert.equal(ocrCommitRes.status, 200);
+    const ocrCommitJson = await ocrCommitRes.json();
+    assert.equal(ocrCommitJson.ok, true);
+    assert.equal(ocrCommitJson.batches.length, 1);
+
+    // Wipe with wipeShopProfile: true resets shop_profile to default
+    const fullWipeRes = await app.request('/api/admin/database/wipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '4321', wipeShopProfile: true }),
+    });
+    assert.equal(fullWipeRes.status, 200);
+    const afterFullWipeDash = await (await app.request('/api/dashboard')).json();
+    assert.equal(afterFullWipeDash.shopProfile.shopName, 'Torus Retail Mart');
+    assert.equal(afterFullWipeDash.shopProfile.gstin, '');
+  } finally {
+    db.close();
+  }
+});
+
+test('Top-Up mode preserves user-created data while Reset restores clean 30-SKU baseline', async () => {
+  const { db, app } = createPinTestHarness('1234');
+  try {
+    await db.ensureSeeded();
+
+    await app.request('/api/shop-profile', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shopName: 'Sanket Super Bazaar', gstin: '27AABCS1122D1Z3' }),
+    });
+
+    // Wipe, then create custom customer + custom SKU (occupies supplier id=1, sku id=1, customer id=1)
+    assert.equal(
+      (
+        await app.request('/api/admin/database/wipe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin: '1234' }),
+        })
+      ).status,
+      200
+    );
+
+    const custRes = await app.request('/api/crm/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Local Regular Aunty', phone: '+919800012345', credit_limit: 2500 }),
+    });
+    assert.equal(custRes.status, 200);
+
+    const skuRes = await app.request('/api/inventory/skus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Homemade Amla Candy 100g',
+        category: 'Snacks',
+        base_unit: 'jar',
+        selling_price: 90,
+        opening_qty: 8,
+      }),
+    });
+    assert.equal(skuRes.status, 200);
+
+    // Top-up adds all 30 showcase SKUs, 10 customers, 6 suppliers, 28 transactions without deleting user records
+    const topUpRes = await app.request('/api/admin/database/seed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '1234', mode: 'topup' }),
+    });
+    assert.equal(topUpRes.status, 200);
+    const topUpJson = await topUpRes.json();
+    assert.equal(topUpJson.counts.skusCount, 31);
+    assert.equal(topUpJson.counts.customersCount, 11);
+    assert.equal(topUpJson.counts.suppliersCount, 7);
+    assert.equal(topUpJson.counts.transactionsCount, 28);
+
+    const dashAfterTopUp = await (await app.request('/api/dashboard')).json();
+    assert.equal(dashAfterTopUp.storeState, 'seeded');
+    assert.ok(dashAfterTopUp.customers.some((c) => c.name === 'Local Regular Aunty'));
+    assert.ok(dashAfterTopUp.skus.some((s) => s.name === 'Homemade Amla Candy 100g'));
+    const amulTopUp = dashAfterTopUp.skus.find((s) => s.sku_code === 'MLK-AMUL-500');
+    assert.ok(amulTopUp && amulTopUp.batches.length === 2);
+    const quinoaTopUp = dashAfterTopUp.skus.find((s) => s.sku_code === 'SPC-QUIN-500');
+    assert.ok(quinoaTopUp && quinoaTopUp.is_dead_stock === true);
+
+    // Calling topup again is idempotent
+    const secondTopUp = await (
+      await app.request('/api/admin/database/seed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: '1234', mode: 'topup' }),
+      })
+    ).json();
+    assert.equal(secondTopUp.counts.skusCount, 31);
+    assert.equal(secondTopUp.counts.customersCount, 11);
+    assert.equal(secondTopUp.counts.suppliersCount, 7);
+    assert.equal(secondTopUp.counts.transactionsCount, 28);
+
+    // Full reset clears custom records, preserves shop_profile, and restores exact 30-SKU baseline
+    const fullResetRes = await app.request('/api/admin/database/seed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: '1234', mode: 'reset' }),
+    });
+    assert.equal(fullResetRes.status, 200);
+    const dashAfterReset = await (await app.request('/api/dashboard')).json();
+    assert.equal(dashAfterReset.storeState, 'seeded');
+    assert.equal(dashAfterReset.shopProfile.shopName, 'Sanket Super Bazaar');
+    assert.equal(dashAfterReset.skus.length, 30);
+    assert.equal(dashAfterReset.customers.length, 10);
+    assert.equal(dashAfterReset.suppliers.length, 6);
+    assert.equal(dashAfterReset.transactions.length, 28);
+    assert.ok(!dashAfterReset.customers.some((c) => c.name === 'Local Regular Aunty'));
+    assert.ok(!dashAfterReset.skus.some((s) => s.name === 'Homemade Amla Candy 100g'));
+    const txDays = new Set(dashAfterReset.transactions.map((t) => String(t.created_at).slice(0, 10)));
+    assert.equal(txDays.size, 14);
+  } finally {
+    db.close();
+  }
 });

@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Calendar, FileScan, Plus, RotateCcw } from 'lucide-react';
+import { Calendar, Database, FileScan, Plus, RotateCcw } from 'lucide-react';
 import { useShop } from '@/components/ShopProvider';
 import { BatchOrderTimeline } from '@/components/dashboard/BatchOrderTimeline';
 import { DashboardSkeleton } from '@/components/dashboard/DashboardSkeleton';
@@ -12,7 +12,7 @@ import { SalesActivityChart } from '@/components/dashboard/SalesActivityChart';
 import { useLocalUserName, useTimeGreeting } from '@/lib/user-prefs';
 
 export default function DashboardPage() {
-  const { dashboard, loading, handleUndo } = useShop();
+  const { dashboard, loading, handleUndo, openSettings, openScanner } = useShop();
   const [rangeDays, setRangeDays] = useState<14 | 7>(14);
   const [userName] = useLocalUserName();
   const greeting = useTimeGreeting(userName);
@@ -81,7 +81,7 @@ export default function DashboardPage() {
       creditUtilRatio:
         totalCreditLimit > 0
           ? Math.min(1, (dashboard?.totalKhataOutstanding ?? 0) / totalCreditLimit)
-          : 0.25,
+          : 0,
     };
   }, [skus, salesTransactions, invoices, customers, dashboard?.totalKhataOutstanding]);
 
@@ -89,8 +89,43 @@ export default function DashboardPage() {
     return <DashboardSkeleton />;
   }
 
+  const isEmptyStore =
+    skus.length === 0 && customers.length === 0 && transactions.length === 0;
+
   return (
     <div className="space-y-6 pb-20 lg:pb-16">
+      {/* Empty Store Onboarding Banner (shown only after an intentional Database Wipe) */}
+      {isEmptyStore && (
+        <div className="torus-card rounded-2xl border-emerald-500/35 bg-emerald-500/[0.06] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="text-sm font-semibold text-[var(--text-primary)]">
+              Fresh Empty Store Ready
+            </div>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Your database is clean. Add products manually, scan a wholesale bill with Camera OCR,
+              or repopulate the 30-SKU showcase demo data using your Admin PIN.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openScanner('inventory')}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-600 cursor-pointer"
+            >
+              <FileScan className="h-3.5 w-3.5" />
+              Scan First Bill
+            </button>
+            <button
+              type="button"
+              onClick={() => openSettings('database')}
+              className="torus-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer"
+            >
+              <Database className="h-3.5 w-3.5" />
+              Load Demo Data
+            </button>
+          </div>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
@@ -153,6 +188,7 @@ export default function DashboardPage() {
           salesOrders={salesOrders}
           rangeDays={rangeDays}
           onRangeChange={setRangeDays}
+          onOpenDatabaseSettings={() => openSettings('database')}
         />
 
         <InventoryStatusDonut
@@ -185,6 +221,11 @@ export default function DashboardPage() {
               </Link>
             </div>
             <div className="divide-y divide-[var(--border-hairline)]">
+              {metrics.expiringTomorrow.length === 0 && metrics.lowStock.length === 0 && (
+                <div className="p-5 text-center text-xs text-[var(--text-muted)]">
+                  No expiring or low-stock alerts right now.
+                </div>
+              )}
               {metrics.expiringTomorrow.slice(0, 2).map((sku) => {
                 const expBatch = sku.batches.find((b) => (b.days_to_expiry ?? 99) <= 1);
                 return (

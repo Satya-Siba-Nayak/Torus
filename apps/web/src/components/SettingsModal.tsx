@@ -1,9 +1,21 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Building2, KeyRound, Keyboard, Mic, X } from 'lucide-react';
+import {
+  Building2,
+  Database,
+  KeyRound,
+  Keyboard,
+  Loader2,
+  Lock,
+  Mic,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { AiModeStatus, RuntimeAiSettings, ShopProfile } from '@torus/shared';
-import { useShop } from '@/components/ShopProvider';
+import { useShop, type SettingsTab } from '@/components/ShopProvider';
 import { loadStoredKeys, syncAiSettings } from '@/lib/api';
 import { useLocalUserName } from '@/lib/user-prefs';
 import {
@@ -17,6 +29,7 @@ import {
 
 interface SettingsModalProps {
   open: boolean;
+  initialTab?: SettingsTab;
   aiStatus: AiModeStatus;
   onClose: () => void;
   onUpdated: (nextStatus: AiModeStatus) => void;
@@ -64,14 +77,35 @@ const TRIGGER_MODES: Array<{ id: VoiceTriggerMode; title: string; desc: string }
   },
 ];
 
-export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsModalProps) {
-  const { shopProfile, handleSaveShopProfile, showToast } = useShop();
+export function SettingsModal({
+  open,
+  initialTab = 'shop',
+  aiStatus,
+  onClose,
+  onUpdated,
+}: SettingsModalProps) {
+  const {
+    dashboard,
+    shopProfile,
+    handleSaveShopProfile,
+    handleWipeDatabase,
+    handleSeedDatabase,
+    showToast,
+  } = useShop();
   const [voicePrefs, setVoicePrefs] = useVoicePrefs();
   const [localUserName, setLocalUserName] = useLocalUserName();
   const [ownerDraft, setOwnerDraft] = useState('');
-  const [tab, setTab] = useState<'shop' | 'voice' | 'ai'>('shop');
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [recordingKey, setRecordingKey] = useState(false);
   const [heldModifierLabel, setHeldModifierLabel] = useState<string | null>(null);
+
+  // Database Admin PIN state
+  const [adminPin, setAdminPin] = useState('');
+  const [keepShopProfile, setKeepShopProfile] = useState(true);
+  const [confirmAction, setConfirmAction] = useState<'wipe' | 'seed_reset' | 'seed_topup' | null>(
+    null
+  );
+  const [dbBusy, setDbBusy] = useState(false);
 
   // Shop & GST Profile fields
   const [shopName, setShopName] = useState('');
@@ -93,6 +127,9 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
     if (open) {
       setErrorMsg(null);
       setRecordingKey(false);
+      setConfirmAction(null);
+      setAdminPin('');
+      setTab(initialTab);
       setOwnerDraft(localUserName);
       setShopName(shopProfile.shopName || 'Torus Retail Mart');
       setGstin(shopProfile.gstin || '');
@@ -107,7 +144,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
       setGeminiApiKey(saved.geminiApiKey || '');
       setGroqApiKey(saved.groqApiKey || '');
     }
-  }, [open, shopProfile, localUserName]);
+  }, [open, initialTab, shopProfile, localUserName]);
 
   // Interactive shortcut key recorder (supports combos like Right Alt + Space AND solo modifiers like Right Alt)
   useEffect(() => {
@@ -239,20 +276,56 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
     }
   };
 
+  const runAdminDbAction = async (action: 'wipe' | 'seed_reset' | 'seed_topup') => {
+    if (dashboard?.adminPinConfigured && !adminPin.trim()) {
+      setErrorMsg('Enter your Admin PIN (ADMIN_RESET_PIN) to run this database action.');
+      return;
+    }
+    setDbBusy(true);
+    setErrorMsg(null);
+    try {
+      if (action === 'wipe') {
+        await handleWipeDatabase({
+          pin: adminPin.trim() || undefined,
+          wipeShopProfile: !keepShopProfile,
+        });
+      } else if (action === 'seed_reset') {
+        await handleSeedDatabase({
+          pin: adminPin.trim() || undefined,
+          mode: 'reset',
+          preserveShopProfile: keepShopProfile,
+        });
+      } else {
+        await handleSeedDatabase({
+          pin: adminPin.trim() || undefined,
+          mode: 'topup',
+          preserveShopProfile: true,
+        });
+      }
+      setConfirmAction(null);
+      setAdminPin('');
+      onClose();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Database operation failed.');
+    } finally {
+      setDbBusy(false);
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
-        className="torus-card w-full max-w-lg rounded-2xl shadow-2xl overflow-hidden"
+        className="torus-card w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-2xl shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
           <div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">Store &amp; System Settings</h2>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Shop identity, voice mic shortcuts, and AI provider keys
+              Shop identity, voice mic shortcuts, AI keys, and PIN-protected database controls
             </p>
           </div>
           <button
@@ -264,23 +337,23 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
           </button>
         </div>
 
-        {/* 3-Tab Settings Bar */}
+        {/* 4-Tab Settings Bar */}
         <div className="px-5 pt-4">
-          <div className="grid grid-cols-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
+          <div className="grid grid-cols-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
             <button
               type="button"
               onClick={() => {
                 setTab('shop');
                 setErrorMsg(null);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] sm:text-xs font-medium transition-all cursor-pointer ${
                 tab === 'shop'
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <Building2 className="h-3.5 w-3.5" />
-              Shop &amp; GST
+              <Building2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Shop</span>
             </button>
             <button
               type="button"
@@ -288,14 +361,14 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
                 setTab('voice');
                 setErrorMsg(null);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] sm:text-xs font-medium transition-all cursor-pointer ${
                 tab === 'voice'
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <Mic className="h-3.5 w-3.5" />
-              Voice Mic
+              <Mic className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Voice</span>
             </button>
             <button
               type="button"
@@ -303,14 +376,30 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
                 setTab('ai');
                 setErrorMsg(null);
               }}
-              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition-all cursor-pointer ${
+              className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] sm:text-xs font-medium transition-all cursor-pointer ${
                 tab === 'ai'
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <KeyRound className="h-3.5 w-3.5" />
-              AI Keys
+              <KeyRound className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">AI Keys</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('database');
+                setErrorMsg(null);
+                setConfirmAction(null);
+              }}
+              className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] sm:text-xs font-medium transition-all cursor-pointer ${
+                tab === 'database'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Database className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Database</span>
             </button>
           </div>
         </div>
@@ -573,7 +662,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
               </button>
             </div>
           </div>
-        ) : (
+        ) : tab === 'ai' ? (
           <div className="p-5 space-y-4">
             <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 text-[11px] space-y-1.5">
               <div className="flex items-center justify-between">
@@ -688,7 +777,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
                   onClick={() => void handleClearKeys()}
                   className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
-                  Reset to Demo Mode
+                  Clear Local Keys
                 </button>
                 <button
                   type="submit"
@@ -699,6 +788,176 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
                 </button>
               </div>
             </form>
+          </div>
+        ) : (
+          <div className="p-5 space-y-4">
+            {/* Live DB Status & PIN Protection Indicator */}
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--text-primary)]">Store Database State</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
+                    dashboard?.storeState === 'wiped'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                      : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300'
+                  }`}
+                >
+                  {dashboard?.storeState === 'wiped'
+                    ? 'Empty Store'
+                    : `${dashboard?.skus.length ?? 0} SKUs · ${dashboard?.customers.length ?? 0} Customers`}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                <span>PIN Protection</span>
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-secondary)]">
+                  <Lock className="h-3 w-3 text-emerald-500" />
+                  {dashboard?.adminPinConfigured
+                    ? 'ADMIN_RESET_PIN Active'
+                    : 'Set ADMIN_RESET_PIN in Cloudflare Secrets'}
+                </span>
+              </div>
+            </div>
+
+            {/* Admin PIN Input */}
+            <div>
+              <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+                Admin PIN {dashboard?.adminPinConfigured ? '(Required)' : '(Optional in local dev)'}
+              </label>
+              <input
+                type="password"
+                value={adminPin}
+                onChange={(e) => {
+                  setAdminPin(e.target.value);
+                  setErrorMsg(null);
+                }}
+                placeholder="Enter ADMIN_RESET_PIN..."
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+              />
+            </div>
+
+            {/* Keep Store Profile Checkbox */}
+            <label className="flex items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={keepShopProfile}
+                onChange={(e) => setKeepShopProfile(e.target.checked)}
+                className="h-4 w-4 rounded accent-emerald-500 cursor-pointer"
+              />
+              <span>
+                Preserve Store Profile (<strong>{shopProfile.shopName}</strong> &amp; GSTIN)
+              </span>
+            </label>
+
+            {/* 3 Clear Database Actions */}
+            <div className="space-y-2.5">
+              {/* Action 1: Add Rich Showcase Data (Non-Destructive) */}
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3.5 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      Add Rich Showcase Data (Keep Existing)
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Adds extra products (0%–40% GST), B2B customers, 6 suppliers &amp; 14-day sales without deleting anything you created.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={dbBusy}
+                    onClick={() =>
+                      confirmAction === 'seed_topup'
+                        ? void runAdminDbAction('seed_topup')
+                        : setConfirmAction('seed_topup')
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-600 cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {dbBusy && confirmAction === 'seed_topup' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Sparkles className="h-3.5 w-3.5" />
+                    )}
+                    {confirmAction === 'seed_topup' ? 'Confirm Top-Up' : 'Top-Up Data'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Action 2: Reset & Seed Rich Demo Data */}
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3.5 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-[var(--text-primary)]">
+                      Repopulate Clean Showcase Demo
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Resets all tables to a fresh 30-SKU, 10-customer, 14-day live demo baseline across all 3 MCP servers.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={dbBusy}
+                    onClick={() =>
+                      confirmAction === 'seed_reset'
+                        ? void runAdminDbAction('seed_reset')
+                        : setConfirmAction('seed_reset')
+                    }
+                    className="torus-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {dbBusy && confirmAction === 'seed_reset' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    )}
+                    {confirmAction === 'seed_reset' ? 'Confirm Seed' : 'Load Demo Data'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Action 3: Wipe Entire Database (Start Empty) */}
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/[0.06] p-3.5 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-rose-600 dark:text-rose-300">
+                      Wipe Database (Start Empty)
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      Clears all products, batches, customers, sales, invoices, deals &amp; suppliers to zero so you can start completely fresh.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={dbBusy}
+                    onClick={() =>
+                      confirmAction === 'wipe'
+                        ? void runAdminDbAction('wipe')
+                        : setConfirmAction('wipe')
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-600 cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    {dbBusy && confirmAction === 'wipe' ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    {confirmAction === 'wipe' ? 'Yes, Wipe All' : 'Wipe Database'}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {confirmAction && (
+              <div className="flex items-center justify-between rounded-lg bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-300">
+                <span>
+                  Click the highlighted button again to confirm — affects the shared live store.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setConfirmAction(null)}
+                  className="font-semibold underline cursor-pointer ml-2 shrink-0"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>

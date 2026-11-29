@@ -1,5 +1,22 @@
 export type SqlParam = string | number | null | Uint8Array;
 
+export type StoreState = 'seeded' | 'wiped';
+
+export interface ResetDemoOptions {
+  preserveShopProfile?: boolean;
+}
+
+export interface WipeAllOptions {
+  includeShopProfile?: boolean;
+}
+
+export interface TopUpDemoResult {
+  skusCount: number;
+  customersCount: number;
+  suppliersCount: number;
+  transactionsCount: number;
+}
+
 export interface SqlRunResult {
   changes: number;
   lastInsertRowid: number;
@@ -12,7 +29,10 @@ export interface DbAdapter {
   run(sql: string, params?: SqlParam[]): Promise<SqlRunResult>;
   exec(sqlScript: string): Promise<void>;
   ensureSeeded(): Promise<void>;
-  resetDemoData(): Promise<void>;
+  resetDemoData(options?: ResetDemoOptions): Promise<void>;
+  wipeAllData(options?: WipeAllOptions): Promise<void>;
+  topUpDemoData(): Promise<TopUpDemoResult>;
+  getStoreState(): Promise<StoreState>;
 }
 
 export interface D1PreparedStatementLike {
@@ -41,6 +61,11 @@ export function splitSqlStatements(script: string): string[] {
   for (let i = 0; i < withoutLineComments.length; i++) {
     const ch = withoutLineComments[i];
     if (ch === "'" && withoutLineComments[i - 1] !== '\\') {
+      if (inSingleQuote && withoutLineComments[i + 1] === "'") {
+        current += "''";
+        i++;
+        continue;
+      }
       inSingleQuote = !inSingleQuote;
       current += ch;
     } else if (ch === ';' && !inSingleQuote) {

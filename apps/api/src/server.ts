@@ -57,6 +57,7 @@ const app = createApp({
     preferredProvider,
     hideKeySettings:
       process.env.HIDE_KEY_SETTINGS === 'true' || process.env.HIDE_KEY_SETTINGS === '1',
+    adminResetPin: process.env.ADMIN_RESET_PIN?.trim() || undefined,
   },
 });
 

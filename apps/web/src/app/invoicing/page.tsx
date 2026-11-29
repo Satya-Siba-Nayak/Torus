@@ -261,7 +261,11 @@ export default function InvoicingPage() {
           <button
             type="button"
             onClick={() => {
-              setDraftLines([{ sku_id: skus[0]?.id ?? 1, qty: 1 }]);
+              if (skus.length === 0) {
+                showToast('Add a product in Inventory or load Demo Data first.');
+                return;
+              }
+              setDraftLines([{ sku_id: skus[0].id, qty: 1 }]);
               setCreateOpen(true);
             }}
             className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
@@ -366,7 +370,14 @@ export default function InvoicingPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.05]">
-              {filtered.map((inv) => (
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-xs text-zinc-500">
+                    No matching GST invoices found. Create a new invoice or adjust your filters.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((inv) => (
                 <tr key={inv.id} className="hover:bg-white/[0.02]">
                   <td className="py-3 pl-4 pr-3 font-mono font-medium text-zinc-100">
                     {inv.invoice_number}
@@ -425,7 +436,8 @@ export default function InvoicingPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              ))
+              )}
             </tbody>
           </table>
         </div>

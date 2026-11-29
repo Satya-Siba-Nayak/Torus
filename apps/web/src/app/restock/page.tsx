@@ -300,7 +300,14 @@ export default function SuppliersRestockPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.05]">
-              {filteredSuppliers.map((s) => {
+              {filteredSuppliers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-xs text-zinc-500">
+                    No suppliers found. Click &ldquo;Add Supplier&rdquo; above to add a wholesale distributor.
+                  </td>
+                </tr>
+              ) : (
+                filteredSuppliers.map((s) => {
                 const email = supplierEmail(s.name);
                 return (
                   <tr key={s.id} className="hover:bg-white/[0.02]">
@@ -339,7 +346,8 @@ export default function SuppliersRestockPage() {
                     </td>
                   </tr>
                 );
-              })}
+              })
+              )}
             </tbody>
           </table>
         </div>

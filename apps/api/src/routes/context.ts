@@ -381,6 +381,7 @@ export interface AppRouteContext {
   getDb: (c: AppContext) => Promise<DbAdapter>;
   getDbRaw: (c: AppContext) => DbAdapter;
   getSettings: (c: AppContext) => ResolvedAiSettings;
+  getAdminResetPin: (c: AppContext) => string | undefined;
   getAiStatus: (c: AppContext) => AiModeStatus;
   getMcp: (db: DbAdapter) => McpOrchestratorClient;
   updateRuntimeOverrides: (body: RuntimeAiSettings) => void;
@@ -398,6 +399,11 @@ export function createAppRouteContext(options: AppFactoryOptions): AppRouteConte
   const getSettings = (c: AppContext): ResolvedAiSettings => {
     const envSettings = options.getEnvSettings?.(c) ?? options.envSettings;
     return resolveAiSettings(envSettings, runtimeOverrides, c.req.raw.headers);
+  };
+  const getAdminResetPin = (c: AppContext): string | undefined => {
+    const envSettings = options.getEnvSettings?.(c) ?? options.envSettings;
+    const pin = envSettings?.adminResetPin?.trim();
+    return pin ? pin : undefined;
   };
   const getAiStatus = (c: AppContext): AiModeStatus => computeAiStatus(getSettings(c));
   const getMcp = (db: DbAdapter): McpOrchestratorClient =>
@@ -455,6 +461,7 @@ export function createAppRouteContext(options: AppFactoryOptions): AppRouteConte
     getDb,
     getDbRaw,
     getSettings,
+    getAdminResetPin,
     getAiStatus,
     getMcp,
     updateRuntimeOverrides,

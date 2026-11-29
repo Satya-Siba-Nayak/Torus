@@ -219,11 +219,12 @@ export default function InventoryPage() {
           </button>
           <button
             type="button"
+            disabled={skus.length === 0}
             onClick={() => {
               setAdjSkuId(skus[0]?.id ?? 1);
               setAdjOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#17171C] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#17171C] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Sliders className="h-3.5 w-3.5 text-zinc-400" />
             Adjust / Scrap

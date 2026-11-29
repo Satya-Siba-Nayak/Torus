@@ -33,6 +33,8 @@ export interface SampleBillMeta {
 
 export interface DashboardData {
   ai: AiModeStatus;
+  adminPinConfigured?: boolean;
+  storeState?: 'seeded' | 'wiped';
   shopProfile?: ShopProfile;
   skus: SkuRecord[];
   customers: KhataCustomer[];
@@ -594,8 +596,44 @@ export function invokeMcpTool(
   });
 }
 
-export function resetDemoData(): Promise<{ ok: boolean; message: string }> {
-  return apiFetch('/api/demo/reset', { method: 'POST', body: '{}' });
+export function resetDemoData(pin?: string): Promise<{ ok: boolean; message: string }> {
+  return apiFetch('/api/demo/reset', {
+    method: 'POST',
+    body: JSON.stringify(pin ? { pin } : {}),
+  });
+}
+
+export function wipeAdminDatabase(payload: {
+  pin?: string;
+  confirm?: string;
+  wipeShopProfile?: boolean;
+}): Promise<{ ok: boolean; state: 'wiped'; message: string }> {
+  return apiFetch('/api/admin/database/wipe', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function seedAdminDatabase(payload: {
+  pin?: string;
+  confirm?: string;
+  mode: 'reset' | 'topup';
+  preserveShopProfile?: boolean;
+}): Promise<{
+  ok: boolean;
+  state: 'seeded';
+  message: string;
+  counts?: {
+    skusCount: number;
+    customersCount: number;
+    suppliersCount: number;
+    transactionsCount: number;
+  };
+}> {
+  return apiFetch('/api/admin/database/seed', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function syncAiSettings(settings: RuntimeAiSettings): Promise<{ ok: boolean; ai: AiModeStatus }> {

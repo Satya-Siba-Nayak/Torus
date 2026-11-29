@@ -19,6 +19,7 @@ export interface WorkerEnv {
   OPENROUTER_MODEL?: string;
   PREFERRED_PROVIDER?: string;
   HIDE_KEY_SETTINGS?: string;
+  ADMIN_RESET_PIN?: string;
 }
 
 const VALID_PROVIDERS = new Set(['auto', 'gemini', 'groq', 'openrouter', 'sarvam']);
@@ -49,6 +50,7 @@ function buildEnvSettings(env: WorkerEnv): RuntimeAiSettings {
     openrouterModel: env.OPENROUTER_MODEL || 'openrouter/free',
     preferredProvider,
     hideKeySettings: env.HIDE_KEY_SETTINGS === 'true' || env.HIDE_KEY_SETTINGS === '1',
+    adminResetPin: env.ADMIN_RESET_PIN?.trim() || undefined,
   };
 }
 

@@ -50,6 +50,7 @@ export interface FridgeUnit {
 }
 
 async function ensureShopOps(db: DbAdapter) {
+  if ((await db.getStoreState()) === 'wiped') return;
   const row = await db.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM employees');
   if (!row || Number(row.cnt) === 0) await db.exec(DEMO_SEED);
 }

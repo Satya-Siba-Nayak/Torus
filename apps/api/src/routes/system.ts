@@ -24,6 +24,7 @@ import {
   mapInvoiceRow,
   mapSalesOrderRow,
   type AppBindings,
+  type AppContext,
   type AppRouteContext,
 } from './context.js';
 
@@ -109,11 +110,31 @@ const MCP_TOOL_SAMPLE_ARGS: Record<string, Record<string, unknown>> = {
 export function createSystemRoutes(ctx: AppRouteContext) {
   const router = new Hono<{ Bindings: AppBindings }>();
 
+  function verifyAdminPin(
+    c: AppContext,
+    body: { pin?: string; confirm?: string },
+    requireConfirmWhenNoPin: boolean
+  ): string | null {
+    const envPin = ctx.getAdminResetPin(c);
+    const providedPin = typeof body.pin === 'string' ? body.pin.trim() : '';
+    if (envPin) {
+      if (providedPin === envPin) return null;
+      return 'Invalid Admin PIN. Enter the ADMIN_RESET_PIN configured in server secrets.';
+    }
+    if (!requireConfirmWhenNoPin) return null;
+    const confirm = typeof body.confirm === 'string' ? body.confirm.trim().toUpperCase() : '';
+    if (confirm === 'CONFIRM' || providedPin.length > 0) return null;
+    return 'Confirmation required. Send confirm: "CONFIRM" (or configure ADMIN_RESET_PIN on server).';
+  }
+
   router.get('/api/health', async (c) => {
     const db = await ctx.getDb(c);
+    const storeState = await db.getStoreState();
     return c.json({
       status: 'ok',
       runtime: db.dialect === 'd1' ? 'cloudflare_workers_d1' : 'docker_node_sqlite_wal',
+      storeState,
+      adminPinConfigured: Boolean(ctx.getAdminResetPin(c)),
       ai: ctx.getAiStatus(c),
       mcpEndpoints: {
         inventory: '/mcp/inventory',
@@ -215,6 +236,8 @@ export function createSystemRoutes(ctx: AppRouteContext) {
     const aiStatus = ctx.getAiStatus(c);
     const mcp = ctx.getMcp(db);
     const silent = c.req.query('trace') === '1';
+    const storeState = await db.getStoreState();
+    const adminPinConfigured = Boolean(ctx.getAdminResetPin(c));
 
     if (silent) {
       const traceId = `dash_${Date.now()}`;
@@ -229,13 +252,15 @@ export function createSystemRoutes(ctx: AppRouteContext) {
         mcp.callTool<{ transactions: TransactionRecord[] }>(
           'billing_khata_mcp',
           'list_recent_transactions',
-          { limit: 50 },
+          { limit: 100 },
           { traceId, mode: aiStatus.mode }
         ),
         mcp.callTool<{ suppliers: Supplier[] }>('restock_mcp', 'list_suppliers', {}, { traceId, mode: aiStatus.mode }),
       ]);
       return c.json({
         ai: aiStatus,
+        storeState,
+        adminPinConfigured,
         skus: inv.data.skus,
         customers: khata.data.customers,
         totalKhataOutstanding: khata.data.total_outstanding,
@@ -265,7 +290,7 @@ export function createSystemRoutes(ctx: AppRouteContext) {
       FROM transactions t
       LEFT JOIN khata_customers c ON c.id = t.customer_id
       ORDER BY t.id DESC
-      LIMIT 50
+      LIMIT 100
     `);
     const suppliers = await db.all<Supplier>('SELECT * FROM suppliers ORDER BY id ASC');
 
@@ -405,6 +430,8 @@ export function createSystemRoutes(ctx: AppRouteContext) {
 
     return c.json({
       ai: aiStatus,
+      storeState,
+      adminPinConfigured,
       shopProfile,
       skus,
       customers,
@@ -572,14 +599,76 @@ export function createSystemRoutes(ctx: AppRouteContext) {
     }
   });
 
-  router.post('/api/demo/reset', async (c) => {
+  router.post('/api/admin/database/wipe', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      pin?: string;
+      confirm?: string;
+      wipeShopProfile?: boolean;
+    };
+    const authErr = verifyAdminPin(c, body, true);
+    if (authErr) {
+      return c.json({ error: authErr }, 403);
+    }
     const db = ctx.getDbRaw(c);
-    await db.resetDemoData();
+    await db.wipeAllData({ includeShopProfile: Boolean(body.wipeShopProfile) });
     clearTraceHistory();
     return c.json({
       ok: true,
+      state: 'wiped',
       message:
-        'Demo SQLite database reset with 20 retail SKUs, multi-batch perishables, dead stock, suppliers, and customer accounts.',
+        'Store database wiped clean. Intentionally empty mode is active until you seed or add items.',
+    });
+  });
+
+  router.post('/api/admin/database/seed', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      pin?: string;
+      confirm?: string;
+      mode?: 'reset' | 'topup';
+      preserveShopProfile?: boolean;
+    };
+    const authErr = verifyAdminPin(c, body, true);
+    if (authErr) {
+      return c.json({ error: authErr }, 403);
+    }
+    const db = ctx.getDbRaw(c);
+    if (body.mode === 'topup') {
+      const counts = await db.topUpDemoData();
+      return c.json({
+        ok: true,
+        state: 'seeded',
+        counts,
+        message: 'Demo showcase records topped up without removing your custom data.',
+      });
+    }
+    await db.resetDemoData({ preserveShopProfile: body.preserveShopProfile !== false });
+    clearTraceHistory();
+    return c.json({
+      ok: true,
+      state: 'seeded',
+      message:
+        'Demo database reset with 30 retail SKUs, 10 customer accounts, 6 suppliers, and 14 days of showcase transactions.',
+    });
+  });
+
+  router.post('/api/demo/reset', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as {
+      pin?: string;
+      confirm?: string;
+      preserveShopProfile?: boolean;
+    };
+    const authErr = verifyAdminPin(c, body, false);
+    if (authErr) {
+      return c.json({ error: authErr }, 403);
+    }
+    const db = ctx.getDbRaw(c);
+    await db.resetDemoData({ preserveShopProfile: body.preserveShopProfile !== false });
+    clearTraceHistory();
+    return c.json({
+      ok: true,
+      state: 'seeded',
+      message:
+        'Demo SQLite database reset with 30 retail SKUs, 10 customer accounts, 6 suppliers, and 14 days of showcase transactions.',
     });
   });
 

@@ -146,7 +146,14 @@ export default function SalesOrdersPage() {
 
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            if (skus.length === 0) {
+              showToast('Add a product in Inventory or load Demo Data first.');
+              return;
+            }
+            setLines([{ sku_id: skus[0].id, qty: 2 }]);
+            setModalOpen(true);
+          }}
           className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer self-start sm:self-auto"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -256,7 +263,14 @@ export default function SalesOrdersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/[0.05]">
-              {filtered.map((ord) => (
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-xs text-zinc-500">
+                    No matching sales orders found. Create a new quotation or adjust your filters.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((ord) => (
                 <tr key={ord.id} className="hover:bg-white/[0.02]">
                   <td className="py-3 pl-4 pr-3 font-mono font-medium text-zinc-100 align-top">
                     {ord.order_number}
@@ -329,7 +343,8 @@ export default function SalesOrdersPage() {
                     )}
                   </td>
                 </tr>
-              ))}
+              ))
+              )}
             </tbody>
           </table>
         </div>

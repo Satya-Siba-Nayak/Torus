@@ -316,6 +316,7 @@ export interface RuntimeAiSettings {
   openrouterModel?: string;
   preferredProvider?: 'auto' | 'gemini' | 'groq' | 'openrouter' | 'sarvam';
   hideKeySettings?: boolean;
+  adminResetPin?: string;
 }
 
 export interface AiModeStatus {

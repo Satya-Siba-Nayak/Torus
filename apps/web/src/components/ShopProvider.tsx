@@ -23,10 +23,12 @@ import {
   resetDemoData,
   runVoiceCommand,
   saveShopProfile,
+  seedAdminDatabase,
   speakText,
   subscribeTraceStream,
   undoTransaction,
   updateKhataCustomer,
+  wipeAdminDatabase,
   type CommittedBatchInfo,
   type DashboardData,
 } from '@/lib/api';
@@ -71,6 +73,7 @@ export interface AddedStockPopupData {
 }
 
 export type ScannerDefaultAction = 'inventory' | 'assistant';
+export type SettingsTab = 'shop' | 'voice' | 'ai' | 'database';
 
 interface ShopContextValue {
   dashboard: DashboardData | null;
@@ -89,6 +92,8 @@ interface ShopContextValue {
   setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   settingsOpen: boolean;
   setSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  settingsTab: SettingsTab;
+  openSettings: (tab?: SettingsTab) => void;
   scannerOpen: boolean;
   scannerDefaultAction: ScannerDefaultAction;
   openScanner: (defaultAction?: ScannerDefaultAction) => void;
@@ -119,6 +124,12 @@ interface ShopContextValue {
   handleSaveShopProfile: (profile: ShopProfile) => Promise<void>;
   handleGenerateRestock: () => Promise<RestockOrderGroup[]>;
   handleResetDemo: () => Promise<void>;
+  handleWipeDatabase: (options: { pin?: string; wipeShopProfile?: boolean }) => Promise<void>;
+  handleSeedDatabase: (options: {
+    pin?: string;
+    mode: 'reset' | 'topup';
+    preserveShopProfile?: boolean;
+  }) => Promise<void>;
   updateAiStatus: (nextAi: AiModeStatus) => void;
 }
 
@@ -142,6 +153,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [sseConnected, setSseConnected] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('shop');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerDefaultAction, setScannerDefaultAction] =
     useState<ScannerDefaultAction>('inventory');
@@ -151,6 +163,11 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
 
   const syncChannelRef = useRef<BroadcastChannel | null>(null);
   const inFlightRefreshRef = useRef<Promise<void> | null>(null);
+
+  const openSettings = useCallback((tab: SettingsTab = 'shop') => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
 
   const openScanner = useCallback((defaultAction: ScannerDefaultAction = 'inventory') => {
     setScannerDefaultAction(defaultAction);
@@ -509,11 +526,56 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       setRestockGroups([]);
       setTraces([]);
       await refreshDashboard({ broadcast: true });
-      showToast('Demo data reset to fresh 20-SKU baseline.');
+      showToast('Demo data reset to rich 30-SKU baseline.');
     } finally {
       setBusy(false);
     }
   }, [refreshDashboard, showToast]);
+
+  const handleWipeDatabase = useCallback(
+    async (options: { pin?: string; wipeShopProfile?: boolean }) => {
+      setBusy(true);
+      try {
+        const res = await wipeAdminDatabase({
+          pin: options.pin,
+          confirm: 'CONFIRM',
+          wipeShopProfile: options.wipeShopProfile,
+        });
+        setMessages([]);
+        setRestockGroups([]);
+        setTraces([]);
+        await refreshDashboard({ broadcast: true });
+        showToast(res.message || 'Database wiped clean.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshDashboard, showToast]
+  );
+
+  const handleSeedDatabase = useCallback(
+    async (options: { pin?: string; mode: 'reset' | 'topup'; preserveShopProfile?: boolean }) => {
+      setBusy(true);
+      try {
+        const res = await seedAdminDatabase({
+          pin: options.pin,
+          confirm: 'CONFIRM',
+          mode: options.mode,
+          preserveShopProfile: options.preserveShopProfile !== false,
+        });
+        if (options.mode === 'reset') {
+          setMessages([]);
+          setRestockGroups([]);
+          setTraces([]);
+        }
+        await refreshDashboard({ broadcast: true });
+        showToast(res.message || 'Rich showcase demo data loaded.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshDashboard, showToast]
+  );
 
   const updateAiStatus = useCallback(
     (nextAi: AiModeStatus) => {
@@ -545,6 +607,8 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       setDrawerOpen,
       settingsOpen,
       setSettingsOpen,
+      settingsTab,
+      openSettings,
       scannerOpen,
       scannerDefaultAction,
       openScanner,
@@ -565,6 +629,8 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       handleSaveShopProfile,
       handleGenerateRestock,
       handleResetDemo,
+      handleWipeDatabase,
+      handleSeedDatabase,
       updateAiStatus,
     }),
     [
@@ -580,6 +646,8 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       restockLoading,
       drawerOpen,
       settingsOpen,
+      settingsTab,
+      openSettings,
       scannerOpen,
       scannerDefaultAction,
       openScanner,
@@ -598,6 +666,8 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       handleSaveShopProfile,
       handleGenerateRestock,
       handleResetDemo,
+      handleWipeDatabase,
+      handleSeedDatabase,
       updateAiStatus,
     ]
   );
