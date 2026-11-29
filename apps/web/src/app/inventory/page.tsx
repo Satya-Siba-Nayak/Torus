@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Camera, ChevronDown, ChevronRight, FileScan, Plus, Search, Sliders, X } from 'lucide-react';
 import {
@@ -8,6 +8,7 @@ import {
   INDIA_GST_CATEGORY_RULES,
   addDaysIso,
   extractInclusiveGst,
+  isColdChainProduct,
   resolveGstForProduct,
 } from '@torus/shared';
 import { BarcodeField } from '@/components/BarcodeField';
@@ -15,7 +16,15 @@ import { PageSkeleton } from '@/components/PageSkeleton';
 import { useShop } from '@/components/ShopProvider';
 import { useInstalledAddons } from '@/lib/addon-catalog';
 import { useBarcodeUiCopy } from '@/lib/barcode-i18n';
-import { adjustInventoryStock, createProductSku, updateSkuBarcode } from '@/lib/api';
+import { useColdChainCopy } from '@/lib/cold-chain-i18n';
+import {
+  adjustInventoryStock,
+  createProductSku,
+  fetchFridges,
+  updateSkuBarcode,
+  updateSkuFridge,
+  type FridgeUnit,
+} from '@/lib/api';
 import type { SkuRecord } from '@torus/shared';
 
 type InventoryTab = 'all' | 'expiring' | 'low_stock' | 'expired_idle' | 'receipts' | 'moves';
@@ -31,8 +40,11 @@ export default function InventoryPage() {
     openScanner,
     setAddedStockPopup,
   } = useShop();
-  const barcodePosInstalled = useInstalledAddons().includes('scanner');
+  const installedAddons = useInstalledAddons();
+  const barcodePosInstalled = installedAddons.includes('scanner');
+  const fridgeWatchInstalled = installedAddons.includes('fridges');
   const barcodeCopy = useBarcodeUiCopy();
+  const coldCopy = useColdChainCopy();
   const skus = dashboard?.skus ?? [];
   const suppliers = dashboard?.suppliers ?? [];
   const transactions = dashboard?.transactions ?? [];
@@ -44,7 +56,16 @@ export default function InventoryPage() {
   const [expandedSkuId, setExpandedSkuId] = useState<number | null>(1);
   const [editSku, setEditSku] = useState<SkuRecord | null>(null);
   const [editBarcode, setEditBarcode] = useState('');
+  const [editFridgeId, setEditFridgeId] = useState<number | null>(null);
+  const [fridgeUnits, setFridgeUnits] = useState<FridgeUnit[]>([]);
   const [savingBarcode, setSavingBarcode] = useState(false);
+
+  useEffect(() => {
+    if (!fridgeWatchInstalled) return;
+    void fetchFridges()
+      .then((res) => setFridgeUnits(res.fridges))
+      .catch(() => setFridgeUnits([]));
+  }, [fridgeWatchInstalled]);
 
   // Odoo New Product modal (with automatic CBIC GST 2.0 rate lookup)
   const [newProdOpen, setNewProdOpen] = useState(false);
@@ -568,12 +589,13 @@ export default function InventoryPage() {
                             HSN {sku.hsn_code} · {sku.supplier_name}
                             {barcodePosInstalled ? ` · ${sku.barcode || '—'}` : ''}
                           </div>
-                          {barcodePosInstalled && (
+                          {(barcodePosInstalled || (fridgeWatchInstalled && isColdChainProduct(sku.category, sku.name))) && (
                             <button
                               type="button"
                               onClick={() => {
                                 setEditSku(sku);
                                 setEditBarcode(sku.barcode || '');
+                                setEditFridgeId(sku.fridge_id);
                               }}
                               className="rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[10px] text-[var(--text-primary)] cursor-pointer"
                             >
@@ -742,16 +764,23 @@ export default function InventoryPage() {
                       {isExpanded && (
                         <tr className="bg-[var(--bg-elevated)]">
                           <td colSpan={6} className="px-4 py-3 pl-10">
-                            {barcodePosInstalled && (
-                              <div className="mb-3 flex items-center justify-between gap-3">
-                                <div className="font-mono text-[11px] text-[var(--text-secondary)]">
-                                  {barcodeCopy.barcode}: {sku.barcode || '—'}
+                            {(barcodePosInstalled || (fridgeWatchInstalled && isColdChainProduct(sku.category, sku.name))) && (
+                              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                <div className="space-y-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                                  {barcodePosInstalled && <div>{barcodeCopy.barcode}: {sku.barcode || '—'}</div>}
+                                  {fridgeWatchInstalled && isColdChainProduct(sku.category, sku.name) && (
+                                    <div>
+                                      {coldCopy.storedIn}:{' '}
+                                      {fridgeUnits.find((unit) => unit.id === sku.fridge_id)?.name || coldCopy.unassigned}
+                                    </div>
+                                  )}
                                 </div>
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setEditSku(sku);
                                     setEditBarcode(sku.barcode || '');
+                                    setEditFridgeId(sku.fridge_id);
                                   }}
                                   className="rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--text-primary)] cursor-pointer"
                                 >
@@ -820,7 +849,7 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {editSku && barcodePosInstalled && (
+      {editSku && (barcodePosInstalled || (fridgeWatchInstalled && isColdChainProduct(editSku.category, editSku.name))) && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px]">
           <div className="w-full max-w-md rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
@@ -840,12 +869,14 @@ export default function InventoryPage() {
               onSubmit={(event) => {
                 event.preventDefault();
                 setSavingBarcode(true);
-                void updateSkuBarcode(editSku.id, editBarcode.trim())
-                  .then(async () => {
-                    await refreshDashboard();
-                    showToast(barcodeCopy.saved);
-                    setEditSku(null);
-                  })
+                const cold = fridgeWatchInstalled && isColdChainProduct(editSku.category, editSku.name);
+                void (async () => {
+                  if (barcodePosInstalled) await updateSkuBarcode(editSku.id, editBarcode.trim());
+                  if (cold) await updateSkuFridge(editSku.id, editFridgeId);
+                  await refreshDashboard();
+                  showToast(barcodeCopy.saved);
+                  setEditSku(null);
+                })()
                   .catch((err) =>
                     showToast(err instanceof Error ? err.message : 'Could not save barcode')
                   )
@@ -853,11 +884,30 @@ export default function InventoryPage() {
               }}
             >
               <div className="text-xs text-[var(--text-secondary)]">{editSku.name}</div>
-              <BarcodeField
-                value={editBarcode}
-                onChange={setEditBarcode}
-                onUnavailable={showToast}
-              />
+              {barcodePosInstalled && (
+                <BarcodeField
+                  value={editBarcode}
+                  onChange={setEditBarcode}
+                  onUnavailable={showToast}
+                />
+              )}
+              {fridgeWatchInstalled && isColdChainProduct(editSku.category, editSku.name) && (
+                <label className="block text-xs">
+                  <span className="mb-1 block font-medium text-[var(--text-secondary)]">{coldCopy.storedIn}</span>
+                  <select
+                    value={editFridgeId ?? ''}
+                    onChange={(event) => setEditFridgeId(event.target.value ? Number(event.target.value) : null)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                  >
+                    <option value="">{coldCopy.unassigned}</option>
+                    {fridgeUnits.map((unit) => (
+                      <option key={unit.id} value={unit.id}>
+                        {unit.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="flex justify-end gap-2 border-t border-[var(--border-hairline)] pt-3">
                 <button
                   type="button"

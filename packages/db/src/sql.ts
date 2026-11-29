@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS skus (
   gst_rate REAL NOT NULL DEFAULT 5,
   hsn_code TEXT NOT NULL DEFAULT '',
   barcode TEXT NOT NULL DEFAULT '',
+  fridge_id INTEGER DEFAULT NULL,
   reorder_point REAL NOT NULL DEFAULT 5,
   reorder_qty REAL NOT NULL DEFAULT 12,
   default_shelf_life_days INTEGER NOT NULL DEFAULT 180,
@@ -238,6 +239,7 @@ CREATE TABLE IF NOT EXISTS fridges (
   target_max REAL NOT NULL,
   temperature_c REAL NOT NULL,
   door_open INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'chiller',
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -480,10 +482,10 @@ INSERT INTO employee_logs (employee_id, action, created_at) VALUES
   (3, 'in', datetime('now', '-6 hours')),
   (3, 'out', datetime('now', '-40 minutes'));
 
-INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open) VALUES
-  (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0),
-  (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1),
-  (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0);
+INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open, kind) VALUES
+  (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0, 'chiller'),
+  (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1, 'chiller'),
+  (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0, 'deep_freezer');
 
 INSERT INTO store_meta (key, value, updated_at)
 VALUES ('store_state', 'seeded', datetime('now'))

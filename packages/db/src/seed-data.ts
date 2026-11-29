@@ -603,7 +603,7 @@ export async function topUpDemoDataOnAdapter(db: DbAdapter): Promise<TopUpDemoRe
 
   if (Number(fridgeCnt?.cnt ?? 0) === 0) {
     batchSql.push(
-      `INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open) VALUES (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0), (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1), (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0);`
+      `INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open, kind) VALUES (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0, 'chiller'), (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1, 'chiller'), (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0, 'deep_freezer');`
     );
   }
 

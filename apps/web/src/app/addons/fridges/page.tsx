@@ -12,13 +12,18 @@ import {
   Thermometer,
 } from 'lucide-react';
 import { useShop } from '@/components/ShopProvider';
-import { fetchFridges, readFridges, setFridgeDoor, type FridgeUnit } from '@/lib/api';
+import { fetchFridges, readFridges, registerFridge, setFridgeDoor, type FridgeUnit } from '@/lib/api';
+import { useColdChainCopy } from '@/lib/cold-chain-i18n';
 
 export default function FridgeAddonPage() {
   const { dashboard, showToast } = useShop();
+  const copy = useColdChainCopy();
   const [fridges, setFridges] = useState<FridgeUnit[]>([]);
   const [busy, setBusy] = useState(false);
   const [autoPoll, setAutoPoll] = useState(false);
+  const [unitName, setUnitName] = useState('');
+  const [unitKind, setUnitKind] = useState<'freezer' | 'deep_freezer'>('deep_freezer');
+  const [pairing, setPairing] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -61,6 +66,24 @@ export default function FridgeAddonPage() {
       setBusy(false);
     }
   };
+
+  const pairUnit = async () => {
+    if (!unitName.trim()) return;
+    setPairing(true);
+    try {
+      await new Promise((resolve) => window.setTimeout(resolve, 700));
+      setFridges((await registerFridge({ name: unitName.trim(), kind: unitKind, location: 'Back store' })).fridges);
+      setUnitName('');
+      showToast(copy.paired);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not pair unit');
+    } finally {
+      setPairing(false);
+    }
+  };
+
+  const kindLabel = (kind: FridgeUnit['kind']) =>
+    kind === 'deep_freezer' ? copy.kindDeep : kind === 'freezer' ? copy.kindFreezer : copy.kindChiller;
 
   const alertCount = fridges.filter((f) => Boolean(f.alert)).length;
   const openDoors = fridges.filter((f) => f.door_open).length;
@@ -111,6 +134,42 @@ export default function FridgeAddonPage() {
           </button>
         </div>
       </div>
+
+      <form
+        className="torus-card flex flex-col gap-3 rounded-2xl p-4 sm:p-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void pairUnit();
+        }}
+      >
+        <div>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{copy.pairTitle}</h2>
+          <p className="mt-1 text-[11px] text-[var(--text-muted)]">{copy.pairBody}</p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            value={unitName}
+            onChange={(event) => setUnitName(event.target.value)}
+            placeholder={copy.unitName}
+            className="flex-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
+          />
+          <select
+            value={unitKind}
+            onChange={(event) => setUnitKind(event.target.value === 'freezer' ? 'freezer' : 'deep_freezer')}
+            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] sm:w-44"
+          >
+            <option value="freezer">{copy.freezer}</option>
+            <option value="deep_freezer">{copy.deepFreezer}</option>
+          </select>
+          <button
+            type="submit"
+            disabled={pairing || !unitName.trim()}
+            className="torus-btn-primary rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+          >
+            {pairing ? copy.pairing : copy.pairWifi}
+          </button>
+        </div>
+      </form>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -180,7 +239,9 @@ export default function FridgeAddonPage() {
                     <div className="text-sm font-semibold text-[var(--text-primary)]">
                       {unit.name}
                     </div>
-                    <div className="text-[11px] text-[var(--text-muted)]">{unit.location}</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {kindLabel(unit.kind)} · {unit.location}
+                    </div>
                   </div>
                   <Thermometer
                     className={`h-4 w-4 ${outOfRange ? 'text-rose-500' : 'text-emerald-500'}`}

@@ -373,6 +373,26 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   assert.equal(fridgeRes.status, 200);
   const fridges = await fridgeRes.json();
   assert.equal(fridges.fridges.length, 3);
+  const paired = await app.request('/api/addons/fridges', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Shop deep freezer 2', kind: 'deep_freezer', location: 'Back store' }),
+  });
+  assert.equal(paired.status, 200);
+  const pairedJson = await paired.json();
+  assert.ok(pairedJson.fridges.some((unit) => unit.kind === 'deep_freezer' && unit.name === 'Shop deep freezer 2'));
+  const assign = await app.request('/api/inventory/skus/1', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fridge_id: 3 }),
+  });
+  assert.equal(assign.status, 200);
+  const blocked = await app.request('/api/inventory/skus/6', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fridge_id: 3 }),
+  });
+  assert.equal(blocked.status, 400);
   assert.ok(fridges.fridges.some((unit) => unit.door_open));
 
   const cctvRes = await app.request('/api/addons/cctv');
@@ -1249,7 +1269,7 @@ test('D1Adapter caches schema verification across warm instances, supports wipe/
   const coldAdapter = new D1Adapter(mockD1);
   await coldAdapter.resetDemoData();
   const coldAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
-  assert.equal(coldAlterCount, 7);
+  assert.equal(coldAlterCount, 9);
 
   const countRow = await coldAdapter.get('SELECT COUNT(*) as cnt FROM skus');
   assert.equal(Number(countRow.cnt), 30);
@@ -1284,7 +1304,7 @@ test('D1Adapter caches schema verification across warm instances, supports wipe/
   executedSql.length = 0;
   await warmAdapter.resetDemoData();
   const resetAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
-  assert.equal(resetAlterCount, 7);
+  assert.equal(resetAlterCount, 9);
 
   rawDb.close();
 });
@@ -2157,7 +2177,7 @@ test('D1Adapter.ensureUpgrades rethrows unexpected DB errors instead of caching 
     alterCalls = 0;
     const adapter2 = new D1Adapter(mockD1);
     await adapter2.resetDemoData();
-    assert.equal(alterCalls, 7);
+    assert.equal(alterCalls, 9);
     assert.equal(Number((await adapter2.get('SELECT COUNT(*) as cnt FROM skus')).cnt), 30);
   } finally {
     rawDb.close();

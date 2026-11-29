@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS skus (
   gst_rate REAL NOT NULL DEFAULT 5,
   hsn_code TEXT NOT NULL DEFAULT '',
   barcode TEXT NOT NULL DEFAULT '',
+  fridge_id INTEGER DEFAULT NULL,
   reorder_point REAL NOT NULL DEFAULT 5,
   reorder_qty REAL NOT NULL DEFAULT 12,
   default_shelf_life_days INTEGER NOT NULL DEFAULT 180,
@@ -239,6 +240,7 @@ CREATE TABLE IF NOT EXISTS fridges (
   target_max REAL NOT NULL,
   temperature_c REAL NOT NULL,
   door_open INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'chiller',
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

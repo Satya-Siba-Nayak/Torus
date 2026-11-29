@@ -233,10 +233,10 @@ INSERT INTO employee_logs (employee_id, action, created_at) VALUES
   (3, 'in', datetime('now', '-6 hours')),
   (3, 'out', datetime('now', '-40 minutes'));
 
-INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open) VALUES
-  (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0),
-  (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1),
-  (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0);
+INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open, kind) VALUES
+  (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0, 'chiller'),
+  (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1, 'chiller'),
+  (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0, 'deep_freezer');
 
 INSERT INTO store_meta (key, value, updated_at)
 VALUES ('store_state', 'seeded', datetime('now'))

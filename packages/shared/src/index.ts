@@ -36,6 +36,7 @@ export interface SkuRecord {
   gst_rate: number;
   hsn_code: string;
   barcode: string;
+  fridge_id: number | null;
   reorder_point: number;
   reorder_qty: number;
   default_shelf_life_days: number;
@@ -749,6 +750,24 @@ export function normalizeIndianUnit(
 /** Stable 13-digit demo barcode for a product until a scanned code is saved. */
 export function defaultSkuBarcode(skuId: number): string {
   return `89010000${String(Math.max(0, Math.trunc(skuId))).padStart(5, '0')}`;
+}
+
+/** Dairy, beverages, aerated drinks, milk/paneer, and frozen snacks only. */
+export function isColdChainProduct(category: string, name: string): boolean {
+  const cat = category.trim().toLowerCase();
+  const label = name.toLowerCase();
+  if (
+    cat === 'dairy' ||
+    cat === 'beverages' ||
+    cat === 'aerated drinks' ||
+    cat === 'milk products' ||
+    cat.includes('milk') ||
+    cat.includes('paneer')
+  ) {
+    return true;
+  }
+  if (/\b(milk|doodh|dudh|paneer|chhena)\b/i.test(label) && cat !== 'snacks') return true;
+  return cat === 'snacks' && /\b(frozen|ice\s*cream|kulfi|nugget)\b/i.test(label);
 }
 
 export function roundQty(n: number): number {

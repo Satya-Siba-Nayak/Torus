@@ -28,6 +28,7 @@ interface RawSkuRow {
   gst_rate?: number | null;
   hsn_code?: string | null;
   barcode?: string | null;
+  fridge_id?: number | null;
   reorder_point: number;
   reorder_qty: number;
   default_shelf_life_days: number;
@@ -121,6 +122,7 @@ async function fetchEnrichedInventory(db: DbAdapter): Promise<SkuRecord[]> {
         : gstMeta.gst_rate,
       hsn_code: hasCustomHsn ? String(s.hsn_code) : gstMeta.hsn_code,
       barcode: String(s.barcode || '').trim() || defaultSkuBarcode(s.id),
+      fridge_id: s.fridge_id != null && Number(s.fridge_id) > 0 ? Number(s.fridge_id) : null,
       reorder_point: Number(s.reorder_point),
       reorder_qty: Number(s.reorder_qty),
       default_shelf_life_days: Number(s.default_shelf_life_days),

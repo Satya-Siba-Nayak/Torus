@@ -84,6 +84,8 @@ export class D1Adapter implements DbAdapter {
       'ALTER TABLE skus ADD COLUMN gst_rate REAL NOT NULL DEFAULT 5',
       "ALTER TABLE skus ADD COLUMN hsn_code TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE skus ADD COLUMN barcode TEXT NOT NULL DEFAULT ''",
+      'ALTER TABLE skus ADD COLUMN fridge_id INTEGER DEFAULT NULL',
+      "ALTER TABLE fridges ADD COLUMN kind TEXT NOT NULL DEFAULT 'chiller'",
       "ALTER TABLE khata_customers ADD COLUMN email TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE khata_customers ADD COLUMN gstin TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE khata_customers ADD COLUMN phone_country_code TEXT NOT NULL DEFAULT '+91'",
@@ -182,6 +184,7 @@ export class D1Adapter implements DbAdapter {
         target_max REAL NOT NULL,
         temperature_c REAL NOT NULL,
         door_open INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL DEFAULT 'chiller',
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`,
     ];
@@ -190,7 +193,7 @@ export class D1Adapter implements DbAdapter {
         await this.run(stmt);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (!/duplicate column|already exists/i.test(msg)) {
+        if (!/duplicate column|already exists|no such table/i.test(msg)) {
           throw err;
         }
       }

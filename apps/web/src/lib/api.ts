@@ -514,6 +514,7 @@ export interface FridgeUnit {
   id: number;
   name: string;
   location: string;
+  kind: 'chiller' | 'freezer' | 'deep_freezer';
   target_min: number;
   target_max: number;
   temperature_c: number;
@@ -534,6 +535,24 @@ export function punchStaff(id: number, action: 'in' | 'out'): Promise<StaffBoard
   return apiFetch(`/api/addons/staff/${id}/punch`, {
     method: 'POST',
     body: JSON.stringify({ action }),
+  });
+}
+
+export function registerFridge(payload: {
+  name: string;
+  location?: string;
+  kind: 'freezer' | 'deep_freezer' | 'chiller';
+}): Promise<{ ok: boolean; fridges: FridgeUnit[] }> {
+  return apiFetch('/api/addons/fridges', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export function updateSkuFridge(
+  id: number,
+  fridgeId: number | null
+): Promise<{ ok: boolean; id: number; fridge_id: number | null }> {
+  return apiFetch(`/api/inventory/skus/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ fridge_id: fridgeId }),
   });
 }
 

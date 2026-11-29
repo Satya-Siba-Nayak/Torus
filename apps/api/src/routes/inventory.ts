@@ -1,6 +1,13 @@
 import { Hono } from 'hono';
 import type { DbAdapter } from '@torus/db';
-import { addDaysIso, defaultSkuBarcode, resolveGstForProduct, roundMoney, roundQty } from '@torus/shared';
+import {
+  addDaysIso,
+  defaultSkuBarcode,
+  isColdChainProduct,
+  resolveGstForProduct,
+  roundMoney,
+  roundQty,
+} from '@torus/shared';
 import type { AppBindings, AppRouteContext } from './context.js';
 
 async function resolveOrCreateSupplierId(db: DbAdapter, preferredId?: number): Promise<number> {
@@ -116,19 +123,48 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
   router.patch('/api/inventory/skus/:id', async (c) => {
     const db = await ctx.getDb(c);
     const id = Number(c.req.param('id'));
-    const body = (await c.req.json().catch(() => ({}))) as { barcode?: string };
-    const sku = await db.get<{ id: number }>('SELECT id FROM skus WHERE id = ?', [id]);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      barcode?: string;
+      fridge_id?: number | null;
+    };
+    const sku = await db.get<{ id: number; name: string; category: string }>(
+      'SELECT id, name, category FROM skus WHERE id = ?',
+      [id]
+    );
     if (!sku) return c.json({ error: 'Product not found.' }, 404);
-    const barcode = String(body.barcode ?? '').trim();
-    if (barcode) {
-      const clash = await db.get<{ id: number }>(
-        'SELECT id FROM skus WHERE barcode = ? AND id <> ?',
-        [barcode, id]
-      );
-      if (clash) return c.json({ error: 'That barcode is already assigned to another product.' }, 409);
+    let barcode: string | undefined;
+    if (body.barcode !== undefined) {
+      barcode = String(body.barcode).trim();
+      if (barcode) {
+        const clash = await db.get<{ id: number }>(
+          'SELECT id FROM skus WHERE barcode = ? AND id <> ?',
+          [barcode, id]
+        );
+        if (clash) return c.json({ error: 'That barcode is already assigned to another product.' }, 409);
+      }
+      await db.run('UPDATE skus SET barcode = ? WHERE id = ?', [barcode, id]);
     }
-    await db.run('UPDATE skus SET barcode = ? WHERE id = ?', [barcode, id]);
-    return c.json({ ok: true, id, barcode: barcode || defaultSkuBarcode(id) });
+    let fridgeId: number | null | undefined;
+    if (body.fridge_id !== undefined) {
+      if (!isColdChainProduct(sku.category, sku.name)) {
+        return c.json({ error: 'Only cold-chain products can be assigned to a fridge.' }, 400);
+      }
+      fridgeId = body.fridge_id === null ? null : Number(body.fridge_id);
+      if (fridgeId !== null) {
+        if (!Number.isFinite(fridgeId) || fridgeId <= 0) {
+          return c.json({ error: 'Choose a fridge.' }, 400);
+        }
+        const fridge = await db.get<{ id: number }>('SELECT id FROM fridges WHERE id = ?', [fridgeId]);
+        if (!fridge) return c.json({ error: 'Fridge not found.' }, 404);
+      }
+      await db.run('UPDATE skus SET fridge_id = ? WHERE id = ?', [fridgeId, id]);
+    }
+    return c.json({
+      ok: true,
+      id,
+      barcode: barcode === undefined ? undefined : barcode || defaultSkuBarcode(id),
+      fridge_id: fridgeId === undefined ? undefined : fridgeId,
+    });
   });
 
   router.post('/api/inventory/adjust', async (c) => {

@@ -20,6 +20,7 @@ import {
   loadStaff,
   punchEmployee,
   readFridgeSensors,
+  registerFridge,
   setFridgeDoor,
 } from '../addons/shop-ops.js';
 import type { AppBindings, AppRouteContext } from './context.js';
@@ -79,6 +80,26 @@ export function createAddonRoutes(ctx: AppRouteContext) {
   router.get('/api/addons/fridges', async (c) => {
     const db = await ctx.getDb(c);
     return c.json({ fridges: await loadFridges(db) });
+  });
+
+  router.post('/api/addons/fridges', async (c) => {
+    const db = await ctx.getDb(c);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      location?: string;
+      kind?: string;
+    };
+    const kind = body.kind === 'deep_freezer' || body.kind === 'chiller' ? body.kind : 'freezer';
+    try {
+      const fridges = await registerFridge(db, {
+        name: body.name || '',
+        location: body.location,
+        kind,
+      });
+      return c.json({ ok: true, fridges });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : 'Could not pair unit' }, 400);
+    }
   });
 
   router.post('/api/addons/fridges/read', async (c) => {

@@ -14,10 +14,10 @@ INSERT INTO employee_logs (employee_id, action, created_at) VALUES
   (3, 'in', datetime('now', '-6 hours')),
   (3, 'out', datetime('now', '-40 minutes'));
 
-INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open) VALUES
-  (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0),
-  (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1),
-  (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0);
+INSERT INTO fridges (id, name, location, target_min, target_max, temperature_c, door_open, kind) VALUES
+  (1, 'Dairy chiller', 'Aisle', 2, 6, 3.4, 0, 'chiller'),
+  (2, 'Beverage cooler', 'Front', 2, 8, 9.6, 1, 'chiller'),
+  (3, 'Deep freezer', 'Back store', -22, -14, -17.2, 0, 'deep_freezer');
 `;
 
 export interface StaffMember {
@@ -37,10 +37,13 @@ export interface StaffLog {
   created_at: string;
 }
 
+export type FridgeKind = 'chiller' | 'freezer' | 'deep_freezer';
+
 export interface FridgeUnit {
   id: number;
   name: string;
   location: string;
+  kind: FridgeKind;
   target_min: number;
   target_max: number;
   temperature_c: number;
@@ -48,6 +51,12 @@ export interface FridgeUnit {
   updated_at: string;
   alert: string | null;
 }
+
+const FRIDGE_PRESETS: Record<FridgeKind, { target_min: number; target_max: number; temperature_c: number }> = {
+  chiller: { target_min: 2, target_max: 6, temperature_c: 3.8 },
+  freezer: { target_min: -20, target_max: -12, temperature_c: -16 },
+  deep_freezer: { target_min: -28, target_max: -18, temperature_c: -23 },
+};
 
 async function ensureShopOps(db: DbAdapter) {
   if ((await db.getStoreState()) === 'wiped') return;
@@ -109,12 +118,24 @@ export async function punchEmployee(db: DbAdapter, id: number, action: 'in' | 'o
   return loadStaff(db);
 }
 
+function normalizeKind(name: string, kind: string | null | undefined): FridgeKind {
+  const raw = String(kind || '').toLowerCase();
+  if (raw === 'freezer' || raw === 'deep_freezer' || raw === 'chiller') return raw;
+  if (name.toLowerCase().includes('deep')) return 'deep_freezer';
+  return 'chiller';
+}
+
 export async function loadFridges(db: DbAdapter): Promise<FridgeUnit[]> {
   await ensureShopOps(db);
+  await db.run(
+    `UPDATE fridges SET kind = 'deep_freezer'
+     WHERE lower(name) LIKE '%deep%' AND (kind IS NULL OR kind = '' OR kind = 'chiller')`
+  );
   const rows = await db.all<{
     id: number;
     name: string;
     location: string;
+    kind?: string | null;
     target_min: number;
     target_max: number;
     temperature_c: number;
@@ -125,6 +146,7 @@ export async function loadFridges(db: DbAdapter): Promise<FridgeUnit[]> {
     id: row.id,
     name: row.name,
     location: row.location,
+    kind: normalizeKind(row.name, row.kind),
     target_min: row.target_min,
     target_max: row.target_max,
     temperature_c: row.temperature_c,
@@ -132,6 +154,22 @@ export async function loadFridges(db: DbAdapter): Promise<FridgeUnit[]> {
     updated_at: row.updated_at,
     alert: fridgeAlert(row),
   }));
+}
+
+export async function registerFridge(
+  db: DbAdapter,
+  input: { name: string; location?: string; kind: FridgeKind }
+) {
+  await ensureShopOps(db);
+  const name = input.name.trim();
+  if (!name) throw new Error('Unit name is required');
+  const preset = FRIDGE_PRESETS[input.kind] || FRIDGE_PRESETS.freezer;
+  await db.run(
+    `INSERT INTO fridges (name, location, target_min, target_max, temperature_c, door_open, kind)
+     VALUES (?, ?, ?, ?, ?, 0, ?)`,
+    [name, (input.location || 'Back store').trim() || 'Back store', preset.target_min, preset.target_max, preset.temperature_c, input.kind]
+  );
+  return loadFridges(db);
 }
 
 export async function setFridgeDoor(db: DbAdapter, id: number, open: boolean) {
