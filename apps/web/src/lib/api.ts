@@ -242,7 +242,9 @@ export function recordKhataPayment(payload: {
 
 export function createKhataCustomer(payload: {
   name: string;
-  phone: string;
+  phone?: string;
+  phone_country_code?: string;
+  phone_number?: string;
   email?: string;
   address: string;
   gstin?: string;
@@ -259,6 +261,8 @@ export function updateKhataCustomer(
   payload: {
     name?: string;
     phone?: string;
+    phone_country_code?: string;
+    phone_number?: string;
     email?: string;
     address?: string;
     gstin?: string;
@@ -449,6 +453,38 @@ export function payInvoice(
   return apiFetch(`/api/invoices/${id}/pay`, {
     method: 'POST',
     body: JSON.stringify({ payment_method: paymentMethod }),
+  });
+}
+
+export interface EmailDispatchResult {
+  ok: boolean;
+  delivery_mode: 'resend_live' | 'demo_simulated';
+  recipient_email: string;
+  customer_name: string;
+  subject: string;
+  body: string;
+  mailto_url: string;
+  summary: string;
+}
+
+export function sendInvoiceEmail(id: number, email?: string): Promise<EmailDispatchResult> {
+  return apiFetch(`/api/invoices/${id}/send-email`, {
+    method: 'POST',
+    body: JSON.stringify(email ? { email } : {}),
+  });
+}
+
+export function sendSalesOrderEmail(id: number, email?: string): Promise<EmailDispatchResult> {
+  return apiFetch(`/api/sales/orders/${id}/send-email`, {
+    method: 'POST',
+    body: JSON.stringify(email ? { email } : {}),
+  });
+}
+
+export function sendTransactionEmail(id: number, email?: string): Promise<EmailDispatchResult> {
+  return apiFetch(`/api/transactions/${id}/send-email`, {
+    method: 'POST',
+    body: JSON.stringify(email ? { email } : {}),
   });
 }
 

@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS khata_customers (
   name TEXT NOT NULL,
   aliases TEXT NOT NULL DEFAULT '[]',
   phone TEXT NOT NULL,
+  phone_country_code TEXT NOT NULL DEFAULT '+91',
+  phone_number TEXT NOT NULL DEFAULT '',
   email TEXT NOT NULL DEFAULT '',
   address TEXT NOT NULL,
   gstin TEXT NOT NULL DEFAULT '',
@@ -238,10 +240,24 @@ CREATE TABLE IF NOT EXISTS fridges (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS email_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  record_type TEXT NOT NULL,
+  record_id INTEGER NOT NULL,
+  customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+  recipient_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  delivery_mode TEXT NOT NULL DEFAULT 'demo_simulated',
+  status TEXT NOT NULL DEFAULT 'sent',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_employee_logs_created ON employee_logs(created_at DESC);
 `;
 
 export const SEED_SQL = `
+DELETE FROM email_logs;
 DELETE FROM employee_logs;
 DELETE FROM employees;
 DELETE FROM fridges;
@@ -340,17 +356,17 @@ INSERT INTO inventory_batches (sku_id, batch_code, qty_remaining, qty_initial, c
   (29, 'COK-2026-A',  20,  24,  34,   datetime('now', '-5 days'),  date('now', '+115 days'),'seed', 'Chilled beverage rack'),
   (30, 'RDB-2026-A',  4,   24,  102,  datetime('now', '-11 days'), date('now', '+240 days'),'seed', 'Low stock — chiller top shelf');
 
-INSERT INTO khata_customers (id, name, aliases, phone, email, address, gstin, khata_balance, credit_limit, last_transaction_at) VALUES
-  (1,  'Sharma ji',                  '["sharma","sharma ji","ramesh sharma","sharmaji"]',                   '+919870011122', 'ramesh.sharma@mail.in',       'Flat 302, Shanti Niketan',          '',                485,  5000,  datetime('now', '-1 day')),
-  (2,  'Sunita Aunty',               '["sunita","sunita aunty","sunita ji","verma ji"]',                    '+919870022233', 'sunita.lane4@mail.in',        'House 14, Lane 4',                  '',                210,  3000,  datetime('now', '-2 days')),
-  (3,  'Patel Bhai',                 '["patel","patel bhai","kiran patel","patelji"]',                      '+919870033344', 'kiran.patel@mail.in',         'Near Auto Stand',                   '',                840,  5000,  datetime('now', '-6 hours')),
-  (4,  'Mehta Family',               '["mehta","mehta ji","anil mehta","mehta family"]',                    '+919870044455', 'anil.mehta@mail.in',          'Block B, Tower 2',                  '',                120,  4000,  datetime('now', '-3 days')),
-  (5,  'Raju Chaiwala',              '["raju","raju bhai","raju chaiwala","chaiwala"]',                     '+919870055566', 'raju.tea@mail.in',            'Corner Tea Stall',                  '',                650,  3500,  datetime('now', '-5 hours')),
-  (6,  'Cafe BrewHaus Pune',         '["brewhaus","cafe brewhaus","brewhaus pune","cafe"]',                 '+919823110044', 'orders@brewhaus.in',          'Lane 7, Koregaon Park, Pune',       '27AABCB4512K1Z4', 1850, 15000, datetime('now', '-1 day')),
-  (7,  'Deshmukh Catering Services', '["deshmukh","deshmukh catering","catering"]',                         '+919822449900', 'billing@deshmukhcatering.in', 'Plot 19, Shivajinagar, Pune',       '27AAECD8821M1Z8', 3400, 25000, datetime('now', '-2 days')),
-  (8,  'Kulkarni Household',         '["kulkarni","kulkarni family","kulkarni household"]',                 '+919850123498', 'kulkarni.home@mail.in',       'Bungalow 8, Prabhat Road',          '',                320,  5000,  datetime('now', '-3 days')),
-  (9,  'Zenith Co-Working Pantry',   '["zenith","zenith coworking","zenith pantry","pantry"]',              '+919765432188', 'ops@zenithspace.in',          'Floor 4, Baner Tech Park, Pune',    '27AADCZ9910P1Z2', 960,  20000, datetime('now', '-1 day')),
-  (10, 'Verma Medical & General',    '["verma medical","verma pharmacy","verma general"]',                  '+919890665544', 'verma.med@mail.in',           'Shop 5, FC Road, Pune',             '27AABFV3319R1Z5', 0,    10000, datetime('now', '-4 days'));
+INSERT INTO khata_customers (id, name, aliases, phone, phone_country_code, phone_number, email, address, gstin, khata_balance, credit_limit, last_transaction_at) VALUES
+  (1,  'Sharma ji',                  '["sharma","sharma ji","ramesh sharma","sharmaji"]',                   '+919870011122', '+91', '9870011122', 'ramesh.sharma@mail.in',       'Flat 302, Shanti Niketan',          '',                485,  5000,  datetime('now', '-1 day')),
+  (2,  'Sunita Aunty',               '["sunita","sunita aunty","sunita ji","verma ji"]',                    '+919870022233', '+91', '9870022233', 'sunita.lane4@mail.in',        'House 14, Lane 4',                  '',                210,  3000,  datetime('now', '-2 days')),
+  (3,  'Patel Bhai',                 '["patel","patel bhai","kiran patel","patelji"]',                      '+919870033344', '+91', '9870033344', 'kiran.patel@mail.in',         'Near Auto Stand',                   '',                840,  5000,  datetime('now', '-6 hours')),
+  (4,  'Mehta Family',               '["mehta","mehta ji","anil mehta","mehta family"]',                    '+919870044455', '+91', '9870044455', 'anil.mehta@mail.in',          'Block B, Tower 2',                  '',                120,  4000,  datetime('now', '-3 days')),
+  (5,  'Raju Chaiwala',              '["raju","raju bhai","raju chaiwala","chaiwala"]',                     '+919870055566', '+91', '9870055566', 'raju.tea@mail.in',            'Corner Tea Stall',                  '',                650,  3500,  datetime('now', '-5 hours')),
+  (6,  'Cafe BrewHaus Pune',         '["brewhaus","cafe brewhaus","brewhaus pune","cafe"]',                 '+919823110044', '+91', '9823110044', 'orders@brewhaus.in',          'Lane 7, Koregaon Park, Pune',       '27AABCB4512K1Z4', 1850, 15000, datetime('now', '-1 day')),
+  (7,  'Deshmukh Catering Services', '["deshmukh","deshmukh catering","catering"]',                         '+919822449900', '+91', '9822449900', 'billing@deshmukhcatering.in', 'Plot 19, Shivajinagar, Pune',       '27AAECD8821M1Z8', 3400, 25000, datetime('now', '-2 days')),
+  (8,  'Kulkarni Household',         '["kulkarni","kulkarni family","kulkarni household"]',                 '+919850123498', '+91', '9850123498', 'kulkarni.home@mail.in',       'Bungalow 8, Prabhat Road',          '',                320,  5000,  datetime('now', '-3 days')),
+  (9,  'Zenith Co-Working Pantry',   '["zenith","zenith coworking","zenith pantry","pantry"]',              '+919765432188', '+91', '9765432188', 'ops@zenithspace.in',          'Floor 4, Baner Tech Park, Pune',    '27AADCZ9910P1Z2', 960,  20000, datetime('now', '-1 day')),
+  (10, 'Verma Medical & General',    '["verma medical","verma pharmacy","verma general"]',                  '+919890665544', '+91', '9890665544', 'verma.med@mail.in',           'Shop 5, FC Road, Pune',             '27AABFV3319R1Z5', 0,    10000, datetime('now', '-4 days'));
 
 INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at) VALUES
   ('sale_cash',     NULL, 301,  '1 Aashirvaad atta aur 2 Tata namak cash', 'Sold 1 bag Aashirvaad Atta + 2 pack Tata Salt (Cash)', '[{"sku_id":6,"sku_name":"Aashirvaad Shudh Chakki Atta 5kg","qty":1,"unit":"bag","unit_price":245,"line_total":245},{"sku_id":8,"sku_name":"Tata Salt Iodised 1kg","qty":2,"unit":"pack","unit_price":28,"line_total":56}]', '[]', 0, date('now', '-13 days') || ' 10:15:00'),

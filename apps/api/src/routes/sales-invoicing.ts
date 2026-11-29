@@ -2,13 +2,17 @@ import { Hono } from 'hono';
 import type { DbAdapter } from '@torus/db';
 import {
   addDaysIso,
+  amountToIndianWords,
   extractInclusiveGst,
+  isValidEmailAddress,
   resolveGstForProduct,
   roundMoney,
   roundQty,
   type SalesOrderLine,
+  type ShopProfile,
+  type TransactionLineItem,
 } from '@torus/shared';
-import type { AppBindings, AppRouteContext } from './context.js';
+import { loadShopProfile, type AppBindings, type AppContext, type AppRouteContext } from './context.js';
 
 async function buildGstOrderLines(
   db: DbAdapter,
@@ -348,6 +352,298 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
       ok: true,
       payment_method: paymentMethod,
       summary: `Marked ${inv.invoice_number} as Paid (₹${total} via ${paymentMethod})`,
+    });
+  });
+
+  async function resolveCustomerForEmail(
+    db: DbAdapter,
+    customerId: number | null,
+    customerName: string
+  ): Promise<{ id: number | null; name: string; email: string } | null> {
+    if (customerId !== null && Number.isInteger(customerId) && customerId > 0) {
+      const byId = await db.get<{ id: number; name: string; email?: string | null }>(
+        'SELECT id, name, email FROM khata_customers WHERE id = ?',
+        [customerId]
+      );
+      if (byId) {
+        return { id: Number(byId.id), name: String(byId.name), email: String(byId.email || '').trim() };
+      }
+    }
+    const cleanName = customerName.trim().toLowerCase();
+    if (cleanName && cleanName !== 'walk-in customer') {
+      const byName = await db.get<{ id: number; name: string; email?: string | null }>(
+        'SELECT id, name, email FROM khata_customers WHERE LOWER(name) = ?',
+        [cleanName]
+      );
+      if (byName) {
+        return { id: Number(byName.id), name: String(byName.name), email: String(byName.email || '').trim() };
+      }
+    }
+    return null;
+  }
+
+  function buildRecordEmailContent(opts: {
+    shopProfile: ShopProfile;
+    docLabel: string;
+    docNumber: string;
+    customerName: string;
+    date: string;
+    dueDate?: string | null;
+    status?: string;
+    items: Array<SalesOrderLine | TransactionLineItem>;
+    subtotal?: number;
+    cgstAmount?: number;
+    sgstAmount?: number;
+    taxAmount?: number;
+    totalAmount: number;
+    summaryLine?: string;
+  }): { subject: string; text: string; html: string } {
+    const shopName = opts.shopProfile.shopName || 'Torus Retail Mart';
+    const subject = `${opts.docLabel} ${opts.docNumber} — ₹${opts.totalAmount.toFixed(2)} | ${shopName}`;
+    const itemLines =
+      opts.items.length > 0
+        ? opts.items.map(
+            (it, i) =>
+              `${i + 1}. ${it.sku_name} — ${it.qty} ${it.unit} × ₹${Number(it.unit_price).toFixed(2)} = ₹${Number(it.line_total).toFixed(2)}`
+          )
+        : opts.summaryLine
+          ? [opts.summaryLine]
+          : ['Store transaction'];
+
+    const lines = [
+      `Hello ${opts.customerName},`,
+      '',
+      `Please find your ${opts.docLabel.toLowerCase()} details from ${shopName}:`,
+      `Document: ${opts.docNumber}`,
+      `Date: ${opts.date}`,
+      ...(opts.dueDate ? [`Due Date: ${opts.dueDate}`] : []),
+      ...(opts.status ? [`Status: ${opts.status.toUpperCase()}`] : []),
+      '',
+      'Items:',
+      ...itemLines,
+      '',
+      ...(opts.subtotal !== undefined ? [`Taxable / Subtotal: ₹${opts.subtotal.toFixed(2)}`] : []),
+      ...(opts.cgstAmount !== undefined && opts.sgstAmount !== undefined
+        ? [`CGST: ₹${opts.cgstAmount.toFixed(2)} | SGST: ₹${opts.sgstAmount.toFixed(2)}`]
+        : opts.taxAmount !== undefined
+          ? [`GST (Incl.): ₹${opts.taxAmount.toFixed(2)}`]
+          : []),
+      `Total Amount: ₹${opts.totalAmount.toFixed(2)} (${amountToIndianWords(opts.totalAmount)})`,
+      '',
+      `Thank you for shopping with ${shopName}.`,
+      ...(opts.shopProfile.gstin ? [`Shop GSTIN: ${opts.shopProfile.gstin}`] : []),
+      ...(opts.shopProfile.phone ? [`Contact: ${opts.shopProfile.phone}`] : []),
+    ];
+    const text = lines.join('\n');
+    const esc = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const html = `<div style="font-family:sans-serif;line-height:1.5;color:#18181b;">${lines
+      .map((l) => (l ? `<p style="margin:4px 0;">${esc(l)}</p>` : '<br/>'))
+      .join('')}</div>`;
+    return { subject, text, html };
+  }
+
+  async function dispatchRecordEmail(
+    c: AppContext,
+    db: DbAdapter,
+    params: {
+      recordType: 'invoice' | 'sales_order' | 'transaction';
+      recordId: number;
+      recordLabel: string;
+      customerId: number | null;
+      customerName: string;
+      recipientOverride?: string;
+      subject: string;
+      text: string;
+      html: string;
+    }
+  ) {
+    const customer = await resolveCustomerForEmail(db, params.customerId, params.customerName);
+    const recipientEmail = (params.recipientOverride || customer?.email || '').trim();
+    if (!isValidEmailAddress(recipientEmail)) {
+      return c.json(
+        {
+          error:
+            'No valid email address is saved on this customer profile. Add an email address in Customers first.',
+        },
+        400
+      );
+    }
+
+    const envBag = (c.env ?? {}) as Record<string, unknown>;
+    const procEnv = typeof process !== 'undefined' ? process.env : {};
+    const resendKey = String(envBag.RESEND_API_KEY || procEnv.RESEND_API_KEY || '').trim();
+    const fromEmail = String(
+      envBag.RESEND_FROM_EMAIL || procEnv.RESEND_FROM_EMAIL || 'Torus Store OS <onboarding@resend.dev>'
+    ).trim();
+
+    let deliveryMode: 'resend_live' | 'demo_simulated' = 'demo_simulated';
+    if (resendKey) {
+      const resp = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [recipientEmail],
+          subject: params.subject,
+          text: params.text,
+          html: params.html,
+        }),
+      });
+      if (!resp.ok) {
+        const detail = await resp.text().catch(() => '');
+        return c.json(
+          { error: `Email delivery provider failed (${resp.status})${detail ? `: ${detail}` : ''}` },
+          502
+        );
+      }
+      deliveryMode = 'resend_live';
+    }
+
+    try {
+      await db.run(
+        `INSERT INTO email_logs (record_type, record_id, customer_id, recipient_email, subject, body, delivery_mode, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'sent')`,
+        [
+          params.recordType,
+          params.recordId,
+          customer?.id ?? params.customerId ?? null,
+          recipientEmail,
+          params.subject,
+          params.text,
+          deliveryMode,
+        ]
+      );
+    } catch {
+      // Ignore logging error if table hasn't been migrated yet
+    }
+
+    const mailtoUrl = `mailto:${encodeURIComponent(recipientEmail)}?subject=${encodeURIComponent(params.subject)}&body=${encodeURIComponent(params.text)}`;
+    return c.json({
+      ok: true,
+      delivery_mode: deliveryMode,
+      recipient_email: recipientEmail,
+      customer_name: customer?.name || params.customerName,
+      subject: params.subject,
+      body: params.text,
+      mailto_url: mailtoUrl,
+      summary:
+        deliveryMode === 'resend_live'
+          ? `Sent ${params.recordLabel} to ${recipientEmail}`
+          : `Dispatched ${params.recordLabel} to ${recipientEmail} (Demo Mode)`,
+    });
+  }
+
+  router.post('/api/invoices/:id/send-email', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    const inv = await db.get<Record<string, unknown>>('SELECT * FROM invoices WHERE id = ?', [id]);
+    if (!inv) return c.json({ error: 'Invoice not found' }, 404);
+
+    const body = (await c.req.json().catch(() => ({}))) as { email?: string };
+    const shopProfile = await loadShopProfile(db);
+    const items = JSON.parse(String(inv.items_json || '[]')) as SalesOrderLine[];
+    const content = buildRecordEmailContent({
+      shopProfile,
+      docLabel: 'GST Tax Invoice',
+      docNumber: String(inv.invoice_number),
+      customerName: String(inv.customer_name),
+      date: String(inv.created_at || '').slice(0, 10),
+      dueDate: String(inv.due_date || ''),
+      status: String(inv.status || 'posted'),
+      items,
+      subtotal: roundMoney(Number(inv.subtotal || 0)),
+      cgstAmount: roundMoney(Number(inv.cgst_amount || 0)),
+      sgstAmount: roundMoney(Number(inv.sgst_amount || 0)),
+      totalAmount: roundMoney(Number(inv.total_amount || 0)),
+    });
+
+    return dispatchRecordEmail(c, db, {
+      recordType: 'invoice',
+      recordId: id,
+      recordLabel: String(inv.invoice_number),
+      customerId: inv.customer_id !== null && inv.customer_id !== undefined ? Number(inv.customer_id) : null,
+      customerName: String(inv.customer_name),
+      recipientOverride: body.email,
+      ...content,
+    });
+  });
+
+  router.post('/api/sales/orders/:id/send-email', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    const order = await db.get<Record<string, unknown>>('SELECT * FROM sales_orders WHERE id = ?', [id]);
+    if (!order) return c.json({ error: 'Sales order not found' }, 404);
+
+    const body = (await c.req.json().catch(() => ({}))) as { email?: string };
+    const shopProfile = await loadShopProfile(db);
+    const items = JSON.parse(String(order.items_json || '[]')) as SalesOrderLine[];
+    const content = buildRecordEmailContent({
+      shopProfile,
+      docLabel: 'Sales Order',
+      docNumber: String(order.order_number),
+      customerName: String(order.customer_name),
+      date: String(order.created_at || '').slice(0, 10),
+      status: String(order.status || 'quotation'),
+      items,
+      subtotal: roundMoney(Number(order.subtotal || 0)),
+      taxAmount: roundMoney(Number(order.tax_amount || 0)),
+      totalAmount: roundMoney(Number(order.total_amount || 0)),
+    });
+
+    return dispatchRecordEmail(c, db, {
+      recordType: 'sales_order',
+      recordId: id,
+      recordLabel: String(order.order_number),
+      customerId:
+        order.customer_id !== null && order.customer_id !== undefined ? Number(order.customer_id) : null,
+      customerName: String(order.customer_name),
+      recipientOverride: body.email,
+      ...content,
+    });
+  });
+
+  router.post('/api/transactions/:id/send-email', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    const tx = await db.get<Record<string, unknown>>(
+      `SELECT t.*, c.name AS customer_name
+       FROM transactions t
+       LEFT JOIN khata_customers c ON c.id = t.customer_id
+       WHERE t.id = ?`,
+      [id]
+    );
+    if (!tx) return c.json({ error: 'Sales record not found' }, 404);
+    if (Boolean(tx.undone)) {
+      return c.json({ error: 'Cannot email a reverted transaction.' }, 400);
+    }
+
+    const body = (await c.req.json().catch(() => ({}))) as { email?: string };
+    const shopProfile = await loadShopProfile(db);
+    const items = JSON.parse(String(tx.items_json || '[]')) as TransactionLineItem[];
+    const customerName = String(tx.customer_name || 'Customer');
+    const content = buildRecordEmailContent({
+      shopProfile,
+      docLabel: 'Sales Receipt',
+      docNumber: `TX-${id}`,
+      customerName,
+      date: String(tx.created_at || '').slice(0, 10),
+      items,
+      totalAmount: roundMoney(Number(tx.total_amount || 0)),
+      summaryLine: String(tx.summary || ''),
+    });
+
+    return dispatchRecordEmail(c, db, {
+      recordType: 'transaction',
+      recordId: id,
+      recordLabel: `Sale #${id}`,
+      customerId: tx.customer_id !== null && tx.customer_id !== undefined ? Number(tx.customer_id) : null,
+      customerName,
+      recipientOverride: body.email,
+      ...content,
     });
   });
 

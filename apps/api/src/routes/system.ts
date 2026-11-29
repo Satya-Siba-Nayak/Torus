@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import {
+  parsePhoneParts,
   resolveGstForProduct,
   roundMoney,
   type CrmDeal,
@@ -368,24 +369,33 @@ export function createSystemRoutes(ctx: AppRouteContext) {
       };
     });
 
-    const customers: KhataCustomer[] = rawCustomers.map((r) => ({
-      id: Number(r.id),
-      name: String(r.name),
-      aliases: (() => {
-        try {
-          return JSON.parse(String(r.aliases));
-        } catch {
-          return [];
-        }
-      })(),
-      phone: String(r.phone || ''),
-      email: String(r.email || ''),
-      address: String(r.address || ''),
-      gstin: String(r.gstin || ''),
-      khata_balance: roundMoney(Number(r.khata_balance)),
-      credit_limit: roundMoney(Number(r.credit_limit)),
-      last_transaction_at: r.last_transaction_at ? String(r.last_transaction_at) : null,
-    }));
+    const customers: KhataCustomer[] = rawCustomers.map((r) => {
+      const phoneParts = parsePhoneParts(
+        r.phone ? String(r.phone) : '',
+        r.phone_country_code ? String(r.phone_country_code) : null,
+        r.phone_number ? String(r.phone_number) : null
+      );
+      return {
+        id: Number(r.id),
+        name: String(r.name),
+        aliases: (() => {
+          try {
+            return JSON.parse(String(r.aliases));
+          } catch {
+            return [];
+          }
+        })(),
+        phone: phoneParts.formatted || String(r.phone || ''),
+        phone_country_code: phoneParts.countryCode,
+        phone_number: phoneParts.localNumber,
+        email: String(r.email || ''),
+        address: String(r.address || ''),
+        gstin: String(r.gstin || ''),
+        khata_balance: roundMoney(Number(r.khata_balance)),
+        credit_limit: roundMoney(Number(r.credit_limit)),
+        last_transaction_at: r.last_transaction_at ? String(r.last_transaction_at) : null,
+      };
+    });
 
     const transactions: TransactionRecord[] = rawTx.map((r) => ({
       id: Number(r.id),

@@ -18,7 +18,13 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import {
+  DEFAULT_PHONE_COUNTRY_CODE,
+  parsePhoneParts,
+  validateStructuredPhone,
+} from '@torus/shared';
 import { useShop } from '@/components/ShopProvider';
+import { StructuredPhoneInput } from '@/components/StructuredPhoneInput';
 
 const AUTO_DISMISS_MS = 3200;
 
@@ -40,7 +46,9 @@ export function ActionSpotlightModal() {
 
   // Editable form fields when a customer is added by voice
   const [custName, setCustName] = useState('');
+  const [custCountryCode, setCustCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE);
   const [custPhone, setCustPhone] = useState('');
+  const [custPhoneError, setCustPhoneError] = useState<string | null>(null);
   const [custEmail, setCustEmail] = useState('');
   const [custAddress, setCustAddress] = useState('');
   const [custGstin, setCustGstin] = useState('');
@@ -62,8 +70,11 @@ export function ActionSpotlightModal() {
 
     if (activeSpotlight.intent === 'create_customer' && activeSpotlight.createdCustomer) {
       const c = activeSpotlight.createdCustomer;
+      const phoneParts = parsePhoneParts(c.phone, c.phone_country_code, c.phone_number);
       setCustName(c.name || '');
-      setCustPhone(c.phone || '');
+      setCustCountryCode(phoneParts.countryCode);
+      setCustPhone(phoneParts.localNumber);
+      setCustPhoneError(null);
       setCustEmail(c.email || '');
       setCustAddress(c.address || '');
       setCustGstin(c.gstin || '');
@@ -105,11 +116,19 @@ export function ActionSpotlightModal() {
   const onSaveCustomerDetails = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createdCustomer || !custName.trim()) return;
+    const phoneCheck = validateStructuredPhone(custCountryCode, custPhone, { required: false });
+    if (!phoneCheck.ok) {
+      setCustPhoneError(phoneCheck.error);
+      return;
+    }
+    setCustPhoneError(null);
     setSavingCust(true);
     try {
       await handleUpdateCustomer(createdCustomer.id, {
         name: custName.trim(),
-        phone: custPhone.trim(),
+        phone: phoneCheck.phone,
+        phone_country_code: phoneCheck.countryCode,
+        phone_number: phoneCheck.localNumber,
         email: custEmail.trim(),
         address: custAddress.trim(),
         gstin: custGstin.trim().toUpperCase(),
@@ -263,16 +282,24 @@ export function ActionSpotlightModal() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="flex items-center gap-1 text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                      <Phone className="h-3 w-3" />
-                      Phone Number
-                    </label>
-                    <input
-                      type="tel"
-                      value={custPhone}
-                      onChange={(e) => setCustPhone(e.target.value)}
-                      placeholder="+91 98765 43210"
-                      className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3.5 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
+                    <StructuredPhoneInput
+                      countryCode={custCountryCode}
+                      phoneNumber={custPhone}
+                      onCountryCodeChange={(code) => {
+                        setCustCountryCode(code);
+                        setCustPhoneError(null);
+                      }}
+                      onPhoneNumberChange={(digits) => {
+                        setCustPhone(digits);
+                        setCustPhoneError(null);
+                      }}
+                      error={custPhoneError}
+                      label={
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="h-3 w-3" />
+                          Phone Number
+                        </span>
+                      }
                     />
                   </div>
                   <div>

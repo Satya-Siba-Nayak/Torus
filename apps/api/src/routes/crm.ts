@@ -1,5 +1,12 @@
 import { Hono } from 'hono';
-import { addDaysIso, roundMoney, type CrmDeal, type KhataCustomer } from '@torus/shared';
+import {
+  addDaysIso,
+  parsePhoneParts,
+  roundMoney,
+  validateStructuredPhone,
+  type CrmDeal,
+  type KhataCustomer,
+} from '@torus/shared';
 import type { AppBindings, AppRouteContext } from './context.js';
 
 const DEAL_PROBABILITY_BY_STAGE: Record<CrmDeal['stage'], number> = {
@@ -57,6 +64,8 @@ export function createCrmRoutes(ctx: AppRouteContext) {
     const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       phone?: string;
+      phone_country_code?: string;
+      phone_number?: string;
       email?: string;
       address?: string;
       gstin?: string;
@@ -68,12 +77,37 @@ export function createCrmRoutes(ctx: AppRouteContext) {
       return c.json({ error: 'Customer name is required.' }, 400);
     }
 
+    const hasPhoneInput = Boolean(
+      String(body.phone || '').trim() || String(body.phone_number || '').trim()
+    );
+    let normalizedPhone: { phone: string; countryCode: string; localNumber: string } | null = null;
+    if (hasPhoneInput) {
+      const parsed = parsePhoneParts(body.phone, body.phone_country_code, body.phone_number);
+      const code = body.phone_country_code !== undefined ? body.phone_country_code : parsed.countryCode;
+      const local = body.phone_number !== undefined ? body.phone_number : parsed.localNumber;
+      const check = validateStructuredPhone(code, local, { required: false });
+      if (!check.ok) {
+        return c.json({ error: check.error }, 400);
+      }
+      normalizedPhone = {
+        phone: check.phone,
+        countryCode: check.countryCode,
+        localNumber: check.localNumber,
+      };
+    }
+
     const res = await mcp.callTool<{ customer: KhataCustomer; already_existed: boolean }>(
       'billing_khata_mcp',
       'create_customer',
       {
         name,
-        phone: String(body.phone || '').trim() || undefined,
+        ...(normalizedPhone
+          ? {
+              phone: normalizedPhone.phone,
+              phone_country_code: normalizedPhone.countryCode,
+              phone_number: normalizedPhone.localNumber,
+            }
+          : {}),
         email: String(body.email || '').trim() || undefined,
         address: String(body.address || '').trim() || undefined,
         gstin: String(body.gstin || '').trim().toUpperCase() || undefined,
@@ -96,18 +130,41 @@ export function createCrmRoutes(ctx: AppRouteContext) {
     const body = (await c.req.json().catch(() => ({}))) as {
       name?: string;
       phone?: string;
+      phone_country_code?: string;
+      phone_number?: string;
       email?: string;
       address?: string;
       gstin?: string;
       credit_limit?: number;
     };
+
+    let phonePatch: { phone: string; phone_country_code: string; phone_number: string } | null = null;
+    if (
+      body.phone !== undefined ||
+      body.phone_country_code !== undefined ||
+      body.phone_number !== undefined
+    ) {
+      const parsed = parsePhoneParts(body.phone, body.phone_country_code, body.phone_number);
+      const code = body.phone_country_code !== undefined ? body.phone_country_code : parsed.countryCode;
+      const local = body.phone_number !== undefined ? body.phone_number : parsed.localNumber;
+      const check = validateStructuredPhone(code, local, { required: false });
+      if (!check.ok) {
+        return c.json({ error: check.error }, 400);
+      }
+      phonePatch = {
+        phone: check.phone,
+        phone_country_code: check.countryCode,
+        phone_number: check.localNumber,
+      };
+    }
+
     const res = await mcp.callTool<{ customer: KhataCustomer }>(
       'billing_khata_mcp',
       'update_customer',
       {
         customer_id: id,
         ...(body.name !== undefined ? { name: body.name } : {}),
-        ...(body.phone !== undefined ? { phone: body.phone } : {}),
+        ...(phonePatch ?? {}),
         ...(body.email !== undefined ? { email: body.email } : {}),
         ...(body.address !== undefined ? { address: body.address } : {}),
         ...(body.gstin !== undefined ? { gstin: body.gstin } : {}),

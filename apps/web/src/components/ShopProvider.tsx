@@ -114,6 +114,8 @@ interface ShopContextValue {
     patch: {
       name?: string;
       phone?: string;
+      phone_country_code?: string;
+      phone_number?: string;
       email?: string;
       address?: string;
       gstin?: string;
@@ -492,6 +494,8 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       patch: {
         name?: string;
         phone?: string;
+        phone_country_code?: string;
+        phone_number?: string;
         email?: string;
         address?: string;
         gstin?: string;

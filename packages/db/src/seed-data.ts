@@ -1,6 +1,7 @@
 import type { DbAdapter, TopUpDemoResult } from './types.js';
 
 export const WIPE_TABLES_SQL = `
+DELETE FROM email_logs;
 DELETE FROM employee_logs;
 DELETE FROM employees;
 DELETE FROM fridges;
@@ -88,6 +89,8 @@ interface SeedCustomer {
   name: string;
   aliases: string;
   phone: string;
+  phone_country_code: string;
+  phone_number: string;
   email: string;
   address: string;
   gstin: string;
@@ -250,16 +253,16 @@ const SEED_BATCHES: SeedBatch[] = [
 ];
 
 const SEED_CUSTOMERS: SeedCustomer[] = [
-  { id: 1, name: 'Sharma ji', aliases: '["sharma","sharma ji","ramesh sharma","sharmaji"]', phone: '+919870011122', email: 'ramesh.sharma@mail.in', address: 'Flat 302, Shanti Niketan', gstin: '', khata_balance: 485, credit_limit: 5000, last_transaction_at: sqlExpr("datetime('now', '-1 day')") },
-  { id: 2, name: 'Sunita Aunty', aliases: '["sunita","sunita aunty","sunita ji","verma ji"]', phone: '+919870022233', email: 'sunita.lane4@mail.in', address: 'House 14, Lane 4', gstin: '', khata_balance: 210, credit_limit: 3000, last_transaction_at: sqlExpr("datetime('now', '-2 days')") },
-  { id: 3, name: 'Patel Bhai', aliases: '["patel","patel bhai","kiran patel","patelji"]', phone: '+919870033344', email: 'kiran.patel@mail.in', address: 'Near Auto Stand', gstin: '', khata_balance: 840, credit_limit: 5000, last_transaction_at: sqlExpr("datetime('now', '-6 hours')") },
-  { id: 4, name: 'Mehta Family', aliases: '["mehta","mehta ji","anil mehta","mehta family"]', phone: '+919870044455', email: 'anil.mehta@mail.in', address: 'Block B, Tower 2', gstin: '', khata_balance: 120, credit_limit: 4000, last_transaction_at: sqlExpr("datetime('now', '-3 days')") },
-  { id: 5, name: 'Raju Chaiwala', aliases: '["raju","raju bhai","raju chaiwala","chaiwala"]', phone: '+919870055566', email: 'raju.tea@mail.in', address: 'Corner Tea Stall', gstin: '', khata_balance: 650, credit_limit: 3500, last_transaction_at: sqlExpr("datetime('now', '-5 hours')") },
-  { id: 6, name: 'Cafe BrewHaus Pune', aliases: '["brewhaus","cafe brewhaus","brewhaus pune","cafe"]', phone: '+919823110044', email: 'orders@brewhaus.in', address: 'Lane 7, Koregaon Park, Pune', gstin: '27AABCB4512K1Z4', khata_balance: 1850, credit_limit: 15000, last_transaction_at: sqlExpr("datetime('now', '-1 day')") },
-  { id: 7, name: 'Deshmukh Catering Services', aliases: '["deshmukh","deshmukh catering","catering"]', phone: '+919822449900', email: 'billing@deshmukhcatering.in', address: 'Plot 19, Shivajinagar, Pune', gstin: '27AAECD8821M1Z8', khata_balance: 3400, credit_limit: 25000, last_transaction_at: sqlExpr("datetime('now', '-2 days')") },
-  { id: 8, name: 'Kulkarni Household', aliases: '["kulkarni","kulkarni family","kulkarni household"]', phone: '+919850123498', email: 'kulkarni.home@mail.in', address: 'Bungalow 8, Prabhat Road', gstin: '', khata_balance: 320, credit_limit: 5000, last_transaction_at: sqlExpr("datetime('now', '-3 days')") },
-  { id: 9, name: 'Zenith Co-Working Pantry', aliases: '["zenith","zenith coworking","zenith pantry","pantry"]', phone: '+919765432188', email: 'ops@zenithspace.in', address: 'Floor 4, Baner Tech Park, Pune', gstin: '27AADCZ9910P1Z2', khata_balance: 960, credit_limit: 20000, last_transaction_at: sqlExpr("datetime('now', '-1 day')") },
-  { id: 10, name: 'Verma Medical & General', aliases: '["verma medical","verma pharmacy","verma general"]', phone: '+919890665544', email: 'verma.med@mail.in', address: 'Shop 5, FC Road, Pune', gstin: '27AABFV3319R1Z5', khata_balance: 0, credit_limit: 10000, last_transaction_at: sqlExpr("datetime('now', '-4 days')") },
+  { id: 1, name: 'Sharma ji', aliases: '["sharma","sharma ji","ramesh sharma","sharmaji"]', phone: '+919870011122', phone_country_code: '+91', phone_number: '9870011122', email: 'ramesh.sharma@mail.in', address: 'Flat 302, Shanti Niketan', gstin: '', khata_balance: 485, credit_limit: 5000, last_transaction_at: sqlExpr("datetime('now', '-1 day')") },
+  { id: 2, name: 'Sunita Aunty', aliases: '["sunita","sunita aunty","sunita ji","verma ji"]', phone: '+919870022233', phone_country_code: '+91', phone_number: '9870022233', email: 'sunita.lane4@mail.in', address: 'House 14, Lane 4', gstin: '', khata_balance: 210, credit_limit: 3000, last_transaction_at: sqlExpr("datetime('now', '-2 days')") },
+  { id: 3, name: 'Patel Bhai', aliases: '["patel","patel bhai","kiran patel","patelji"]', phone: '+919870033344', phone_country_code: '+91', phone_number: '9870033344', email: 'kiran.patel@mail.in', address: 'Near Auto Stand', gstin: '', khata_balance: 840, credit_limit: 5000, last_transaction_at: sqlExpr("datetime('now', '-6 hours')") },
+  { id: 4, name: 'Mehta Family', aliases: '["mehta","mehta ji","anil mehta","mehta family"]', phone: '+919870044455', phone_country_code: '+91', phone_number: '9870044455', email: 'anil.mehta@mail.in', address: 'Block B, Tower 2', gstin: '', khata_balance: 120, credit_limit: 4000, last_transaction_at: sqlExpr("datetime('now', '-3 days')") },
+  { id: 5, name: 'Raju Chaiwala', aliases: '["raju","raju bhai","raju chaiwala","chaiwala"]', phone: '+919870055566', phone_country_code: '+91', phone_number: '9870055566', email: 'raju.tea@mail.in', address: 'Corner Tea Stall', gstin: '', khata_balance: 650, credit_limit: 3500, last_transaction_at: sqlExpr("datetime('now', '-5 hours')") },
+  { id: 6, name: 'Cafe BrewHaus Pune', aliases: '["brewhaus","cafe brewhaus","brewhaus pune","cafe"]', phone: '+919823110044', phone_country_code: '+91', phone_number: '9823110044', email: 'orders@brewhaus.in', address: 'Lane 7, Koregaon Park, Pune', gstin: '27AABCB4512K1Z4', khata_balance: 1850, credit_limit: 15000, last_transaction_at: sqlExpr("datetime('now', '-1 day')") },
+  { id: 7, name: 'Deshmukh Catering Services', aliases: '["deshmukh","deshmukh catering","catering"]', phone: '+919822449900', phone_country_code: '+91', phone_number: '9822449900', email: 'billing@deshmukhcatering.in', address: 'Plot 19, Shivajinagar, Pune', gstin: '27AAECD8821M1Z8', khata_balance: 3400, credit_limit: 25000, last_transaction_at: sqlExpr("datetime('now', '-2 days')") },
+  { id: 8, name: 'Kulkarni Household', aliases: '["kulkarni","kulkarni family","kulkarni household"]', phone: '+919850123498', phone_country_code: '+91', phone_number: '9850123498', email: 'kulkarni.home@mail.in', address: 'Bungalow 8, Prabhat Road', gstin: '', khata_balance: 320, credit_limit: 5000, last_transaction_at: sqlExpr("datetime('now', '-3 days')") },
+  { id: 9, name: 'Zenith Co-Working Pantry', aliases: '["zenith","zenith coworking","zenith pantry","pantry"]', phone: '+919765432188', phone_country_code: '+91', phone_number: '9765432188', email: 'ops@zenithspace.in', address: 'Floor 4, Baner Tech Park, Pune', gstin: '27AADCZ9910P1Z2', khata_balance: 960, credit_limit: 20000, last_transaction_at: sqlExpr("datetime('now', '-1 day')") },
+  { id: 10, name: 'Verma Medical & General', aliases: '["verma medical","verma pharmacy","verma general"]', phone: '+919890665544', phone_country_code: '+91', phone_number: '9890665544', email: 'verma.med@mail.in', address: 'Shop 5, FC Road, Pune', gstin: '27AABFV3319R1Z5', khata_balance: 0, credit_limit: 10000, last_transaction_at: sqlExpr("datetime('now', '-4 days')") },
 ];
 
 const SEED_TRANSACTIONS: SeedTx[] = [
@@ -468,13 +471,13 @@ export async function topUpDemoDataOnAdapter(db: DbAdapter): Promise<TopUpDemoRe
       usedCustIds.add(cust.id);
       custMap.set(cust.id, cust.id);
       batchSql.push(
-        `INSERT INTO khata_customers (id, name, aliases, phone, email, address, gstin, khata_balance, credit_limit, last_transaction_at) VALUES (${sqlNum(cust.id)}, ${sqlStr(cust.name)}, ${sqlStr(cust.aliases)}, ${sqlStr(cust.phone)}, ${sqlStr(cust.email)}, ${sqlStr(cust.address)}, ${sqlStr(cust.gstin)}, ${sqlNum(cust.khata_balance)}, ${sqlNum(cust.credit_limit)}, ${sqlVal(cust.last_transaction_at)});`
+        `INSERT INTO khata_customers (id, name, aliases, phone, phone_country_code, phone_number, email, address, gstin, khata_balance, credit_limit, last_transaction_at) VALUES (${sqlNum(cust.id)}, ${sqlStr(cust.name)}, ${sqlStr(cust.aliases)}, ${sqlStr(cust.phone)}, ${sqlStr(cust.phone_country_code)}, ${sqlStr(cust.phone_number)}, ${sqlStr(cust.email)}, ${sqlStr(cust.address)}, ${sqlStr(cust.gstin)}, ${sqlNum(cust.khata_balance)}, ${sqlNum(cust.credit_limit)}, ${sqlVal(cust.last_transaction_at)});`
       );
     } else {
       const res = await db.run(
-        `INSERT INTO khata_customers (name, aliases, phone, email, address, gstin, khata_balance, credit_limit, last_transaction_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
-        [cust.name, cust.aliases, cust.phone, cust.email, cust.address, cust.gstin, cust.khata_balance, cust.credit_limit]
+        `INSERT INTO khata_customers (name, aliases, phone, phone_country_code, phone_number, email, address, gstin, khata_balance, credit_limit, last_transaction_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`,
+        [cust.name, cust.aliases, cust.phone, cust.phone_country_code, cust.phone_number, cust.email, cust.address, cust.gstin, cust.khata_balance, cust.credit_limit]
       );
       usedCustIds.add(res.lastInsertRowid);
       custMap.set(cust.id, res.lastInsertRowid);

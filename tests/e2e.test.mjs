@@ -1226,7 +1226,7 @@ test('D1Adapter caches schema verification across warm instances, supports wipe/
   const coldAdapter = new D1Adapter(mockD1);
   await coldAdapter.resetDemoData();
   const coldAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
-  assert.equal(coldAlterCount, 4);
+  assert.equal(coldAlterCount, 6);
 
   const countRow = await coldAdapter.get('SELECT COUNT(*) as cnt FROM skus');
   assert.equal(Number(countRow.cnt), 30);
@@ -1261,7 +1261,7 @@ test('D1Adapter caches schema verification across warm instances, supports wipe/
   executedSql.length = 0;
   await warmAdapter.resetDemoData();
   const resetAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
-  assert.equal(resetAlterCount, 4);
+  assert.equal(resetAlterCount, 6);
 
   rawDb.close();
 });
@@ -2134,7 +2134,7 @@ test('D1Adapter.ensureUpgrades rethrows unexpected DB errors instead of caching 
     alterCalls = 0;
     const adapter2 = new D1Adapter(mockD1);
     await adapter2.resetDemoData();
-    assert.equal(alterCalls, 4);
+    assert.equal(alterCalls, 6);
     assert.equal(Number((await adapter2.get('SELECT COUNT(*) as cnt FROM skus')).cnt), 30);
   } finally {
     rawDb.close();
@@ -2695,6 +2695,204 @@ test('Multi-step create_bill_entry, record_khata_payment, and undo_last_transact
       ),
       200
     );
+  } finally {
+    db.close();
+  }
+});
+
+test('Structured customer phone validation and DB normalization (Issue #4)', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  try {
+    // 1. Seeded customers have split phone_country_code and 10-digit phone_number
+    const dashRes = await app.request('/api/dashboard');
+    assert.equal(dashRes.status, 200);
+    const dash = await dashRes.json();
+    assert.ok(dash.customers.length >= 10);
+    for (const c of dash.customers) {
+      assert.equal(c.phone_country_code, '+91');
+      assert.match(c.phone_number, /^\d{10}$/);
+      assert.equal(c.phone, `${c.phone_country_code}${c.phone_number}`);
+    }
+
+    // 2. Reject invalid phone numbers on create & update
+    const badCreate = await app.request('/api/crm/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Bad Phone User',
+        phone_country_code: '+91',
+        phone_number: '98765abc12',
+      }),
+    });
+    assert.equal(badCreate.status, 400);
+
+    const shortCreate = await app.request('/api/crm/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Short Phone User',
+        phone_country_code: '+91',
+        phone_number: '98765432',
+      }),
+    });
+    assert.equal(shortCreate.status, 400);
+
+    const badCodeCreate = await app.request('/api/crm/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Bad Code User',
+        phone_country_code: '91',
+        phone_number: '9876543210',
+      }),
+    });
+    assert.equal(badCodeCreate.status, 400);
+
+    // 3. Accept valid structured phone with another country code (+1)
+    const okCreate = await app.request('/api/crm/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'US Buyer',
+        phone_country_code: '+1',
+        phone_number: '4155550199',
+        email: 'us.buyer@example.com',
+      }),
+    });
+    assert.equal(okCreate.status, 200);
+    const created = (await okCreate.json()).customer;
+    assert.equal(created.phone_country_code, '+1');
+    assert.equal(created.phone_number, '4155550199');
+    assert.equal(created.phone, '+14155550199');
+
+    // 4. Reject invalid update and accept valid update
+    const badPatch = await app.request(`/api/crm/customers/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phone_country_code: '+91',
+        phone_number: '123',
+      }),
+    });
+    assert.equal(badPatch.status, 400);
+
+    const okPatch = await app.request(`/api/crm/customers/${created.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phone_country_code: '+44',
+        phone_number: '7911123456',
+      }),
+    });
+    assert.equal(okPatch.status, 200);
+    const updated = (await okPatch.json()).customer;
+    assert.equal(updated.phone_country_code, '+44');
+    assert.equal(updated.phone_number, '7911123456');
+    assert.equal(updated.phone, '+447911123456');
+
+    // 5. Legacy unsplit DB record normalization on upgrade
+    await db.run(
+      `INSERT INTO khata_customers (name, aliases, phone, phone_country_code, phone_number, email, address, gstin, khata_balance, credit_limit)
+       VALUES ('Legacy Phone Customer', '[]', '09870098765', '+91', '', '', 'Old Road', '', 0, 3000)`
+    );
+    await db.ensureSeeded();
+    const legacyRow = await db.get(
+      "SELECT phone, phone_country_code, phone_number FROM khata_customers WHERE name = 'Legacy Phone Customer'"
+    );
+    assert.equal(legacyRow.phone_country_code, '+91');
+    assert.equal(legacyRow.phone_number, '9870098765');
+    assert.equal(legacyRow.phone, '+919870098765');
+  } finally {
+    db.close();
+  }
+});
+
+test('Send invoice, sales order, and sales record to customer email (Issue #3)', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  try {
+    // 1. Send seeded invoice (Sharma ji has ramesh.sharma@mail.in)
+    const invRow = await db.get("SELECT id FROM invoices WHERE invoice_number = 'INV-2026-002'");
+    assert.ok(invRow);
+    const invEmailRes = await app.request(`/api/invoices/${invRow.id}/send-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(invEmailRes.status, 200);
+    const invPayload = await invEmailRes.json();
+    assert.equal(invPayload.ok, true);
+    assert.equal(invPayload.recipient_email, 'ramesh.sharma@mail.in');
+    assert.match(invPayload.mailto_url, /^mailto:ramesh\.sharma%40mail\.in/);
+
+    // 2. Send seeded sales order
+    const soRow = await db.get("SELECT id FROM sales_orders WHERE order_number = 'SO-2026-002'");
+    assert.ok(soRow);
+    const soEmailRes = await app.request(`/api/sales/orders/${soRow.id}/send-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(soEmailRes.status, 200);
+    const soPayload = await soEmailRes.json();
+    assert.equal(soEmailRes.status, 200);
+    assert.equal(soPayload.ok, true);
+    assert.equal(soPayload.recipient_email, 'ramesh.sharma@mail.in');
+
+    // 3. Send customer transaction/sales record
+    const txRow = await db.get(
+      "SELECT id FROM transactions WHERE customer_id = 1 AND tx_type = 'sale_khata' LIMIT 1"
+    );
+    assert.ok(txRow);
+    const txEmailRes = await app.request(`/api/transactions/${txRow.id}/send-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(txEmailRes.status, 200);
+    const txPayload = await txEmailRes.json();
+    assert.equal(txPayload.ok, true);
+    assert.equal(txPayload.recipient_email, 'ramesh.sharma@mail.in');
+
+    const logs = await db.all('SELECT * FROM email_logs');
+    assert.equal(logs.length, 3);
+
+    // 4. Customer without email returns 400 gracefully
+    const noEmailCustRes = await app.request('/api/crm/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'No Email Customer',
+        phone_country_code: '+91',
+        phone_number: '9812345678',
+      }),
+    });
+    assert.equal(noEmailCustRes.status, 200);
+    const noEmailCust = (await noEmailCustRes.json()).customer;
+
+    const noEmailInvRes = await app.request('/api/invoices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customer_id: noEmailCust.id,
+        customer_name: noEmailCust.name,
+        items: [{ sku_id: 1, qty: 1 }],
+      }),
+    });
+    assert.equal(noEmailInvRes.status, 200);
+    const noEmailInv = await noEmailInvRes.json();
+
+    const failSendRes = await app.request(`/api/invoices/${noEmailInv.id}/send-email`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    assert.equal(failSendRes.status, 400);
+    const failJson = await failSendRes.json();
+    assert.match(failJson.error, /email address/i);
   } finally {
     db.close();
   }

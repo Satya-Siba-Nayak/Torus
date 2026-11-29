@@ -3,8 +3,10 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import type { DbAdapter } from '@torus/db';
 import {
+  parsePhoneParts,
   roundMoney,
   roundQty,
+  validateStructuredPhone,
   type BatchDeduction,
   type ConfidenceFlag,
   type KhataCustomer,
@@ -17,6 +19,8 @@ interface RawCustomerRow {
   name: string;
   aliases: string;
   phone: string;
+  phone_country_code?: string | null;
+  phone_number?: string | null;
   email?: string | null;
   address: string;
   gstin?: string | null;
@@ -46,11 +50,14 @@ function parseCustomer(row: RawCustomerRow): KhataCustomer {
   } catch {
     aliases = [];
   }
+  const phoneParts = parsePhoneParts(row.phone, row.phone_country_code, row.phone_number);
   return {
     id: row.id,
     name: row.name,
     aliases,
-    phone: row.phone || '',
+    phone: phoneParts.formatted || row.phone || '',
+    phone_country_code: phoneParts.countryCode,
+    phone_number: phoneParts.localNumber,
     email: row.email || '',
     address: row.address || '',
     gstin: row.gstin || '',
@@ -567,13 +574,15 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
     {
       name: z.string().min(1),
       phone: z.string().optional(),
+      phone_country_code: z.string().optional(),
+      phone_number: z.string().optional(),
       email: z.string().optional(),
       address: z.string().optional(),
       gstin: z.string().optional(),
       credit_limit: z.number().nonnegative().optional(),
       opening_balance: z.number().nonnegative().optional(),
     },
-    async ({ name, phone, email, address, gstin, credit_limit, opening_balance }) => {
+    async ({ name, phone, phone_country_code, phone_number, email, address, gstin, credit_limit, opening_balance }) => {
       await db.ensureSeeded();
       const cleanName = name.trim();
       const existingRows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
@@ -596,7 +605,27 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         };
       }
 
-      const cleanPhone = (phone || '').trim();
+      const parsedPhone = parsePhoneParts(phone, phone_country_code, phone_number);
+      const hasPhoneInput = Boolean((phone || '').trim() || (phone_number || '').trim());
+      const validatedPhone = validateStructuredPhone(
+        phone_country_code?.trim() || parsedPhone.countryCode,
+        phone_number !== undefined ? phone_number : parsedPhone.localNumber,
+        { required: false }
+      );
+      if (hasPhoneInput && !validatedPhone.ok) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: validatedPhone.error, sqliteDiff: [] }),
+            },
+          ],
+        };
+      }
+      const cleanPhone = validatedPhone.ok ? validatedPhone.phone : '';
+      const cleanCountryCode = validatedPhone.ok ? validatedPhone.countryCode : '+91';
+      const cleanPhoneNumber = validatedPhone.ok ? validatedPhone.localNumber : '';
       const cleanEmail = (email || '').trim();
       const cleanAddress = (address || '').trim();
       const cleanGstin = (gstin || '').trim().toUpperCase();
@@ -611,12 +640,14 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       const aliases = Array.from(new Set([cleanName.toLowerCase(), ...parts]));
 
       const res = await db.run(
-        `INSERT INTO khata_customers (name, aliases, phone, email, address, gstin, khata_balance, credit_limit)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO khata_customers (name, aliases, phone, phone_country_code, phone_number, email, address, gstin, khata_balance, credit_limit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           cleanName,
           JSON.stringify(aliases),
           cleanPhone,
+          cleanCountryCode,
+          cleanPhoneNumber,
           cleanEmail,
           cleanAddress,
           cleanGstin,
@@ -630,6 +661,8 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         name: cleanName,
         aliases,
         phone: cleanPhone,
+        phone_country_code: cleanCountryCode,
+        phone_number: cleanPhoneNumber,
         email: cleanEmail,
         address: cleanAddress,
         gstin: cleanGstin,
@@ -679,12 +712,14 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       customer_id: z.number().int().positive(),
       name: z.string().min(1).optional(),
       phone: z.string().optional(),
+      phone_country_code: z.string().optional(),
+      phone_number: z.string().optional(),
       email: z.string().optional(),
       address: z.string().optional(),
       gstin: z.string().optional(),
       credit_limit: z.number().nonnegative().optional(),
     },
-    async ({ customer_id, name, phone, email, address, gstin, credit_limit }) => {
+    async ({ customer_id, name, phone, phone_country_code, phone_number, email, address, gstin, credit_limit }) => {
       await db.ensureSeeded();
       const row = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
         customer_id,
@@ -702,7 +737,41 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       }
       const prev = parseCustomer(row);
       const nextName = name !== undefined && name.trim() ? name.trim() : prev.name;
-      const nextPhone = phone !== undefined ? phone.trim() : prev.phone;
+      let nextPhone = prev.phone;
+      let nextCountryCode = prev.phone_country_code || '+91';
+      let nextPhoneNumber = prev.phone_number || '';
+      if (phone !== undefined || phone_country_code !== undefined || phone_number !== undefined) {
+        const parsed = parsePhoneParts(phone, phone_country_code, phone_number);
+        const codeCandidate =
+          phone_country_code !== undefined
+            ? phone_country_code.trim()
+            : phone !== undefined
+              ? parsed.countryCode
+              : nextCountryCode;
+        const localCandidate =
+          phone_number !== undefined
+            ? phone_number
+            : phone !== undefined
+              ? parsed.localNumber
+              : nextPhoneNumber;
+        const validated = validateStructuredPhone(codeCandidate, localCandidate, {
+          required: false,
+        });
+        if (!validated.ok) {
+          return {
+            isError: true,
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({ error: validated.error, sqliteDiff: [] }),
+              },
+            ],
+          };
+        }
+        nextPhone = validated.phone;
+        nextCountryCode = validated.countryCode;
+        nextPhoneNumber = validated.localNumber;
+      }
       const nextEmail = email !== undefined ? email.trim() : prev.email;
       const nextAddress = address !== undefined ? address.trim() : prev.address;
       const nextGstin = gstin !== undefined ? gstin.trim().toUpperCase() : prev.gstin || '';
@@ -718,12 +787,14 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
 
       await db.run(
         `UPDATE khata_customers
-         SET name = ?, aliases = ?, phone = ?, email = ?, address = ?, gstin = ?, credit_limit = ?
+         SET name = ?, aliases = ?, phone = ?, phone_country_code = ?, phone_number = ?, email = ?, address = ?, gstin = ?, credit_limit = ?
          WHERE id = ?`,
         [
           nextName,
           JSON.stringify(nextAliases),
           nextPhone,
+          nextCountryCode,
+          nextPhoneNumber,
           nextEmail,
           nextAddress,
           nextGstin,
@@ -737,6 +808,8 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         name: nextName,
         aliases: nextAliases,
         phone: nextPhone,
+        phone_country_code: nextCountryCode,
+        phone_number: nextPhoneNumber,
         email: nextEmail,
         address: nextAddress,
         gstin: nextGstin,

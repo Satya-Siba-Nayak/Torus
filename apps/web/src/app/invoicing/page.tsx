@@ -20,6 +20,7 @@ import {
   type SalesOrderLine,
 } from '@torus/shared';
 import { PageSkeleton } from '@/components/PageSkeleton';
+import { SendEmailButton, SendEmailModal, type EmailSendTarget } from '@/components/SendEmailModal';
 import { useShop } from '@/components/ShopProvider';
 import { createDirectInvoice, payInvoice, type PaymentMethod } from '@/lib/api';
 
@@ -44,7 +45,13 @@ export default function InvoicingPage() {
   const [search, setSearch] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('UPI');
   const [payingId, setPayingId] = useState<number | null>(null);
+  const [emailTarget, setEmailTarget] = useState<EmailSendTarget | null>(null);
   const [previewInvSnapshot, setPreviewInv] = useState<InvoiceRecord | null>(null);
+
+  const findCustomerForInvoice = (inv: InvoiceRecord) =>
+    customers.find((c) => c.id === inv.customer_id) ||
+    customers.find((c) => c.name.toLowerCase() === inv.customer_name.toLowerCase()) ||
+    null;
   const previewInv = useMemo(
     () =>
       previewInvSnapshot
@@ -415,6 +422,22 @@ export default function InvoicingPage() {
                     <Printer className="h-3 w-3" />
                     GST PDF
                   </button>
+                  <SendEmailButton
+                    recipientEmail={findCustomerForInvoice(inv)?.email}
+                    customerName={findCustomerForInvoice(inv)?.name ?? inv.customer_name}
+                    onClick={() => {
+                      const cust = findCustomerForInvoice(inv);
+                      setEmailTarget({
+                        kind: 'invoice',
+                        id: inv.id,
+                        docLabel: inv.invoice_number,
+                        customerName: cust?.name ?? inv.customer_name,
+                        recipientEmail: cust?.email || '',
+                        amount: inv.total_amount,
+                        summary: `Due ${inv.due_date} · ${inv.items.length} item(s)`,
+                      });
+                    }}
+                  />
                   {inv.status !== 'paid' && (
                     <button
                       type="button"
@@ -499,6 +522,22 @@ export default function InvoicingPage() {
                         <Printer className="h-3 w-3" />
                         GST PDF
                       </button>
+                      <SendEmailButton
+                        recipientEmail={findCustomerForInvoice(inv)?.email}
+                        customerName={findCustomerForInvoice(inv)?.name ?? inv.customer_name}
+                        onClick={() => {
+                          const cust = findCustomerForInvoice(inv);
+                          setEmailTarget({
+                            kind: 'invoice',
+                            id: inv.id,
+                            docLabel: inv.invoice_number,
+                            customerName: cust?.name ?? inv.customer_name,
+                            recipientEmail: cust?.email || '',
+                            amount: inv.total_amount,
+                            summary: `Due ${inv.due_date} · ${inv.items.length} item(s)`,
+                          });
+                        }}
+                      />
                       {inv.status !== 'paid' && (
                         <button
                           type="button"
@@ -715,6 +754,23 @@ export default function InvoicingPage() {
                 )}
               </div>
               <div className="flex items-center gap-2">
+                <SendEmailButton
+                  size="sm"
+                  variant="light"
+                  recipientEmail={previewDetails.customer?.email}
+                  customerName={previewDetails.customer?.name ?? previewInv.customer_name}
+                  onClick={() =>
+                    setEmailTarget({
+                      kind: 'invoice',
+                      id: previewInv.id,
+                      docLabel: previewInv.invoice_number,
+                      customerName: previewDetails.customer?.name ?? previewInv.customer_name,
+                      recipientEmail: previewDetails.customer?.email || '',
+                      amount: previewInv.total_amount,
+                      summary: `Due ${previewInv.due_date} · ${previewInv.items.length} item(s)`,
+                    })
+                  }
+                />
                 <button
                   type="button"
                   onClick={() => window.print()}
@@ -942,6 +998,11 @@ export default function InvoicingPage() {
           </div>
         </div>
       )}
+      <SendEmailModal
+        target={emailTarget}
+        onClose={() => setEmailTarget(null)}
+        onSent={(res) => showToast(res.summary)}
+      />
     </div>
   );
 }

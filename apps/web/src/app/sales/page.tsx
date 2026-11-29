@@ -2,8 +2,9 @@
 
 import React, { useMemo, useState } from 'react';
 import { Check, FileText, Plus, Search, Trash2, X } from 'lucide-react';
-import { extractInclusiveGst, roundMoney } from '@torus/shared';
+import { extractInclusiveGst, roundMoney, type SalesOrderRecord } from '@torus/shared';
 import { PageSkeleton } from '@/components/PageSkeleton';
+import { SendEmailButton, SendEmailModal, type EmailSendTarget } from '@/components/SendEmailModal';
 import { useShop } from '@/components/ShopProvider';
 import { confirmSalesOrder, createSalesOrder, invoiceSalesOrder } from '@/lib/api';
 
@@ -21,7 +22,13 @@ export default function SalesOrdersPage() {
   const [sortBy, setSortBy] = useState<OrderSort>('newest');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
+  const [emailTarget, setEmailTarget] = useState<EmailSendTarget | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+
+  const findCustomerForOrder = (ord: SalesOrderRecord) =>
+    customers.find((c) => c.id === ord.customer_id) ||
+    customers.find((c) => c.name.toLowerCase() === ord.customer_name.toLowerCase()) ||
+    null;
 
   const [customerId, setCustomerId] = useState<string>('');
   const [notes, setNotes] = useState('');
@@ -303,7 +310,23 @@ export default function SalesOrdersPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <SendEmailButton
+                    recipientEmail={findCustomerForOrder(ord)?.email}
+                    customerName={findCustomerForOrder(ord)?.name ?? ord.customer_name}
+                    onClick={() => {
+                      const cust = findCustomerForOrder(ord);
+                      setEmailTarget({
+                        kind: 'sales_order',
+                        id: ord.id,
+                        docLabel: ord.order_number,
+                        customerName: cust?.name ?? ord.customer_name,
+                        recipientEmail: cust?.email || '',
+                        amount: ord.total_amount,
+                        summary: ord.items.map((it) => `${it.qty} ${it.unit} × ${it.sku_name}`).join(', '),
+                      });
+                    }}
+                  />
                   {ord.status === 'quotation' && (
                     <button
                       type="button"
@@ -402,31 +425,51 @@ export default function SalesOrdersPage() {
                     </span>
                   </td>
                   <td className="py-3 pl-3 pr-4 text-right align-top">
-                    {ord.status === 'quotation' && (
-                      <button
-                        type="button"
-                        disabled={busyId === ord.id}
-                        onClick={() => void handleConfirm(ord.id)}
-                        className="inline-flex items-center gap-1 rounded-md torus-btn-primary px-2.5 py-1 text-[11px] font-semibold  cursor-pointer disabled:opacity-40"
-                      >
-                        <Check className="h-3 w-3" />
-                        Confirm Order
-                      </button>
-                    )}
-                    {ord.status === 'confirmed' && (
-                      <button
-                        type="button"
-                        disabled={busyId === ord.id}
-                        onClick={() => void handleInvoice(ord.id)}
-                        className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 cursor-pointer disabled:opacity-40"
-                      >
-                        <FileText className="h-3 w-3" />
-                        Create Invoice
-                      </button>
-                    )}
-                    {ord.status === 'invoiced' && (
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">Billed</span>
-                    )}
+                    <div className="inline-flex items-center gap-1.5 justify-end">
+                      <SendEmailButton
+                        recipientEmail={findCustomerForOrder(ord)?.email}
+                        customerName={findCustomerForOrder(ord)?.name ?? ord.customer_name}
+                        onClick={() => {
+                          const cust = findCustomerForOrder(ord);
+                          setEmailTarget({
+                            kind: 'sales_order',
+                            id: ord.id,
+                            docLabel: ord.order_number,
+                            customerName: cust?.name ?? ord.customer_name,
+                            recipientEmail: cust?.email || '',
+                            amount: ord.total_amount,
+                            summary: ord.items
+                              .map((it) => `${it.qty} ${it.unit} × ${it.sku_name}`)
+                              .join(', '),
+                          });
+                        }}
+                      />
+                      {ord.status === 'quotation' && (
+                        <button
+                          type="button"
+                          disabled={busyId === ord.id}
+                          onClick={() => void handleConfirm(ord.id)}
+                          className="inline-flex items-center gap-1 rounded-md torus-btn-primary px-2.5 py-1 text-[11px] font-semibold  cursor-pointer disabled:opacity-40"
+                        >
+                          <Check className="h-3 w-3" />
+                          Confirm Order
+                        </button>
+                      )}
+                      {ord.status === 'confirmed' && (
+                        <button
+                          type="button"
+                          disabled={busyId === ord.id}
+                          onClick={() => void handleInvoice(ord.id)}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 cursor-pointer disabled:opacity-40"
+                        >
+                          <FileText className="h-3 w-3" />
+                          Create Invoice
+                        </button>
+                      )}
+                      {ord.status === 'invoiced' && (
+                        <span className="font-mono text-[10px] text-[var(--text-muted)]">Billed</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -554,6 +597,11 @@ export default function SalesOrdersPage() {
           </div>
         </div>
       )}
+      <SendEmailModal
+        target={emailTarget}
+        onClose={() => setEmailTarget(null)}
+        onSent={(res) => showToast(res.summary)}
+      />
     </div>
   );
 }

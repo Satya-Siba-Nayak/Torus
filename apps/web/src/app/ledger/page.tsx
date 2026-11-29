@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { TransactionRecord } from '@torus/shared';
 import { PageSkeleton } from '@/components/PageSkeleton';
+import { SendEmailButton, SendEmailModal, type EmailSendTarget } from '@/components/SendEmailModal';
 import { useShop } from '@/components/ShopProvider';
 
 type TxFilter = 'all' | 'sale_cash' | 'sale_upi' | 'sale_khata' | 'khata_payment';
@@ -111,11 +112,20 @@ function resolvePaymentBadge(tx: TransactionRecord): {
 }
 
 export default function TransactionsPage() {
-  const { dashboard, loading, handleUndo } = useShop();
+  const { dashboard, loading, handleUndo, showToast } = useShop();
   const transactions = dashboard?.transactions ?? [];
+  const customers = dashboard?.customers ?? [];
   const [filter, setFilter] = useState<TxFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
+  const [emailTarget, setEmailTarget] = useState<EmailSendTarget | null>(null);
+
+  const findCustomerForTx = (tx: TransactionRecord) =>
+    (tx.customer_id ? customers.find((c) => c.id === tx.customer_id) : null) ||
+    (tx.customer_name
+      ? customers.find((c) => c.name.toLowerCase() === tx.customer_name?.toLowerCase())
+      : null) ||
+    null;
 
   // Exclude bill_ingest stock receipts — those live under Inventory > Stock Receipts
   const salesAndPayments = useMemo(
@@ -310,14 +320,34 @@ export default function TransactionsPage() {
                     {tx.undone ? (
                       <span className="font-mono text-[10px] text-rose-700 dark:text-rose-400 shrink-0">REVERTED</span>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => void handleUndo(tx.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-rose-700 dark:text-rose-300 cursor-pointer shrink-0"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        Undo
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {tx.tx_type.startsWith('sale_') && (
+                          <SendEmailButton
+                            recipientEmail={findCustomerForTx(tx)?.email}
+                            customerName={findCustomerForTx(tx)?.name ?? tx.customer_name}
+                            onClick={() => {
+                              const cust = findCustomerForTx(tx);
+                              setEmailTarget({
+                                kind: 'transaction',
+                                id: tx.id,
+                                docLabel: `Sale #${tx.id}`,
+                                customerName: cust?.name ?? tx.customer_name ?? 'Customer',
+                                recipientEmail: cust?.email || '',
+                                amount: tx.total_amount,
+                                summary: tx.summary,
+                              });
+                            }}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleUndo(tx.id)}
+                          className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-rose-700 dark:text-rose-300 cursor-pointer shrink-0"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          Undo
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -396,14 +426,34 @@ export default function TransactionsPage() {
                         {tx.undone ? (
                           <span className="font-mono text-[10px] text-rose-700 dark:text-rose-400">REVERTED</span>
                         ) : (
-                          <button
-                            type="button"
-                            onClick={() => void handleUndo(tx.id)}
-                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-rose-700 dark:text-rose-300 cursor-pointer"
-                          >
-                            <RotateCcw className="h-3 w-3" />
-                            Undo
-                          </button>
+                          <div className="inline-flex items-center gap-1.5 justify-end">
+                            {tx.tx_type.startsWith('sale_') && (
+                              <SendEmailButton
+                                recipientEmail={findCustomerForTx(tx)?.email}
+                                customerName={findCustomerForTx(tx)?.name ?? tx.customer_name}
+                                onClick={() => {
+                                  const cust = findCustomerForTx(tx);
+                                  setEmailTarget({
+                                    kind: 'transaction',
+                                    id: tx.id,
+                                    docLabel: `Sale #${tx.id}`,
+                                    customerName: cust?.name ?? tx.customer_name ?? 'Customer',
+                                    recipientEmail: cust?.email || '',
+                                    amount: tx.total_amount,
+                                    summary: tx.summary,
+                                  });
+                                }}
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleUndo(tx.id)}
+                              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-rose-700 dark:text-rose-300 cursor-pointer"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Undo
+                            </button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -414,6 +464,11 @@ export default function TransactionsPage() {
           </table>
         </div>
       </div>
+      <SendEmailModal
+        target={emailTarget}
+        onClose={() => setEmailTarget(null)}
+        onSent={(res) => showToast(res.summary)}
+      />
     </div>
   );
 }

@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS khata_customers (
   name TEXT NOT NULL,
   aliases TEXT NOT NULL DEFAULT '[]',
   phone TEXT NOT NULL,
+  phone_country_code TEXT NOT NULL DEFAULT '+91',
+  phone_number TEXT NOT NULL DEFAULT '',
   email TEXT NOT NULL DEFAULT '',
   address TEXT NOT NULL,
   gstin TEXT NOT NULL DEFAULT '',
@@ -237,6 +239,19 @@ CREATE TABLE IF NOT EXISTS fridges (
   temperature_c REAL NOT NULL,
   door_open INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS email_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  record_type TEXT NOT NULL,
+  record_id INTEGER NOT NULL,
+  customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+  recipient_email TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL,
+  delivery_mode TEXT NOT NULL DEFAULT 'demo_simulated',
+  status TEXT NOT NULL DEFAULT 'sent',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_employee_logs_created ON employee_logs(created_at DESC);

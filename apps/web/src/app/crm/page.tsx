@@ -19,9 +19,18 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { CrmDeal } from '@torus/shared';
+import {
+  DEFAULT_PHONE_COUNTRY_CODE,
+  isValidEmailAddress,
+  parsePhoneParts,
+  validateStructuredPhone,
+  type CrmDeal,
+  type KhataCustomer,
+} from '@torus/shared';
 import { PageSkeleton } from '@/components/PageSkeleton';
+import { SendEmailButton, SendEmailModal, type EmailSendTarget } from '@/components/SendEmailModal';
 import { useShop } from '@/components/ShopProvider';
+import { StructuredPhoneInput } from '@/components/StructuredPhoneInput';
 import {
   createCrmDeal,
   createKhataCustomer,
@@ -38,21 +47,23 @@ const DEAL_STAGES: Array<{ id: CrmDeal['stage']; label: string }> = [
   { id: 'won', label: 'Won' },
 ];
 
-function deriveEmail(name: string): string {
-  const slug = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '.')
-    .replace(/^\.+|\.+$/g, '');
-  return `${slug || 'customer'}@contact.local`;
+function formatCustomerPhone(c: KhataCustomer): string {
+  const parts = parsePhoneParts(c.phone, c.phone_country_code, c.phone_number);
+  if (!parts.localNumber) return c.phone || 'No phone';
+  return `${parts.countryCode} ${parts.localNumber}`;
 }
 
 export default function CustomersPage() {
   const { dashboard, loading, refreshDashboard, showToast, handleUndo } = useShop();
   const customers = dashboard?.customers ?? [];
   const transactions = dashboard?.transactions ?? [];
+  const invoices = dashboard?.invoices ?? [];
+  const salesOrders = dashboard?.salesOrders ?? [];
   const deals = dashboard?.deals ?? [];
 
   const [crmView, setCrmView] = useState<'customers' | 'pipeline'>('customers');
+  const [detailTab, setDetailTab] = useState<'invoices' | 'orders' | 'activity'>('invoices');
+  const [emailTarget, setEmailTarget] = useState<EmailSendTarget | null>(null);
   const [dealModalOpen, setDealModalOpen] = useState(false);
   const [dealTitle, setDealTitle] = useState('');
   const [dealCustomer, setDealCustomer] = useState('');
@@ -70,7 +81,9 @@ export default function CustomersPage() {
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newName, setNewName] = useState('');
+  const [newCountryCode, setNewCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE);
   const [newPhone, setNewPhone] = useState('');
+  const [newPhoneError, setNewPhoneError] = useState<string | null>(null);
   const [newEmail, setNewEmail] = useState('');
   const [newAddress, setNewAddress] = useState('');
   const [newGstin, setNewGstin] = useState('');
@@ -79,7 +92,9 @@ export default function CustomersPage() {
 
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editName, setEditName] = useState('');
+  const [editCountryCode, setEditCountryCode] = useState(DEFAULT_PHONE_COUNTRY_CODE);
   const [editPhone, setEditPhone] = useState('');
+  const [editPhoneError, setEditPhoneError] = useState<string | null>(null);
   const [editEmail, setEditEmail] = useState('');
   const [editAddress, setEditAddress] = useState('');
   const [editGstin, setEditGstin] = useState('');
@@ -112,6 +127,24 @@ export default function CustomersPage() {
     if (!activeCustomer) return [];
     return transactions.filter((t) => t.customer_id === activeCustomer.id);
   }, [transactions, activeCustomer]);
+
+  const customerInvoices = useMemo(() => {
+    if (!activeCustomer) return [];
+    return invoices.filter(
+      (inv) =>
+        inv.customer_id === activeCustomer.id ||
+        inv.customer_name.toLowerCase() === activeCustomer.name.toLowerCase()
+    );
+  }, [invoices, activeCustomer]);
+
+  const customerOrders = useMemo(() => {
+    if (!activeCustomer) return [];
+    return salesOrders.filter(
+      (ord) =>
+        ord.customer_id === activeCustomer.id ||
+        ord.customer_name.toLowerCase() === activeCustomer.name.toLowerCase()
+    );
+  }, [salesOrders, activeCustomer]);
 
   const totals = useMemo(() => {
     const outstanding = customers.reduce((s, c) => s + c.khata_balance, 0);
@@ -148,11 +181,19 @@ export default function CustomersPage() {
   const handleAddCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
+    const phoneCheck = validateStructuredPhone(newCountryCode, newPhone, { required: true });
+    if (!phoneCheck.ok) {
+      setNewPhoneError(phoneCheck.error);
+      return;
+    }
+    setNewPhoneError(null);
     setCreating(true);
     try {
       const res = await createKhataCustomer({
         name: newName.trim(),
-        phone: newPhone.trim(),
+        phone: phoneCheck.phone,
+        phone_country_code: phoneCheck.countryCode,
+        phone_number: phoneCheck.localNumber,
         email: newEmail.trim(),
         address: newAddress.trim(),
         gstin: newGstin.trim().toUpperCase(),
@@ -160,7 +201,9 @@ export default function CustomersPage() {
       });
       setSelectedId(res.customer.id);
       setNewName('');
+      setNewCountryCode(DEFAULT_PHONE_COUNTRY_CODE);
       setNewPhone('');
+      setNewPhoneError(null);
       setNewEmail('');
       setNewAddress('');
       setNewGstin('');
@@ -177,8 +220,15 @@ export default function CustomersPage() {
 
   const openEditCustomer = () => {
     if (!activeCustomer) return;
+    const phoneParts = parsePhoneParts(
+      activeCustomer.phone,
+      activeCustomer.phone_country_code,
+      activeCustomer.phone_number
+    );
     setEditName(activeCustomer.name);
-    setEditPhone(activeCustomer.phone || '');
+    setEditCountryCode(phoneParts.countryCode);
+    setEditPhone(phoneParts.localNumber);
+    setEditPhoneError(null);
     setEditEmail(activeCustomer.email || '');
     setEditAddress(activeCustomer.address || '');
     setEditGstin(activeCustomer.gstin || '');
@@ -189,11 +239,19 @@ export default function CustomersPage() {
   const handleSaveEditCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCustomer || !editName.trim()) return;
+    const phoneCheck = validateStructuredPhone(editCountryCode, editPhone, { required: true });
+    if (!phoneCheck.ok) {
+      setEditPhoneError(phoneCheck.error);
+      return;
+    }
+    setEditPhoneError(null);
     setSavingEdit(true);
     try {
       const res = await updateKhataCustomer(activeCustomer.id, {
         name: editName.trim(),
-        phone: editPhone.trim(),
+        phone: phoneCheck.phone,
+        phone_country_code: phoneCheck.countryCode,
+        phone_number: phoneCheck.localNumber,
         email: editEmail.trim(),
         address: editAddress.trim(),
         gstin: editGstin.trim().toUpperCase(),
@@ -487,11 +545,21 @@ export default function CustomersPage() {
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
                       <span className="inline-flex items-center gap-1.5 font-mono">
                         <Phone className="h-3 w-3 text-[var(--text-muted)]" />
-                        {activeCustomer.phone || 'No phone'}
+                        {formatCustomerPhone(activeCustomer)}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <Mail className="h-3 w-3 text-[var(--text-muted)]" />
-                        {activeCustomer.email || deriveEmail(activeCustomer.name)}
+                        {activeCustomer.email ? (
+                          <span>{activeCustomer.email}</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={openEditCustomer}
+                            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] underline decoration-dotted cursor-pointer"
+                          >
+                            Add email
+                          </button>
+                        )}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
                         <MapPin className="h-3 w-3 text-[var(--text-muted)]" />
@@ -612,14 +680,141 @@ export default function CustomersPage() {
                 </form>
               </div>
 
-              {/* Customer Activity */}
+              {/* Customer Invoices, Sales Orders & Activity */}
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
-                <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between">
-                  <h3 className="text-[13px] font-medium text-[var(--text-primary)]">
-                    Account Activity ({customerTxs.length})
-                  </h3>
+                <div className="px-4 py-2.5 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
+                    {[
+                      { id: 'invoices' as const, label: `Invoices (${customerInvoices.length})` },
+                      { id: 'orders' as const, label: `Sales Orders (${customerOrders.length})` },
+                      { id: 'activity' as const, label: `Account Activity (${customerTxs.length})` },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setDetailTab(tab.id)}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                          detailTab === tab.id
+                            ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                  {!isValidEmailAddress(activeCustomer.email) && (
+                    <button
+                      type="button"
+                      onClick={openEditCustomer}
+                      className="text-[11px] text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
+                    >
+                      + Add customer email to enable Send to Email
+                    </button>
+                  )}
                 </div>
-                {customerTxs.length === 0 ? (
+
+                {detailTab === 'invoices' ? (
+                  customerInvoices.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[var(--text-muted)]">
+                      No GST invoices for {activeCustomer.name}.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--border-hairline)]">
+                      {customerInvoices.map((inv) => (
+                        <div
+                          key={inv.id}
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                                {inv.invoice_number}
+                              </span>
+                              <span className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+                                {inv.status}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+                              Due {inv.due_date} · {inv.items.length} item(s)
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                              ₹{inv.total_amount.toLocaleString('en-IN')}
+                            </span>
+                            <SendEmailButton
+                              recipientEmail={activeCustomer.email}
+                              customerName={activeCustomer.name}
+                              onClick={() =>
+                                setEmailTarget({
+                                  kind: 'invoice',
+                                  id: inv.id,
+                                  docLabel: inv.invoice_number,
+                                  customerName: activeCustomer.name,
+                                  recipientEmail: activeCustomer.email,
+                                  amount: inv.total_amount,
+                                  summary: `${inv.items.length} item(s) · Due ${inv.due_date}`,
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : detailTab === 'orders' ? (
+                  customerOrders.length === 0 ? (
+                    <div className="p-6 text-center text-xs text-[var(--text-muted)]">
+                      No sales orders for {activeCustomer.name}.
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[var(--border-hairline)]">
+                      {customerOrders.map((ord) => (
+                        <div
+                          key={ord.id}
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-semibold text-[var(--text-primary)]">
+                                {ord.order_number}
+                              </span>
+                              <span className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
+                                {ord.status}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-[11px] text-[var(--text-secondary)] truncate">
+                              {ord.items.map((it) => `${it.qty}× ${it.sku_name}`).join(', ')}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                              ₹{ord.total_amount.toLocaleString('en-IN')}
+                            </span>
+                            <SendEmailButton
+                              recipientEmail={activeCustomer.email}
+                              customerName={activeCustomer.name}
+                              onClick={() =>
+                                setEmailTarget({
+                                  kind: 'sales_order',
+                                  id: ord.id,
+                                  docLabel: ord.order_number,
+                                  customerName: activeCustomer.name,
+                                  recipientEmail: activeCustomer.email,
+                                  amount: ord.total_amount,
+                                  summary: ord.items
+                                    .map((it) => `${it.qty} ${it.unit} × ${it.sku_name}`)
+                                    .join(', '),
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : customerTxs.length === 0 ? (
                   <div className="p-6 text-center text-xs text-[var(--text-muted)]">
                     No recent entries for {activeCustomer.name}.
                   </div>
@@ -628,11 +823,11 @@ export default function CustomersPage() {
                     {customerTxs.map((tx) => (
                       <div
                         key={tx.id}
-                        className={`flex items-center justify-between gap-3 px-4 py-3 text-xs ${
+                        className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs ${
                           tx.undone ? 'opacity-45' : ''
                         }`}
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <span
                               className={`font-mono text-[10px] uppercase ${
@@ -651,7 +846,7 @@ export default function CustomersPage() {
                             {tx.summary}
                           </p>
                         </div>
-                        <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
+                        <div className="flex items-center gap-2.5 shrink-0 font-mono tabular-nums">
                           <span
                             className={
                               tx.tx_type === 'khata_payment'
@@ -661,6 +856,23 @@ export default function CustomersPage() {
                           >
                             {tx.tx_type === 'khata_payment' ? '-' : '+'}₹{tx.total_amount}
                           </span>
+                          {!tx.undone && tx.tx_type.startsWith('sale_') && (
+                            <SendEmailButton
+                              recipientEmail={activeCustomer.email}
+                              customerName={activeCustomer.name}
+                              onClick={() =>
+                                setEmailTarget({
+                                  kind: 'transaction',
+                                  id: tx.id,
+                                  docLabel: `Sale #${tx.id}`,
+                                  customerName: activeCustomer.name,
+                                  recipientEmail: activeCustomer.email,
+                                  amount: tx.total_amount,
+                                  summary: tx.summary,
+                                })
+                              }
+                            />
+                          )}
                           {!tx.undone && (
                             <button
                               type="button"
@@ -793,15 +1005,21 @@ export default function CustomersPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                    Contact Number
-                  </label>
-                  <input
-                    type="text"
-                    value={newPhone}
-                    onChange={(e) => setNewPhone(e.target.value)}
-                    placeholder="+919870099999"
-                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] placeholder-zinc-600 focus:border-[var(--border-strong)] focus:outline-none"
+                  <StructuredPhoneInput
+                    id="new-customer-phone"
+                    label="Contact Number"
+                    required
+                    countryCode={newCountryCode}
+                    phoneNumber={newPhone}
+                    onCountryCodeChange={(code) => {
+                      setNewCountryCode(code);
+                      setNewPhoneError(null);
+                    }}
+                    onPhoneNumberChange={(digits) => {
+                      setNewPhone(digits);
+                      setNewPhoneError(null);
+                    }}
+                    error={newPhoneError}
                   />
                 </div>
                 <div>
@@ -902,13 +1120,21 @@ export default function CustomersPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Phone</label>
-                  <input
-                    type="text"
-                    value={editPhone}
-                    onChange={(e) => setEditPhone(e.target.value)}
-                    placeholder="+919870099999"
-                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] focus:outline-none"
+                  <StructuredPhoneInput
+                    id="edit-customer-phone"
+                    label="Phone"
+                    required
+                    countryCode={editCountryCode}
+                    phoneNumber={editPhone}
+                    onCountryCodeChange={(code) => {
+                      setEditCountryCode(code);
+                      setEditPhoneError(null);
+                    }}
+                    onPhoneNumberChange={(digits) => {
+                      setEditPhone(digits);
+                      setEditPhoneError(null);
+                    }}
+                    error={editPhoneError}
                   />
                 </div>
                 <div>
@@ -974,6 +1200,11 @@ export default function CustomersPage() {
           </div>
         </div>
       )}
+      <SendEmailModal
+        target={emailTarget}
+        onClose={() => setEmailTarget(null)}
+        onSent={(res) => showToast(res.summary)}
+      />
     </div>
   );
 }

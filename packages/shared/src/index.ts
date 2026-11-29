@@ -55,12 +55,157 @@ export interface KhataCustomer {
   name: string;
   aliases: string[];
   phone: string;
+  phone_country_code?: string;
+  phone_number?: string;
   email: string;
   address: string;
   gstin?: string;
   khata_balance: number;
   credit_limit: number;
   last_transaction_at: string | null;
+}
+
+export interface CountryCallingCode {
+  code: string;
+  label: string;
+  country: string;
+}
+
+export const DEFAULT_PHONE_COUNTRY_CODE = '+91';
+
+export const COUNTRY_CALLING_CODES: CountryCallingCode[] = [
+  { code: '+91', label: 'India (+91)', country: 'IN' },
+  { code: '+1', label: 'US / Canada (+1)', country: 'US' },
+  { code: '+44', label: 'United Kingdom (+44)', country: 'GB' },
+  { code: '+971', label: 'UAE (+971)', country: 'AE' },
+  { code: '+65', label: 'Singapore (+65)', country: 'SG' },
+  { code: '+61', label: 'Australia (+61)', country: 'AU' },
+  { code: '+49', label: 'Germany (+49)', country: 'DE' },
+  { code: '+81', label: 'Japan (+81)', country: 'JP' },
+  { code: '+966', label: 'Saudi Arabia (+966)', country: 'SA' },
+  { code: '+974', label: 'Qatar (+974)', country: 'QA' },
+];
+
+const KNOWN_CODES_BY_LENGTH = [...COUNTRY_CALLING_CODES]
+  .map((c) => c.code)
+  .sort((a, b) => b.length - a.length);
+
+export function parsePhoneParts(
+  rawPhone?: string | null,
+  explicitCountryCode?: string | null,
+  explicitLocalNumber?: string | null
+): { countryCode: string; localNumber: string; formatted: string } {
+  const cleanCode = (explicitCountryCode || '').trim();
+  const cleanLocal = (explicitLocalNumber || '').replace(/\D/g, '');
+  if (cleanCode && /^\+\d{1,4}$/.test(cleanCode) && cleanLocal) {
+    return {
+      countryCode: cleanCode,
+      localNumber: cleanLocal,
+      formatted: `${cleanCode}${cleanLocal}`,
+    };
+  }
+
+  const raw = String(rawPhone || '').trim();
+  if (!raw) {
+    return {
+      countryCode: cleanCode && /^\+\d{1,4}$/.test(cleanCode) ? cleanCode : DEFAULT_PHONE_COUNTRY_CODE,
+      localNumber: '',
+      formatted: '',
+    };
+  }
+
+  const compact = raw.replace(/[\s\-()]/g, '');
+  if (compact.startsWith('+')) {
+    for (const code of KNOWN_CODES_BY_LENGTH) {
+      if (compact.startsWith(code)) {
+        const rest = compact.slice(code.length).replace(/\D/g, '');
+        if (rest) {
+          return { countryCode: code, localNumber: rest, formatted: `${code}${rest}` };
+        }
+      }
+    }
+    const generic = compact.match(/^(\+\d{1,3})(\d{10})$/);
+    if (generic) {
+      return {
+        countryCode: generic[1],
+        localNumber: generic[2],
+        formatted: `${generic[1]}${generic[2]}`,
+      };
+    }
+  }
+
+  const digits = compact.replace(/\D/g, '');
+  if (!digits) {
+    return { countryCode: DEFAULT_PHONE_COUNTRY_CODE, localNumber: '', formatted: '' };
+  }
+  if (digits.length === 11 && digits.startsWith('0')) {
+    const local = digits.slice(1);
+    return {
+      countryCode: DEFAULT_PHONE_COUNTRY_CODE,
+      localNumber: local,
+      formatted: `${DEFAULT_PHONE_COUNTRY_CODE}${local}`,
+    };
+  }
+  if (digits.length > 10) {
+    for (const code of KNOWN_CODES_BY_LENGTH) {
+      const codeDigits = code.slice(1);
+      if (digits.startsWith(codeDigits) && digits.length - codeDigits.length === 10) {
+        const local = digits.slice(codeDigits.length);
+        return { countryCode: code, localNumber: local, formatted: `${code}${local}` };
+      }
+    }
+  }
+
+  return {
+    countryCode: cleanCode && /^\+\d{1,4}$/.test(cleanCode) ? cleanCode : DEFAULT_PHONE_COUNTRY_CODE,
+    localNumber: digits,
+    formatted: `${cleanCode && /^\+\d{1,4}$/.test(cleanCode) ? cleanCode : DEFAULT_PHONE_COUNTRY_CODE}${digits}`,
+  };
+}
+
+export function validateStructuredPhone(
+  countryCode: string,
+  localNumber: string,
+  options?: { required?: boolean }
+):
+  | { ok: true; countryCode: string; localNumber: string; phone: string }
+  | { ok: false; error: string } {
+  const code = String(countryCode || '').trim();
+  const rawLocal = String(localNumber || '').trim();
+  const digits = rawLocal.replace(/\D/g, '');
+
+  if (!rawLocal && !digits) {
+    if (options?.required) {
+      return { ok: false, error: 'Phone number is required (10 digits).' };
+    }
+    return {
+      ok: true,
+      countryCode: /^\+\d{1,4}$/.test(code) ? code : DEFAULT_PHONE_COUNTRY_CODE,
+      localNumber: '',
+      phone: '',
+    };
+  }
+
+  if (!/^\+\d{1,4}$/.test(code)) {
+    return { ok: false, error: 'Select a valid country code (e.g. +91).' };
+  }
+  if (/\D/.test(rawLocal)) {
+    return { ok: false, error: 'Phone number must contain digits only.' };
+  }
+  if (digits.length !== 10) {
+    return { ok: false, error: 'Phone number must be exactly 10 digits.' };
+  }
+  return {
+    ok: true,
+    countryCode: code,
+    localNumber: digits,
+    phone: `${code}${digits}`,
+  };
+}
+
+export function isValidEmailAddress(email?: string | null): boolean {
+  const clean = String(email || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
 }
 
 export interface ShopProfile {

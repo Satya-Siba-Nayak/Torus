@@ -4,15 +4,16 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { topUpDemoDataOnAdapter, WIPE_TABLES_SQL } from './seed-data.js';
 import { SCHEMA_SQL, SEED_SQL } from './sql.js';
-import type {
-  DbAdapter,
-  ResetDemoOptions,
-  SqlBatchStatement,
-  SqlParam,
-  SqlRunResult,
-  StoreState,
-  TopUpDemoResult,
-  WipeAllOptions,
+import {
+  splitCustomerPhone,
+  type DbAdapter,
+  type ResetDemoOptions,
+  type SqlBatchStatement,
+  type SqlParam,
+  type SqlRunResult,
+  type StoreState,
+  type TopUpDemoResult,
+  type WipeAllOptions,
 } from './types.js';
 
 function loadSqlFile(filename: string, fallback: string): string {
@@ -138,6 +139,20 @@ export class SqliteAdapter implements DbAdapter {
       "ALTER TABLE skus ADD COLUMN hsn_code TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE khata_customers ADD COLUMN email TEXT NOT NULL DEFAULT ''",
       "ALTER TABLE khata_customers ADD COLUMN gstin TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE khata_customers ADD COLUMN phone_country_code TEXT NOT NULL DEFAULT '+91'",
+      "ALTER TABLE khata_customers ADD COLUMN phone_number TEXT NOT NULL DEFAULT ''",
+      `CREATE TABLE IF NOT EXISTS email_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        record_type TEXT NOT NULL,
+        record_id INTEGER NOT NULL,
+        customer_id INTEGER DEFAULT NULL REFERENCES khata_customers(id),
+        recipient_email TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        body TEXT NOT NULL,
+        delivery_mode TEXT NOT NULL DEFAULT 'demo_simulated',
+        status TEXT NOT NULL DEFAULT 'sent',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
       `CREATE TABLE IF NOT EXISTS shop_profile (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         shop_name TEXT NOT NULL DEFAULT 'Torus Retail Mart',
@@ -160,6 +175,35 @@ export class SqliteAdapter implements DbAdapter {
       } catch {
         // Column or table already exists
       }
+    }
+
+    try {
+      const rows = this.db
+        .prepare('SELECT id, phone, phone_country_code, phone_number FROM khata_customers')
+        .all() as Array<{
+          id: number;
+          phone?: string | null;
+          phone_country_code?: string | null;
+          phone_number?: string | null;
+        }>;
+      const upd = this.db.prepare(
+        'UPDATE khata_customers SET phone = ?, phone_country_code = ?, phone_number = ? WHERE id = ?'
+      );
+      for (const r of rows) {
+        const raw = String(r.phone || '').trim();
+        const curCode = String(r.phone_country_code || '').trim();
+        const curLocal = String(r.phone_number || '').trim();
+        if (!raw && !curLocal) continue;
+        const parsed = splitCustomerPhone(raw || `${curCode}${curLocal}`);
+        if (
+          parsed.formatted &&
+          (raw !== parsed.formatted || curCode !== parsed.countryCode || curLocal !== parsed.localNumber)
+        ) {
+          upd.run(parsed.formatted, parsed.countryCode, parsed.localNumber, r.id);
+        }
+      }
+    } catch {
+      // Ignore if khata_customers table does not exist yet
     }
   }
 
