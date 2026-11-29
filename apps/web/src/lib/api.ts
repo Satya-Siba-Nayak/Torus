@@ -545,6 +545,20 @@ export function readFridges(): Promise<{ ok: boolean; fridges: FridgeUnit[] }> {
   return apiFetch('/api/addons/fridges/read', { method: 'POST', body: '{}' });
 }
 
+export function enableBarcodePos(): Promise<{ ok: boolean; assigned: number }> {
+  return apiFetch('/api/addons/scanner/enable', { method: 'POST', body: '{}' });
+}
+
+export function updateSkuBarcode(
+  id: number,
+  barcode: string
+): Promise<{ ok: boolean; id: number; barcode: string }> {
+  return apiFetch(`/api/inventory/skus/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ barcode }),
+  });
+}
+
 export function checkoutScannedItems(payload: {
   items: Array<{ sku_id?: number; code?: string; qty: number }>;
   payment_mode: 'sale_cash' | 'sale_upi' | 'sale_khata';

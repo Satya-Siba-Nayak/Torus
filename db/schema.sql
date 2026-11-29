@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS skus (
   cost_price REAL NOT NULL,
   gst_rate REAL NOT NULL DEFAULT 5,
   hsn_code TEXT NOT NULL DEFAULT '',
+  barcode TEXT NOT NULL DEFAULT '',
   reorder_point REAL NOT NULL DEFAULT 5,
   reorder_qty REAL NOT NULL DEFAULT 12,
   default_shelf_life_days INTEGER NOT NULL DEFAULT 180,

@@ -10,9 +10,13 @@ import {
   extractInclusiveGst,
   resolveGstForProduct,
 } from '@torus/shared';
+import { BarcodeField } from '@/components/BarcodeField';
 import { PageSkeleton } from '@/components/PageSkeleton';
 import { useShop } from '@/components/ShopProvider';
-import { adjustInventoryStock, createProductSku } from '@/lib/api';
+import { useInstalledAddons } from '@/lib/addon-catalog';
+import { useBarcodeUiCopy } from '@/lib/barcode-i18n';
+import { adjustInventoryStock, createProductSku, updateSkuBarcode } from '@/lib/api';
+import type { SkuRecord } from '@torus/shared';
 
 type InventoryTab = 'all' | 'expiring' | 'low_stock' | 'expired_idle' | 'receipts' | 'moves';
 
@@ -27,6 +31,8 @@ export default function InventoryPage() {
     openScanner,
     setAddedStockPopup,
   } = useShop();
+  const barcodePosInstalled = useInstalledAddons().includes('scanner');
+  const barcodeCopy = useBarcodeUiCopy();
   const skus = dashboard?.skus ?? [];
   const suppliers = dashboard?.suppliers ?? [];
   const transactions = dashboard?.transactions ?? [];
@@ -36,6 +42,9 @@ export default function InventoryPage() {
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [expandedSkuId, setExpandedSkuId] = useState<number | null>(1);
+  const [editSku, setEditSku] = useState<SkuRecord | null>(null);
+  const [editBarcode, setEditBarcode] = useState('');
+  const [savingBarcode, setSavingBarcode] = useState(false);
 
   // Odoo New Product modal (with automatic CBIC GST 2.0 rate lookup)
   const [newProdOpen, setNewProdOpen] = useState(false);
@@ -554,8 +563,23 @@ export default function InventoryPage() {
 
                     {isExpanded && (
                       <div className="bg-[var(--bg-elevated)] px-3.5 py-2.5 pl-8 border-t border-[var(--border-hairline)] space-y-2">
-                        <div className="text-[10px] text-[var(--text-muted)]">
-                          HSN {sku.hsn_code} · {sku.supplier_name}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-[10px] text-[var(--text-muted)]">
+                            HSN {sku.hsn_code} · {sku.supplier_name}
+                            {barcodePosInstalled ? ` · ${sku.barcode || '—'}` : ''}
+                          </div>
+                          {barcodePosInstalled && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditSku(sku);
+                                setEditBarcode(sku.barcode || '');
+                              }}
+                              className="rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[10px] text-[var(--text-primary)] cursor-pointer"
+                            >
+                              {barcodeCopy.editProduct}
+                            </button>
+                          )}
                         </div>
                         {sku.batches.length === 0 ? (
                           <div className="text-xs text-rose-700 dark:text-rose-400">No active stock batches.</div>
@@ -718,6 +742,23 @@ export default function InventoryPage() {
                       {isExpanded && (
                         <tr className="bg-[var(--bg-elevated)]">
                           <td colSpan={6} className="px-4 py-3 pl-10">
+                            {barcodePosInstalled && (
+                              <div className="mb-3 flex items-center justify-between gap-3">
+                                <div className="font-mono text-[11px] text-[var(--text-secondary)]">
+                                  {barcodeCopy.barcode}: {sku.barcode || '—'}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditSku(sku);
+                                    setEditBarcode(sku.barcode || '');
+                                  }}
+                                  className="rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--text-primary)] cursor-pointer"
+                                >
+                                  {barcodeCopy.editProduct}
+                                </button>
+                              </div>
+                            )}
                             <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2">
                               FEFO Batch Queue (Earliest expiry sold first unless overridden)
                             </div>
@@ -775,6 +816,65 @@ export default function InventoryPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {editSku && barcodePosInstalled && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                {barcodeCopy.editProduct}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditSku(null)}
+                className="rounded-md p-1 text-[var(--text-secondary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form
+              className="space-y-3.5 p-5"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setSavingBarcode(true);
+                void updateSkuBarcode(editSku.id, editBarcode.trim())
+                  .then(async () => {
+                    await refreshDashboard();
+                    showToast(barcodeCopy.saved);
+                    setEditSku(null);
+                  })
+                  .catch((err) =>
+                    showToast(err instanceof Error ? err.message : 'Could not save barcode')
+                  )
+                  .finally(() => setSavingBarcode(false));
+              }}
+            >
+              <div className="text-xs text-[var(--text-secondary)]">{editSku.name}</div>
+              <BarcodeField
+                value={editBarcode}
+                onChange={setEditBarcode}
+                onUnavailable={showToast}
+              />
+              <div className="flex justify-end gap-2 border-t border-[var(--border-hairline)] pt-3">
+                <button
+                  type="button"
+                  onClick={() => setEditSku(null)}
+                  className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] cursor-pointer"
+                >
+                  {barcodeCopy.cancel}
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingBarcode}
+                  className="rounded-lg torus-btn-primary px-3.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {savingBarcode ? '...' : barcodeCopy.save}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

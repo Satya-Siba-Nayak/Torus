@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { DbAdapter } from '@torus/db';
-import { addDaysIso, resolveGstForProduct, roundMoney, roundQty } from '@torus/shared';
+import { addDaysIso, defaultSkuBarcode, resolveGstForProduct, roundMoney, roundQty } from '@torus/shared';
 import type { AppBindings, AppRouteContext } from './context.js';
 
 async function resolveOrCreateSupplierId(db: DbAdapter, preferredId?: number): Promise<number> {
@@ -82,6 +82,11 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
       ]
     );
 
+    await db.run('UPDATE skus SET barcode = ? WHERE id = ?', [
+      defaultSkuBarcode(res.lastInsertRowid),
+      res.lastInsertRowid,
+    ]);
+
     const openingQty = Number(body.opening_qty || 0);
     if (openingQty > 0) {
       const batchCode = `${skuCode.slice(0, 6)}-OPEN`;
@@ -104,7 +109,26 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
       name,
       gst_rate: gstRate,
       hsn_code: hsnCode,
+      barcode: defaultSkuBarcode(res.lastInsertRowid),
     });
+  });
+
+  router.patch('/api/inventory/skus/:id', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    const body = (await c.req.json().catch(() => ({}))) as { barcode?: string };
+    const sku = await db.get<{ id: number }>('SELECT id FROM skus WHERE id = ?', [id]);
+    if (!sku) return c.json({ error: 'Product not found.' }, 404);
+    const barcode = String(body.barcode ?? '').trim();
+    if (barcode) {
+      const clash = await db.get<{ id: number }>(
+        'SELECT id FROM skus WHERE barcode = ? AND id <> ?',
+        [barcode, id]
+      );
+      if (clash) return c.json({ error: 'That barcode is already assigned to another product.' }, 409);
+    }
+    await db.run('UPDATE skus SET barcode = ? WHERE id = ?', [barcode, id]);
+    return c.json({ ok: true, id, barcode: barcode || defaultSkuBarcode(id) });
   });
 
   router.post('/api/inventory/adjust', async (c) => {

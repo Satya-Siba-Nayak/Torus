@@ -128,7 +128,11 @@ export default function BarcodeScannerAddonPage() {
       if (!q) return null;
       // 1. Exact SKU code or EAN-13
       const exact = skus.find(
-        (s) => s.sku_code.toLowerCase() === q || skuEan13(s.id) === q || String(s.id) === q
+        (s) =>
+          s.sku_code.toLowerCase() === q ||
+          (s.barcode || '').toLowerCase() === q ||
+          skuEan13(s.id) === q ||
+          String(s.id) === q
       );
       if (exact) return exact;
       // 2. JSON QR payload {"sku_code":"..."} or {"id":1}
@@ -354,7 +358,7 @@ export default function BarcodeScannerAddonPage() {
       (s) =>
         s.name.toLowerCase().includes(q) ||
         s.sku_code.toLowerCase().includes(q) ||
-        skuEan13(s.id).includes(q)
+        (s.barcode || skuEan13(s.id)).includes(q)
     );
   }, [skus, shelfSearch]);
 
@@ -566,7 +570,7 @@ export default function BarcodeScannerAddonPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[380px] overflow-y-auto pr-1">
               {shelfSkus.map((sku) => {
-                const ean = skuEan13(sku.id);
+                const ean = sku.barcode || skuEan13(sku.id);
                 return (
                   <button
                     key={sku.id}

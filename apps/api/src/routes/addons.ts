@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import {
   addDaysIso,
+  defaultSkuBarcode,
   extractInclusiveGst,
   roundMoney,
   type BatchDeduction,
@@ -93,6 +94,17 @@ export function createAddonRoutes(ctx: AppRouteContext) {
     return c.json({ ok: true, fridges });
   });
 
+  router.post('/api/addons/scanner/enable', async (c) => {
+    const db = await ctx.getDb(c);
+    const rows = await db.all<{ id: number; barcode: string | null }>(
+      "SELECT id, barcode FROM skus WHERE barcode IS NULL OR TRIM(barcode) = ''"
+    );
+    for (const row of rows) {
+      await db.run('UPDATE skus SET barcode = ? WHERE id = ?', [defaultSkuBarcode(row.id), row.id]);
+    }
+    return c.json({ ok: true, assigned: rows.length });
+  });
+
   // --- QR & Barcode Scanner POS Auto-Billing Addon ---
   router.post('/api/addons/scanner/checkout', async (c) => {
     const db = await ctx.getDb(c);
@@ -135,6 +147,7 @@ export function createAddonRoutes(ctx: AppRouteContext) {
           const ean = `89010000${String(s.id).padStart(5, '0')}`;
           return (
             s.sku_code.toLowerCase() === cleanCode ||
+            String(s.barcode || '').trim().toLowerCase() === cleanCode ||
             ean === cleanCode ||
             s.name.toLowerCase().includes(cleanCode) ||
             s.hinglish_aliases.some((a) => a.toLowerCase() === cleanCode)
@@ -233,14 +246,30 @@ export function createAddonRoutes(ctx: AppRouteContext) {
     let invoice: InvoiceRecord | null = null;
     if (body.generate_gst_invoice !== false) {
       const invNo = `POS-2026-${Math.floor(1000 + Math.random() * 8999)}`;
+      const orderNo = `SO-POS-${Date.now().toString().slice(-8)}`;
       const isPaidNow = paymentMode !== 'sale_khata';
       const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
       const dueDate = addDaysIso(isPaidNow ? 0 : 7);
+      const orderRes = await db.run(
+        `INSERT INTO sales_orders (order_number, customer_id, customer_name, status, items_json, subtotal, tax_amount, total_amount, notes)
+         VALUES (?, ?, ?, 'invoiced', ?, ?, ?, ?, ?)`,
+        [
+          orderNo,
+          body.customer_id ?? null,
+          customerName || 'Walk-in Customer',
+          JSON.stringify(invoiceLines),
+          subtotal,
+          roundMoney(cgst + sgst),
+          total,
+          'Barcode POS checkout',
+        ]
+      );
       const invRes = await db.run(
         `INSERT INTO invoices (invoice_number, sales_order_id, customer_id, customer_name, status, items_json, subtotal, cgst_amount, sgst_amount, total_amount, amount_paid, due_date, paid_at)
-         VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           invNo,
+          orderRes.lastInsertRowid,
           body.customer_id ?? null,
           customerName || 'Walk-in Customer',
           isPaidNow ? 'paid' : 'posted',
@@ -257,7 +286,7 @@ export function createAddonRoutes(ctx: AppRouteContext) {
       invoice = {
         id: invRes.lastInsertRowid,
         invoice_number: invNo,
-        sales_order_id: null,
+        sales_order_id: orderRes.lastInsertRowid,
         customer_id: body.customer_id ?? null,
         customer_name: customerName || 'Walk-in Customer',
         status: isPaidNow ? 'paid' : 'posted',

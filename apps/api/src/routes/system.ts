@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import {
+  defaultSkuBarcode,
   parsePhoneParts,
   resolveGstForProduct,
   roundMoney,
@@ -365,6 +366,7 @@ export function createSystemRoutes(ctx: AppRouteContext) {
             ? Number(s.gst_rate)
             : gstMeta.gst_rate,
         hsn_code: hasCustomHsn ? String(s.hsn_code) : gstMeta.hsn_code,
+        barcode: String(s.barcode || '').trim() || defaultSkuBarcode(id),
         reorder_point: Number(s.reorder_point),
         reorder_qty: Number(s.reorder_qty),
         default_shelf_life_days: Number(s.default_shelf_life_days),

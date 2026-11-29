@@ -9,9 +9,12 @@ import {
   removeAddon,
   useInstalledAddons,
 } from '@/lib/addon-catalog';
+import { useShop } from '@/components/ShopProvider';
+import { enableBarcodePos } from '@/lib/api';
 
 export default function AddonMarketplacePage() {
   const installed = useInstalledAddons();
+  const { showToast, refreshDashboard } = useShop();
   const [selectedTag, setSelectedTag] = useState<string>('All');
 
   const tags = useMemo(() => {
@@ -133,7 +136,14 @@ export default function AddonMarketplacePage() {
                 <Link
                   href={addon.href}
                   onClick={() => {
-                    if (!added) installAddon(addon.id);
+                    if (!added) {
+                      installAddon(addon.id);
+                      if (addon.id === 'scanner') {
+                        void enableBarcodePos()
+                          .then(() => refreshDashboard())
+                          .catch(() => undefined);
+                      }
+                    }
                   }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
                 >
@@ -153,7 +163,16 @@ export default function AddonMarketplacePage() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => installAddon(addon.id)}
+                    onClick={() => {
+                      installAddon(addon.id);
+                      if (addon.id === 'scanner') {
+                        void enableBarcodePos()
+                          .then(() => refreshDashboard())
+                          .catch((err) =>
+                            showToast(err instanceof Error ? err.message : 'Could not assign barcodes')
+                          );
+                      }
+                    }}
                     className="torus-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold cursor-pointer"
                   >
                     <Plus className="h-3.5 w-3.5" />

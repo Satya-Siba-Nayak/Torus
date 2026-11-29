@@ -35,6 +35,7 @@ export interface SkuRecord {
   cost_price: number;
   gst_rate: number;
   hsn_code: string;
+  barcode: string;
   reorder_point: number;
   reorder_qty: number;
   default_shelf_life_days: number;
@@ -743,6 +744,11 @@ export function normalizeIndianUnit(
     isColloquial: false,
     amberFlag: `Unrecognized unit "${rawUnit}" defaulted to ${sku.base_unit}`,
   };
+}
+
+/** Stable 13-digit demo barcode for a product until a scanned code is saved. */
+export function defaultSkuBarcode(skuId: number): string {
+  return `89010000${String(Math.max(0, Math.trunc(skuId))).padStart(5, '0')}`;
 }
 
 export function roundQty(n: number): number {

@@ -6,6 +6,7 @@ import {
   addDaysIso,
   CATEGORY_SHELF_LIFE_DEFAULTS,
   normalizeIndianUnit,
+  defaultSkuBarcode,
   resolveGstForProduct,
   roundMoney,
   roundQty,
@@ -26,6 +27,7 @@ interface RawSkuRow {
   cost_price: number;
   gst_rate?: number | null;
   hsn_code?: string | null;
+  barcode?: string | null;
   reorder_point: number;
   reorder_qty: number;
   default_shelf_life_days: number;
@@ -118,6 +120,7 @@ async function fetchEnrichedInventory(db: DbAdapter): Promise<SkuRecord[]> {
         ? Number(s.gst_rate)
         : gstMeta.gst_rate,
       hsn_code: hasCustomHsn ? String(s.hsn_code) : gstMeta.hsn_code,
+      barcode: String(s.barcode || '').trim() || defaultSkuBarcode(s.id),
       reorder_point: Number(s.reorder_point),
       reorder_qty: Number(s.reorder_qty),
       default_shelf_life_days: Number(s.default_shelf_life_days),

@@ -411,6 +411,29 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   assert.ok(scanCheckoutJson.transaction.id > 0);
   assert.ok(scanCheckoutJson.invoice.invoice_number.startsWith('POS-2026-'));
   assert.equal(scanCheckoutJson.total_amount, scanCheckoutJson.transaction.total_amount);
+  assert.ok(scanCheckoutJson.invoice.sales_order_id > 0);
+  const afterPos = await (await app.request('/api/dashboard')).json();
+  assert.ok(afterPos.invoices.some((inv) => inv.id === scanCheckoutJson.invoice.id));
+  assert.ok(afterPos.salesOrders.some((order) => order.id === scanCheckoutJson.invoice.sales_order_id));
+  assert.ok(afterPos.transactions.some((tx) => tx.id === scanCheckoutJson.transaction.id));
+  const enableRes = await app.request('/api/addons/scanner/enable', { method: 'POST', body: '{}' });
+  assert.equal(enableRes.status, 200);
+  const patched = await app.request('/api/inventory/skus/1', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ barcode: '9900000000001' }),
+  });
+  assert.equal(patched.status, 200);
+  const byStored = await app.request('/api/addons/scanner/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items: [{ code: '9900000000001', qty: 1 }],
+      payment_mode: 'sale_cash',
+      generate_gst_invoice: true,
+    }),
+  });
+  assert.equal(byStored.status, 200);
 
   // 9. One-click Reset Demo Data
   const resetRes = await app.request('/api/demo/reset', { method: 'POST', body: '{}' });
@@ -1226,7 +1249,7 @@ test('D1Adapter caches schema verification across warm instances, supports wipe/
   const coldAdapter = new D1Adapter(mockD1);
   await coldAdapter.resetDemoData();
   const coldAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
-  assert.equal(coldAlterCount, 6);
+  assert.equal(coldAlterCount, 7);
 
   const countRow = await coldAdapter.get('SELECT COUNT(*) as cnt FROM skus');
   assert.equal(Number(countRow.cnt), 30);
@@ -1261,7 +1284,7 @@ test('D1Adapter caches schema verification across warm instances, supports wipe/
   executedSql.length = 0;
   await warmAdapter.resetDemoData();
   const resetAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
-  assert.equal(resetAlterCount, 6);
+  assert.equal(resetAlterCount, 7);
 
   rawDb.close();
 });
@@ -2134,7 +2157,7 @@ test('D1Adapter.ensureUpgrades rethrows unexpected DB errors instead of caching 
     alterCalls = 0;
     const adapter2 = new D1Adapter(mockD1);
     await adapter2.resetDemoData();
-    assert.equal(alterCalls, 6);
+    assert.equal(alterCalls, 7);
     assert.equal(Number((await adapter2.get('SELECT COUNT(*) as cnt FROM skus')).cnt), 30);
   } finally {
     rawDb.close();
