@@ -34,7 +34,7 @@ export function SalesActivityChart({
   onRangeChange: (days: 14 | 7) => void;
   onOpenDatabaseSettings?: () => void;
 }) {
-  const [hoveredIdx, setHoveredIdx] = useState<number>(rangeDays - 1);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [cursorNotePos, setCursorNotePos] = useState<{ x: number; y: number } | null>(null);
 
   const activitySeries = useMemo<ActivityDayPoint[]>(() => {
@@ -87,8 +87,9 @@ export function SalesActivityChart({
   const totalRangeRevenue = activitySeries.reduce((s, p) => s + p.salesAmount, 0);
   const totalRangeOrders = activitySeries.reduce((s, p) => s + p.orders, 0);
 
-  const activeHoverIdx = Math.min(hoveredIdx, Math.max(0, activitySeries.length - 1));
-  const hoveredPoint = activitySeries[activeHoverIdx] ?? activitySeries[0];
+  const activeHoverIdx =
+    hoveredIdx !== null ? Math.min(hoveredIdx, Math.max(0, activitySeries.length - 1)) : null;
+  const hoveredPoint = activeHoverIdx !== null ? (activitySeries[activeHoverIdx] ?? null) : null;
   const maxAmount = Math.max(500, ...activitySeries.map((p) => p.salesAmount));
   const maxOrders = Math.max(4, ...activitySeries.map((p) => p.orders));
 
@@ -177,7 +178,10 @@ export function SalesActivityChart({
         /* Interactive 100% Real DB Bar + Trend Line Chart */
         <div
           className="relative mt-6 h-[225px] select-none"
-          onMouseLeave={() => setCursorNotePos(null)}
+          onMouseLeave={() => {
+            setHoveredIdx(null);
+            setCursorNotePos(null);
+          }}
           onMouseMove={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             setCursorNotePos({
@@ -186,7 +190,7 @@ export function SalesActivityChart({
             });
           }}
         >
-          {hoveredPoint && (
+          {hoveredPoint && activeHoverIdx !== null && (
             <div
               className="torus-keep-dark pointer-events-none absolute z-20 w-[200px] rounded-xl border px-3 py-2.5 shadow-xl transition-all duration-75"
               style={
@@ -256,7 +260,6 @@ export function SalesActivityChart({
                   key={pt.isoDate}
                   className="cursor-pointer"
                   onMouseEnter={() => setHoveredIdx(idx)}
-                  onClick={() => setHoveredIdx(idx)}
                 >
                   <rect x={idx * slotW} y={16} width={slotW} height={154} fill="transparent" />
                   <rect
