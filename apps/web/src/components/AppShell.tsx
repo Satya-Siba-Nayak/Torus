@@ -29,6 +29,7 @@ import {
 import { ActionSpotlightModal } from '@/components/ActionSpotlightModal';
 import { FloatingAssistantWidget } from '@/components/FloatingAssistantWidget';
 import { GlassBoxDrawer } from '@/components/GlassBoxDrawer';
+import { TranslateButton, useLanguage } from '@/components/LanguageProvider';
 import { SettingsModal } from '@/components/SettingsModal';
 import { useShop } from '@/components/ShopProvider';
 import { useTheme } from '@/components/ThemeProvider';
@@ -56,6 +57,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const installedAddonIds = useInstalledAddons();
   const { theme, setTheme, toggleTheme } = useTheme();
+  const { copy: navCopy } = useLanguage();
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalledPwa, setIsInstalledPwa] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
@@ -86,7 +88,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     rawShopName.toLowerCase() !== 'torus' &&
     rawShopName.toLowerCase() !== 'torus retail mart';
   const brandTitle = hasCustomStoreName ? rawShopName : 'Torus';
-  const brandSubtitle = hasCustomStoreName ? 'by Torus' : 'Store OS';
+  const brandSubtitle = hasCustomStoreName ? navCopy.byTorus : navCopy.brandSubtitleDefault;
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -144,50 +146,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     dashboard?.invoices?.filter((i) => i.status !== 'paid').length ?? 0;
 
   const workspaceNav: NavItem[] = [
-    { href: '/', label: 'Overview', icon: LayoutDashboard },
-    { href: '/assistant', label: 'Assistant', icon: MessageSquare },
+    { href: '/', label: navCopy.navOverview, icon: LayoutDashboard },
+    { href: '/assistant', label: navCopy.navAssistant, icon: MessageSquare },
   ];
 
   const erpNav: NavItem[] = [
     {
       href: '/inventory',
-      label: 'Inventory',
+      label: navCopy.navInventory,
       icon: Boxes,
       badge: skus.length || undefined,
       alertDot: expiringCount > 0,
     },
     {
       href: '/crm',
-      label: 'CRM & Customers',
+      label: navCopy.navCrm,
       icon: Users,
       badge: customers.length || undefined,
     },
     {
       href: '/sales',
-      label: 'Sales Orders',
+      label: navCopy.navSales,
       icon: ShoppingBag,
       badge: ordersCount || undefined,
     },
     {
       href: '/invoicing',
-      label: 'Invoicing',
+      label: navCopy.navInvoicing,
       icon: FileSpreadsheet,
       badge: unpaidInvoices || undefined,
       alertDot: unpaidInvoices > 0,
     },
-    { href: '/ledger', label: 'Transactions', icon: ReceiptText },
+    { href: '/ledger', label: navCopy.navTransactions, icon: ReceiptText },
   ];
 
   const supplyNav: NavItem[] = [
-    { href: '/bills', label: 'Bill Scanner', icon: FileScan },
+    { href: '/bills', label: navCopy.navBillScanner, icon: FileScan },
     {
       href: '/restock',
-      label: 'Suppliers',
+      label: navCopy.navSuppliers,
       icon: Truck,
       badge: lowStockCount || undefined,
     },
-    { href: '/topology', label: 'MCP Topology', icon: Network },
-    { href: '/addons', label: 'Marketplace', icon: Store },
+    { href: '/topology', label: navCopy.navMcpTopology, icon: Network },
+    { href: '/addons', label: navCopy.navMarketplace, icon: Store },
   ];
 
   const installedNav: NavItem[] = ADDON_CATALOG.filter((addon) =>
@@ -281,12 +283,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-hairline)]">
-      {/* Dynamic Store Brand */}
-      <div className="flex items-center justify-between px-4 min-h-[60px] py-2.5 border-b border-[var(--border-hairline)]">
+      {/* Dynamic Store Brand + Translate Button */}
+      <div className="flex items-center justify-between gap-2 px-4 min-h-[60px] py-2.5 border-b border-[var(--border-hairline)]">
         <Link
           href="/"
           onClick={() => setMobileNavOpen(false)}
-          className="flex items-center gap-2.5 min-w-0"
+          className="flex items-center gap-2.5 min-w-0 flex-1"
         >
           <TorusMarkBadge size="sm" />
           <div className="min-w-0 leading-tight">
@@ -298,35 +300,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
         </Link>
-        <button
-          type="button"
-          onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden rounded-lg p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-          aria-label="Close navigation"
-        >
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <TranslateButton compact />
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="lg:hidden rounded-lg p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            aria-label="Close navigation"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         <div>
           <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-            Workspace
+            {navCopy.sectionWorkspace}
           </div>
           {renderNavList(workspaceNav)}
         </div>
 
         <div>
           <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-            Commerce &amp; ERP
+            {navCopy.sectionErp}
           </div>
           {renderNavList(erpNav)}
         </div>
 
         <div>
           <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-            Supply &amp; System
+            {navCopy.sectionSupply}
           </div>
           {renderNavList(supplyNav)}
         </div>
@@ -334,7 +339,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {installedNav.length > 0 && (
           <div>
             <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-              Installed
+              {navCopy.sectionInstalled}
             </div>
             {renderNavList(installedNav)}
           </div>
@@ -468,17 +473,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <Link href="/" className="flex items-center justify-center gap-2 min-w-0 px-2">
-            <TorusMarkBadge size="sm" />
-            <div className="text-left leading-tight min-w-0">
-              <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
-                {brandTitle}
+          <div className="flex items-center gap-1.5 min-w-0 px-1">
+            <Link href="/" className="flex items-center justify-center gap-2 min-w-0">
+              <TorusMarkBadge size="sm" />
+              <div className="text-left leading-tight min-w-0">
+                <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
+                  {brandTitle}
+                </div>
+                {hasCustomStoreName && (
+                  <div className="text-[9px] font-medium text-[var(--text-muted)]">
+                    {navCopy.byTorus}
+                  </div>
+                )}
               </div>
-              {hasCustomStoreName && (
-                <div className="text-[9px] font-medium text-[var(--text-muted)]">by Torus</div>
-              )}
-            </div>
-          </Link>
+            </Link>
+            <TranslateButton compact />
+          </div>
           <div className="flex items-center gap-1.5">
             <button
               type="button"

@@ -35,7 +35,8 @@ export async function transcribeWithSarvamDictate(
   audioBase64: string,
   mimeType: string,
   vocabularyTerms: string[],
-  apiKeyOrKeys: string | string[]
+  apiKeyOrKeys: string | string[],
+  languageCode: 'en-IN' | 'hi-IN' | 'mr-IN' = 'hi-IN'
 ): Promise<SarvamSttResult> {
   const rotated = getRotatedKeyOrder(parseKeyPool(apiKeyOrKeys));
   if (rotated.length === 0) {
@@ -72,7 +73,7 @@ export async function transcribeWithSarvamDictate(
       const form = new FormData();
       form.append('file', blob, `voice-command.${ext}`);
       form.append('model', model);
-      form.append('language_code', 'hi-IN');
+      form.append('language_code', languageCode);
       form.append('mode', 'translit');
       if (includePrompt && uniqueTerms.length > 0) {
         form.append('prompt', uniqueTerms.join(', '));
@@ -131,7 +132,8 @@ export async function transcribeWithSarvamDictate(
  */
 export async function synthesizeWithBulbulV4Flash(
   text: string,
-  apiKeyOrKeys: string | string[]
+  apiKeyOrKeys: string | string[],
+  languageCode: 'en-IN' | 'hi-IN' | 'mr-IN' = 'hi-IN'
 ): Promise<SarvamTtsResult> {
   const rotated = getRotatedKeyOrder(parseKeyPool(apiKeyOrKeys));
   if (rotated.length === 0) {
@@ -144,7 +146,7 @@ export async function synthesizeWithBulbulV4Flash(
 
   const payload = {
     inputs: [text.slice(0, 480)],
-    target_language_code: 'hi-IN',
+    target_language_code: languageCode,
     speaker: 'anushka',
     model: 'bulbul:v4-flash',
     pace: 1.05,

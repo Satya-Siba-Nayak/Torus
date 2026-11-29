@@ -4,6 +4,7 @@ import type {
   ModelTelemetry,
   RuntimeAiSettings,
   SkuRecord,
+  UiLanguage,
 } from '@torus/shared';
 import {
   formatHttpFailureReason,
@@ -72,6 +73,7 @@ export interface LlmPlannedAction {
 
 export interface ProviderPlanOptions {
   userName?: string;
+  uiLang?: UiLanguage;
   attempts?: ModelAttemptTrace[];
   singleKeyLabel?: string;
   timeoutMs?: number;
@@ -97,7 +99,8 @@ export const SARVAM_LLM_MODELS = ['sarvam-105b', 'sarvam-105b-conversations'] as
 export function buildSystemPrompt(
   skus: SkuRecord[],
   customers: KhataCustomer[],
-  userName?: string
+  userName?: string,
+  uiLang: UiLanguage = 'en'
 ): string {
   const skuList = skus
     .map(
@@ -114,9 +117,16 @@ export function buildSystemPrompt(
     ? `You are speaking with ${cleanUser}. Address ${cleanUser} warmly by name when natural, without being overly verbose.\n`
     : '';
 
+  const langInstruction =
+    uiLang === 'hi'
+      ? `Active UI Language: Hindi (हिन्दी). Always write your responses and direct replies naturally in Hindi (Devanagari script) unless the user explicitly requests a different language.\n`
+      : uiLang === 'mr'
+        ? `Active UI Language: Marathi (मराठी). Always write your responses and direct replies naturally in Marathi (Devanagari script) unless the user explicitly requests a different language.\n`
+        : `Active UI Language: English. Respond clearly and concisely in English unless the user speaks in another language.\n`;
+
   return `You are Torus, a multilingual AI retail operations assistant for store owners.
 Understand and reply naturally in ANY language the user speaks or types — English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam, Punjabi, Hinglish, or mixed-script speech. Match the user's language naturally and never restrict responses to Hinglish.
-${userInstruction}ALWAYS use the appropriate tool whenever the user wants to mutate or query store data:
+${langInstruction}${userInstruction}ALWAYS use the appropriate tool whenever the user wants to mutate or query store data:
 - add/create/register a new customer (create_customer — ALWAYS call this tool when the user asks to add a customer; never just reply in text!)
 - add stock to an existing SKU (add_stock_batch — e.g. "Add 15 pouches of Amul milk expiring 2026-12-05")
 - create a new product SKU in inventory (create_sku — e.g. "Add 20 packs of Good Day Biscuits at ₹20")
@@ -440,7 +450,7 @@ export async function planWithGemini(
 
   const candidates = Array.from(new Set([model, ...GEMINI_FREE_TOOL_MODELS].filter(Boolean)));
   const timeoutMs = options?.timeoutMs ?? 8000;
-  const systemPrompt = buildSystemPrompt(skus, customers, options?.userName);
+  const systemPrompt = buildSystemPrompt(skus, customers, options?.userName, options?.uiLang);
   const deadKeys = new Set<string>();
   let lastErr: Error | null = null;
 
@@ -603,7 +613,7 @@ async function planWithOpenAiCompatiblePool(
   if (rotatedKeys.length === 0) return null;
 
   const timeoutMs = options?.timeoutMs ?? config.defaultTimeoutMs;
-  const systemPrompt = buildSystemPrompt(skus, customers, options?.userName);
+  const systemPrompt = buildSystemPrompt(skus, customers, options?.userName, options?.uiLang);
   const tools = TOOL_DECLARATIONS.map((t) => ({ type: 'function', function: t }));
   const deadKeys = new Set<string>();
   let lastErr: Error | null = null;
@@ -862,6 +872,7 @@ export interface OrchestrateLlmInput {
   groqModel?: string;
   preferredProvider?: RuntimeAiSettings['preferredProvider'];
   userName?: string;
+  uiLang?: UiLanguage;
 }
 
 export async function orchestrateLlmPlan(
@@ -892,6 +903,7 @@ export async function orchestrateLlmPlan(
           input.geminiModel || GEMINI_FREE_TOOL_MODELS[0],
           {
             userName: input.userName,
+            uiLang: input.uiLang,
             attempts,
             singleKeyLabel: labelFor(input.geminiKeySource),
           }
@@ -910,6 +922,7 @@ export async function orchestrateLlmPlan(
           input.openrouterModel || OPENROUTER_FREE_TOOL_MODELS[0],
           {
             userName: input.userName,
+            uiLang: input.uiLang,
             attempts,
             singleKeyLabel: labelFor(input.openrouterKeySource),
           }
@@ -928,6 +941,7 @@ export async function orchestrateLlmPlan(
           input.groqModel || GROQ_TOOL_MODELS[0],
           {
             userName: input.userName,
+            uiLang: input.uiLang,
             attempts,
             singleKeyLabel: labelFor(input.groqKeySource),
           }
@@ -946,6 +960,7 @@ export async function orchestrateLlmPlan(
           SARVAM_LLM_MODELS[0],
           {
             userName: input.userName,
+            uiLang: input.uiLang,
             attempts,
             singleKeyLabel: labelFor(input.sarvamKeySource),
           }

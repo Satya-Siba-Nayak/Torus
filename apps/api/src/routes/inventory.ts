@@ -120,53 +120,6 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
     });
   });
 
-  router.patch('/api/inventory/skus/:id', async (c) => {
-    const db = await ctx.getDb(c);
-    const id = Number(c.req.param('id'));
-    const body = (await c.req.json().catch(() => ({}))) as {
-      barcode?: string;
-      fridge_id?: number | null;
-    };
-    const sku = await db.get<{ id: number; name: string; category: string }>(
-      'SELECT id, name, category FROM skus WHERE id = ?',
-      [id]
-    );
-    if (!sku) return c.json({ error: 'Product not found.' }, 404);
-    let barcode: string | undefined;
-    if (body.barcode !== undefined) {
-      barcode = String(body.barcode).trim();
-      if (barcode) {
-        const clash = await db.get<{ id: number }>(
-          'SELECT id FROM skus WHERE barcode = ? AND id <> ?',
-          [barcode, id]
-        );
-        if (clash) return c.json({ error: 'That barcode is already assigned to another product.' }, 409);
-      }
-      await db.run('UPDATE skus SET barcode = ? WHERE id = ?', [barcode, id]);
-    }
-    let fridgeId: number | null | undefined;
-    if (body.fridge_id !== undefined) {
-      if (!isColdChainProduct(sku.category, sku.name)) {
-        return c.json({ error: 'Only cold-chain products can be assigned to a fridge.' }, 400);
-      }
-      fridgeId = body.fridge_id === null ? null : Number(body.fridge_id);
-      if (fridgeId !== null) {
-        if (!Number.isFinite(fridgeId) || fridgeId <= 0) {
-          return c.json({ error: 'Choose a fridge.' }, 400);
-        }
-        const fridge = await db.get<{ id: number }>('SELECT id FROM fridges WHERE id = ?', [fridgeId]);
-        if (!fridge) return c.json({ error: 'Fridge not found.' }, 404);
-      }
-      await db.run('UPDATE skus SET fridge_id = ? WHERE id = ?', [fridgeId, id]);
-    }
-    return c.json({
-      ok: true,
-      id,
-      barcode: barcode === undefined ? undefined : barcode || defaultSkuBarcode(id),
-      fridge_id: fridgeId === undefined ? undefined : fridgeId,
-    });
-  });
-
   router.post('/api/inventory/adjust', async (c) => {
     const db = await ctx.getDb(c);
     const body = (await c.req.json().catch(() => ({}))) as {
@@ -285,7 +238,46 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
       hsn_code?: string;
       reorder_point?: number;
       base_unit?: string;
+      barcode?: string;
+      fridge_id?: number | null;
     };
+
+    let barcode: string | undefined;
+    if (body.barcode !== undefined) {
+      barcode = String(body.barcode).trim();
+      if (barcode) {
+        const clash = await db.get<{ id: number }>(
+          'SELECT id FROM skus WHERE barcode = ? AND id <> ?',
+          [barcode, id]
+        );
+        if (clash) {
+          return c.json({ error: 'That barcode is already assigned to another product.' }, 409);
+        }
+      }
+    }
+
+    let fridgeId: number | null | undefined;
+    if (body.fridge_id !== undefined) {
+      const catForColdCheck =
+        body.category !== undefined && String(body.category).trim()
+          ? String(body.category).trim()
+          : String(existing.category);
+      const nameForColdCheck =
+        body.name !== undefined && String(body.name).trim()
+          ? String(body.name).trim()
+          : String(existing.name);
+      if (!isColdChainProduct(catForColdCheck, nameForColdCheck)) {
+        return c.json({ error: 'Only cold-chain products can be assigned to a fridge.' }, 400);
+      }
+      fridgeId = body.fridge_id === null ? null : Number(body.fridge_id);
+      if (fridgeId !== null) {
+        if (!Number.isFinite(fridgeId) || fridgeId <= 0) {
+          return c.json({ error: 'Choose a fridge.' }, 400);
+        }
+        const fridge = await db.get<{ id: number }>('SELECT id FROM fridges WHERE id = ?', [fridgeId]);
+        if (!fridge) return c.json({ error: 'Fridge not found.' }, 404);
+      }
+    }
 
     const nextName =
       body.name !== undefined && String(body.name).trim()
@@ -365,9 +357,19 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
       ]
     );
 
+    if (barcode !== undefined) {
+      await db.run('UPDATE skus SET barcode = ? WHERE id = ?', [barcode, id]);
+    }
+    if (fridgeId !== undefined) {
+      await db.run('UPDATE skus SET fridge_id = ? WHERE id = ?', [fridgeId, id]);
+    }
+
     const updated = await db.get<Record<string, unknown>>('SELECT * FROM skus WHERE id = ?', [id]);
     return c.json({
       ok: true,
+      id,
+      barcode: barcode === undefined ? undefined : barcode || defaultSkuBarcode(id),
+      fridge_id: fridgeId === undefined ? undefined : fridgeId,
       sku: updated,
       summary: `Updated SKU ${nextName}`,
     });

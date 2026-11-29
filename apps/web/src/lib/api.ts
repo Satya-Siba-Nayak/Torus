@@ -20,6 +20,8 @@ import type {
   VoiceCommandResponse,
 } from '@torus/shared';
 
+import { uiLanguageToBcp47 } from '@torus/shared';
+import { loadMcpUiLang } from '@/lib/mcp-trace-i18n';
 import { loadLocalUserName } from '@/lib/user-prefs';
 
 export interface SampleBillMeta {
@@ -87,6 +89,7 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
   if (keys.preferredProvider) headers['x-preferred-provider'] = keys.preferredProvider;
   const userName = loadLocalUserName();
   if (userName) headers['x-user-name'] = encodeURIComponent(userName);
+  headers['x-ui-lang'] = loadMcpUiLang();
   return headers;
 }
 
@@ -769,12 +772,14 @@ export function speakText(
   if ('speechSynthesis' in window) {
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
+    const activeBcp47 = uiLanguageToBcp47(loadMcpUiLang());
     const voices = window.speechSynthesis.getVoices();
     const indianVoice =
+      voices.find((v) => v.lang.toLowerCase().includes(activeBcp47.toLowerCase())) ||
       voices.find((v) => v.lang.toLowerCase().includes('hi-in')) ||
       voices.find((v) => v.lang.toLowerCase().includes('en-in'));
     if (indianVoice) utter.voice = indianVoice;
-    utter.lang = indianVoice?.lang || 'en-IN';
+    utter.lang = indianVoice?.lang || activeBcp47;
     utter.rate = 1.03;
     utter.onend = () => onEnd?.();
     utter.onerror = () => onEnd?.();

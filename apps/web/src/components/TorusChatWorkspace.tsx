@@ -28,6 +28,7 @@ import type {
   VoiceCommandResponse,
 } from '@torus/shared';
 import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
+import { useLanguage } from '@/components/LanguageProvider';
 import { useShop, type ChatMessage } from '@/components/ShopProvider';
 import { TorusMarkBadge } from '@/components/TorusLogo';
 import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
@@ -704,6 +705,7 @@ export function TorusChatWorkspace() {
     }
   };
   const [voicePrefs] = useVoicePrefs();
+  const { speechLang: uiSpeechLang } = useLanguage();
   const [micNote, setMicNote] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -884,7 +886,7 @@ export function TorusChatWorkspace() {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const rec = new (SpeechRec as any)();
-      rec.lang = voicePrefs.speechLang || 'hi-IN';
+      rec.lang = uiSpeechLang || voicePrefs.speechLang || 'hi-IN';
       rec.continuous = true;
       rec.interimResults = true;
       rec.maxAlternatives = 1;

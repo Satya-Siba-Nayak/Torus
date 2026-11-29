@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
+import { useLanguage } from '@/components/LanguageProvider';
 import { useShop } from '@/components/ShopProvider';
 import {
   formatDurationClock,
@@ -24,6 +25,7 @@ export function FloatingAssistantWidget() {
   const { aiStatus, busy, messages, sendChatCommand, sendAudioCommand, showToast, openScanner } =
     useShop();
   const [voicePrefs] = useVoicePrefs();
+  const { speechLang } = useLanguage();
 
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -185,7 +187,7 @@ export function FloatingAssistantWidget() {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const rec = new (SpeechRec as any)();
-      rec.lang = voicePrefs.speechLang || 'hi-IN';
+      rec.lang = speechLang || voicePrefs.speechLang || 'hi-IN';
       rec.continuous = true;
       rec.interimResults = true;
       recognitionRef.current = rec;
@@ -224,7 +226,7 @@ export function FloatingAssistantWidget() {
       startingRef.current = false;
       setListening(false);
     }
-  }, [listening, busy, aiStatus.hasSarvamKey, cleanupAudio, sendAudioCommand, sendChatCommand, showToast]);
+  }, [listening, busy, aiStatus.hasSarvamKey, speechLang, voicePrefs.speechLang, cleanupAudio, sendAudioCommand, sendChatCommand, showToast]);
 
   // Global keyboard shortcut active on every non-assistant page
   useGlobalVoiceShortcut({

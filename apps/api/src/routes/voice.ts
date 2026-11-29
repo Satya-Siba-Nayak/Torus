@@ -1,8 +1,10 @@
 import { Hono } from 'hono';
 import {
   extractInclusiveGst,
+  normalizeUiLanguage,
   resolveGstForProduct,
   roundMoney,
+  uiLanguageToBcp47,
   type BatchDeduction,
   type ConfidenceFlag,
   type KhataCustomer,
@@ -43,7 +45,10 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
       audioBase64?: string;
       mimeType?: string;
       userName?: string;
+      language?: string;
     };
+    const uiLang = body.language ? normalizeUiLanguage(body.language) : settings.uiLang;
+    const bcp47Lang = uiLanguageToBcp47(uiLang);
 
     const [invCatalog, khataCatalog] = await Promise.all([
       mcp.callTool<{ skus: SkuRecord[] }>('inventory_mcp', 'list_inventory', {}, { traceId, mode: aiStatus.mode }),
@@ -73,7 +78,8 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
           body.audioBase64,
           body.mimeType || 'audio/webm',
           vocab,
-          settings.sarvamKeys
+          settings.sarvamKeys,
+          bcp47Lang
         );
         transcript = stt.transcript;
         sttPrefix = `Sarvam Dictate (${stt.vocabularyInjectedCount} vocab)`;
@@ -107,6 +113,7 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
       groqModel: settings.groqModel,
       preferredProvider: settings.preferredProvider,
       userName: effectiveUserName,
+      uiLang,
     });
 
     const detStart = performance.now();
@@ -163,11 +170,27 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
       return respond({
         intent: 'undo',
         headline: undoRes.data.undone
-          ? `Entry #${undoRes.data.transaction_id} Rolled Back`
-          : 'Nothing to Undo',
+          ? uiLang === 'hi'
+            ? `प्रविष्टि #${undoRes.data.transaction_id} पूर्ववत हुई`
+            : uiLang === 'mr'
+              ? `नोंद #${undoRes.data.transaction_id} पूर्ववत झाली`
+              : `Entry #${undoRes.data.transaction_id} Rolled Back`
+          : uiLang === 'hi'
+            ? 'पूर्ववत करने के लिए कुछ नहीं'
+            : uiLang === 'mr'
+              ? 'पूर्ववत करण्यासाठी काहीही नाही'
+              : 'Nothing to Undo',
         spokenReply: undoRes.data.undone
-          ? `Last entry undo kar diya gaya hai. ${undoRes.data.reverted_summary || ''} wapas restore ho gaya.`
-          : 'Koi bhi active entry undo karne ke liye nahi mili.',
+          ? uiLang === 'hi'
+            ? `अंतिम प्रविष्टि पूर्ववत कर दी गई है। ${undoRes.data.reverted_summary || ''} वापस बहाल हो गया।`
+            : uiLang === 'mr'
+              ? `शेवटची नोंद पूर्ववत करण्यात आली आहे. ${undoRes.data.reverted_summary || ''} पुन्हा पूर्वस्थितीत आले.`
+              : `Last entry has been undone. ${undoRes.data.reverted_summary || ''} was restored.`
+          : uiLang === 'hi'
+            ? 'पूर्ववत करने के लिए कोई सक्रिय प्रविष्टि नहीं मिली।'
+            : uiLang === 'mr'
+              ? 'पूर्ववत करण्यासाठी कोणतीही सक्रिय नोंद आढळली नाही.'
+              : 'No active entry found to undo.',
         confirmationCard: {
           title: undoRes.data.undone ? 'Undo Complete — Stock & Khata Restored' : 'No Active Entry Found',
           subtitle: undoRes.data.reverted_summary || 'All previous transactions are already reverted.',
@@ -184,13 +207,19 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
         mcp,
         traceId,
         modeUsed,
-        settings.sarvamKeys
+        settings.sarvamKeys,
+        uiLang
       );
       traces.push(...bTraces);
 
       return respond({
         intent: 'briefing',
-        headline: 'Morning Galla Briefing Ready',
+        headline:
+          uiLang === 'hi'
+            ? 'दैनिक स्टोर ब्रीफिंग तैयार'
+            : uiLang === 'mr'
+              ? 'दैनिक स्टोअर माहिती तयार'
+              : 'Morning Galla Briefing Ready',
         spokenReply: briefing.spoken_script,
         briefing,
       });
@@ -209,11 +238,24 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
 
       return respond({
         intent: 'restock',
-        headline: `${groups.length} Supplier WhatsApp Order(s) Ready`,
+        headline:
+          uiLang === 'hi'
+            ? `${groups.length} सप्लायर WhatsApp ऑर्डर तैयार`
+            : uiLang === 'mr'
+              ? `${groups.length} पुरवठादार WhatsApp ऑर्डर तयार`
+              : `${groups.length} Supplier WhatsApp Order(s) Ready`,
         spokenReply:
           groups.length > 0
-            ? `${groups.length} suppliers ke liye WhatsApp restock messages taiyaar hain: ${groups.map((g) => g.supplier_name).join(', ')}.`
-            : 'Abhi koi bhi item low stock mein nahi hai.',
+            ? uiLang === 'hi'
+              ? `${groups.length} सप्लायर के लिए WhatsApp रीस्टॉक संदेश तैयार हैं: ${groups.map((g) => g.supplier_name).join(', ')}।`
+              : uiLang === 'mr'
+                ? `${groups.length} पुरवठादारांसाठी WhatsApp रीस्टॉक संदेश तयार आहेत: ${groups.map((g) => g.supplier_name).join(', ')}.`
+                : `WhatsApp restock orders are ready for ${groups.length} supplier(s): ${groups.map((g) => g.supplier_name).join(', ')}.`
+            : uiLang === 'hi'
+              ? 'अभी कोई भी आइटम कम स्टॉक में नहीं है।'
+              : uiLang === 'mr'
+                ? 'सध्या कोणतीही वस्तू कमी स्टॉकमध्ये नाही.'
+                : 'No items are currently below reorder threshold.',
         restockGroups: groups,
       });
     }
@@ -296,8 +338,18 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
 
       return respond({
         intent: 'khata_payment',
-        headline: `₹${payRes.data.amount_paid} Received from ${payRes.data.customer.name}`,
-        spokenReply: `${payRes.data.customer.name} ke khate mein ₹${payRes.data.amount_paid} jama ho gaye. Naya baaki ₹${payRes.data.new_balance} hai.`,
+        headline:
+          uiLang === 'hi'
+            ? `${payRes.data.customer.name} से ₹${payRes.data.amount_paid} प्राप्त हुए`
+            : uiLang === 'mr'
+              ? `${payRes.data.customer.name} कडून ₹${payRes.data.amount_paid} प्राप्त झाले`
+              : `₹${payRes.data.amount_paid} Received from ${payRes.data.customer.name}`,
+        spokenReply:
+          uiLang === 'hi'
+            ? `${payRes.data.customer.name} के खाते में ₹${payRes.data.amount_paid} जमा हो गए। नया बकाया ₹${payRes.data.new_balance} है।`
+            : uiLang === 'mr'
+              ? `${payRes.data.customer.name} यांच्या खात्यात ₹${payRes.data.amount_paid} जमा झाले. नवीन बाकी ₹${payRes.data.new_balance} आहे.`
+              : `Recorded ₹${payRes.data.amount_paid} payment for ${payRes.data.customer.name}. New Khata balance is ₹${payRes.data.new_balance}.`,
         confirmationCard: {
           title: `Khata Payment Recorded — ${payRes.data.customer.name}`,
           subtitle: `New Khata Balance: ₹${payRes.data.new_balance}`,
@@ -879,8 +931,18 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
 
       return respond({
         intent: 'sale',
-        headline: `₹${tx.total_amount} Billed (${paymentLabel})`,
-        spokenReply: `Done! ${summary}. Total ₹${tx.total_amount}. Galat ho toh "last entry undo kar do" bolein.`,
+        headline:
+          uiLang === 'hi'
+            ? `₹${tx.total_amount} बिल दर्ज (${paymentLabel})`
+            : uiLang === 'mr'
+              ? `₹${tx.total_amount} बिल नोंदवले (${paymentLabel})`
+              : `₹${tx.total_amount} Billed (${paymentLabel})`,
+        spokenReply:
+          uiLang === 'hi'
+            ? `हो गया! ${summary}। कुल ₹${tx.total_amount}। गलती होने पर "last entry undo kar do" बोलें।`
+            : uiLang === 'mr'
+              ? `झाले! ${summary}. एकूण ₹${tx.total_amount}. चूक झाल्यास "last entry undo kar do" म्हणा.`
+              : `Done! ${summary}. Total ₹${tx.total_amount}. Say "undo last entry" if anything needs correction.`,
         transaction: tx,
         confirmationCard: {
           title: `₹${tx.total_amount} · ${paymentLabel}`,
@@ -900,9 +962,18 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
 
     return respond({
       intent: 'unknown',
-      headline: 'Could Not Match Command',
+      headline:
+        uiLang === 'hi'
+          ? 'कमांड समझ नहीं आया'
+          : uiLang === 'mr'
+            ? 'कमांड समजले नाही'
+            : 'Could Not Match Command',
       spokenReply:
-        'I did not match a specific action. You can ask about any customer history (e.g. "What did Patel Bhai buy?"), check stock ("Check Amul milk stock"), log a sale, undo the last entry, or ask for the daily briefing.',
+        uiLang === 'hi'
+          ? 'मैं इस निर्देश को समझ नहीं पाया। आप किसी ग्राहक का खाता पूछ सकते हैं, स्टॉक जाँच सकते हैं, बिक्री दर्ज कर सकते हैं, या सुबह की ब्रीफिंग माँग सकते हैं।'
+          : uiLang === 'mr'
+            ? 'मला हा आदेश समजला नाही. तुम्ही ग्राहकाचे खाते विचारू शकता, स्टॉक तपासू शकता, विक्री नोंदवू शकता किंवा सकाळची माहिती मागू शकता.'
+            : 'I did not match a specific action. You can ask about any customer history (e.g. "What did Patel Bhai buy?"), check stock ("Check Amul milk stock"), log a sale, undo the last entry, or ask for the daily briefing.',
     });
   });
 
@@ -931,19 +1002,30 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
     const mcp = ctx.getMcp(db);
     const traceId = `brief_${Date.now()}`;
 
-    const result = await buildMorningBriefing(mcp, traceId, aiStatus.mode, settings.sarvamKeys);
+    const result = await buildMorningBriefing(
+      mcp,
+      traceId,
+      aiStatus.mode,
+      settings.sarvamKeys,
+      settings.uiLang
+    );
     return c.json(result);
   });
 
   // --- TTS Endpoint ---
   router.post('/api/voice/tts', async (c) => {
     const settings = ctx.getSettings(c);
-    const body = (await c.req.json().catch(() => ({}))) as { text?: string };
+    const body = (await c.req.json().catch(() => ({}))) as { text?: string; language?: string };
     const text = (body.text || '').trim();
     if (!text) return c.json({ error: 'Missing text' }, 400);
+    const uiLang = body.language ? normalizeUiLanguage(body.language) : settings.uiLang;
 
     if (settings.sarvamKeys.length > 0) {
-      const tts = await synthesizeWithBulbulV4Flash(text, settings.sarvamKeys);
+      const tts = await synthesizeWithBulbulV4Flash(
+        text,
+        settings.sarvamKeys,
+        uiLanguageToBcp47(uiLang)
+      );
       return c.json(tts);
     }
     return c.json({

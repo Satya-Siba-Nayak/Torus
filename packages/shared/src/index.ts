@@ -1,5 +1,42 @@
 export type McpServerName = 'inventory_mcp' | 'billing_khata_mcp' | 'restock_mcp';
 
+export type UiLanguage = 'en' | 'hi' | 'mr';
+
+export function normalizeUiLanguage(raw?: string | null): UiLanguage {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean === 'hi' || clean.startsWith('hi-') || clean.startsWith('hi_') || clean === 'hindi') {
+    return 'hi';
+  }
+  if (clean === 'mr' || clean.startsWith('mr-') || clean.startsWith('mr_') || clean === 'marathi') {
+    return 'mr';
+  }
+  return 'en';
+}
+
+export function detectDeviceUiLanguage(
+  deviceLanguages?: readonly string[] | string | null
+): UiLanguage {
+  const list = Array.isArray(deviceLanguages)
+    ? deviceLanguages
+    : typeof deviceLanguages === 'string'
+      ? [deviceLanguages]
+      : [];
+  for (const tag of list) {
+    const clean = String(tag || '').trim().toLowerCase();
+    if (!clean) continue;
+    if (clean === 'hi' || clean.startsWith('hi-') || clean.startsWith('hi_')) return 'hi';
+    if (clean === 'mr' || clean.startsWith('mr-') || clean.startsWith('mr_')) return 'mr';
+    if (clean === 'en' || clean.startsWith('en-') || clean.startsWith('en_')) return 'en';
+  }
+  return 'en';
+}
+
+export function uiLanguageToBcp47(lang: UiLanguage): 'en-IN' | 'hi-IN' | 'mr-IN' {
+  if (lang === 'hi') return 'hi-IN';
+  if (lang === 'mr') return 'mr-IN';
+  return 'en-IN';
+}
+
 export interface Supplier {
   id: number;
   name: string;

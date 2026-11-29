@@ -1,7 +1,9 @@
 import type { Context } from 'hono';
 import type { DbAdapter } from '@torus/db';
 import {
+  normalizeUiLanguage,
   roundMoney,
+  uiLanguageToBcp47,
   type AiModeStatus,
   type InvoiceRecord,
   type McpTraceEvent,
@@ -9,6 +11,7 @@ import {
   type RuntimeAiSettings,
   type SalesOrderRecord,
   type ShopProfile,
+  type UiLanguage,
 } from '@torus/shared';
 import { parseKeyPool } from '../ai/key-pool.js';
 import { synthesizeWithBulbulV4Flash } from '../ai/sarvam.js';
@@ -39,6 +42,7 @@ export interface ResolvedAiSettings extends RuntimeAiSettings {
   groqKeySource: 'header' | 'server';
   sarvamKeySource: 'header' | 'server';
   userName?: string;
+  uiLang: UiLanguage;
   managedByServer: boolean;
 }
 
@@ -159,6 +163,7 @@ export function resolveAiSettings(
     preferredProvider:
       preferredHeader || runtimeOverrides.preferredProvider || envSettings?.preferredProvider || 'auto',
     userName: parseUserNameHeader(headers.get('x-user-name')),
+    uiLang: normalizeUiLanguage(headers.get('x-ui-lang')),
     managedByServer: serverHasAnyKey || Boolean(envSettings?.hideKeySettings),
   };
 }
@@ -253,7 +258,8 @@ export async function buildMorningBriefing(
   mcp: McpOrchestratorClient,
   traceId: string,
   mode: 'live_ai' | 'zero_key_demo',
-  sarvamApiKeys?: string | string[]
+  sarvamApiKeys?: string | string[],
+  uiLang: UiLanguage = 'en'
 ): Promise<{ briefing: MorningBriefingPayload; traces: McpTraceEvent[] }> {
   const traces: McpTraceEvent[] = [];
   const invRes = await mcp.callTool<{
@@ -299,14 +305,24 @@ export async function buildMorningBriefing(
           .join(', ')}). Consider discounting or bundling them.`
       : 'No slow-moving dead stock over 30 days.';
 
-  const spokenScript = `Daily Store Briefing: ${expSummary} ${lowSummary} ${deadSummary} Total customer receivables stand at ₹${Math.round(totalKhata).toLocaleString('en-IN')}.`;
+  const formattedKhata = Math.round(totalKhata).toLocaleString('en-IN');
+  const spokenScript =
+    uiLang === 'hi'
+      ? `दैनिक स्टोर ब्रीफिंग: कल एक्सपायर होने वाले बैच ${exp.length}, कम स्टॉक आइटम ${low.length}, धीमा स्टॉक ${dead.length}, और कुल ग्राहक खाता बकाया ₹${formattedKhata} है।`
+      : uiLang === 'mr'
+        ? `दैनिक स्टोअर माहिती: उद्या एक्सपायर होणारे बॅच ${exp.length}, कमी स्टॉक वस्तू ${low.length}, मंद स्टॉक ${dead.length}, आणि एकूण ग्राहक खाते येणेबाकी ₹${formattedKhata} आहे.`
+        : `Daily Store Briefing: ${expSummary} ${lowSummary} ${deadSummary} Total customer receivables stand at ₹${formattedKhata}.`;
 
   let audioBase64: string | null = null;
   let ttsProvider: 'sarvam_bulbul_v4_flash' | 'browser_web_speech' = 'browser_web_speech';
 
   const sarvamPool = parseKeyPool(sarvamApiKeys);
   if (sarvamPool.length > 0) {
-    const tts = await synthesizeWithBulbulV4Flash(spokenScript, sarvamPool);
+    const tts = await synthesizeWithBulbulV4Flash(
+      spokenScript,
+      sarvamPool,
+      uiLanguageToBcp47(uiLang)
+    );
     audioBase64 = tts.audioBase64;
     ttsProvider = tts.provider;
   }
@@ -314,7 +330,12 @@ export async function buildMorningBriefing(
   return {
     briefing: {
       generated_at: new Date().toISOString(),
-      greeting_hinglish: 'Daily Store Briefing',
+      greeting_hinglish:
+        uiLang === 'hi'
+          ? 'दैनिक स्टोर ब्रीफिंग'
+          : uiLang === 'mr'
+            ? 'दैनिक स्टोअर माहिती'
+            : 'Daily Store Briefing',
       spoken_script: spokenScript,
       expiring_tomorrow: exp,
       low_stock: low,

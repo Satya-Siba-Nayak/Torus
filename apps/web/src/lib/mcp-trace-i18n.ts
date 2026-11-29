@@ -1,4 +1,6 @@
-export type McpUiLang = 'en' | 'hi' | 'mr';
+import { detectDeviceUiLanguage, type UiLanguage } from '@torus/shared';
+
+export type McpUiLang = UiLanguage;
 
 export const MCP_UI_LANG_STORAGE_KEY = 'torus_ui_lang_v1';
 export const MCP_UI_LANG_EVENT = 'torus-ui-lang-changed';
@@ -334,7 +336,17 @@ export function loadMcpUiLang(): McpUiLang {
   } catch {
     // ignore storage errors
   }
-  return 'en';
+  try {
+    const navLangs =
+      Array.isArray(window.navigator?.languages) && window.navigator.languages.length > 0
+        ? window.navigator.languages
+        : window.navigator?.language
+          ? [window.navigator.language]
+          : [];
+    return detectDeviceUiLanguage(navLangs);
+  } catch {
+    return 'en';
+  }
 }
 
 export function saveMcpUiLang(lang: McpUiLang): void {

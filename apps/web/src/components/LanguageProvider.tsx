@@ -1,0 +1,299 @@
+'use client';
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Check, Languages } from 'lucide-react';
+import { uiLanguageToBcp47, type UiLanguage } from '@torus/shared';
+import { APP_SHELL_COPY, translateUiPhrase, type AppShellCopy } from '@/lib/i18n';
+import {
+  loadMcpUiLang,
+  MCP_UI_LANG_EVENT,
+  MCP_UI_LANG_OPTIONS,
+  saveMcpUiLang,
+} from '@/lib/mcp-trace-i18n';
+
+interface LanguageContextValue {
+  lang: UiLanguage;
+  setLang: (next: UiLanguage) => void;
+  speechLang: 'en-IN' | 'hi-IN' | 'mr-IN';
+  copy: AppShellCopy;
+}
+
+const LanguageContext = createContext<LanguageContextValue | null>(null);
+
+const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'CODE', 'PRE', 'TEXTAREA', 'NOSCRIPT']);
+
+function shouldSkipElement(el: Element | null): boolean {
+  let cur: Element | null = el;
+  while (cur) {
+    if (SKIP_TAGS.has(cur.tagName)) return true;
+    if (cur.getAttribute('data-no-translate') === 'true') return true;
+    cur = cur.parentElement;
+  }
+  return false;
+}
+
+export function LanguageProvider({ children }: { children: React.ReactNode }) {
+  const [lang, setLangState] = useState<UiLanguage>('en');
+  const originalTextMapRef = useRef<WeakMap<Text, string>>(new WeakMap());
+  const originalAttrMapRef = useRef<WeakMap<Element, Record<string, string>>>(new WeakMap());
+  const langRef = useRef<UiLanguage>('en');
+  langRef.current = lang;
+
+  useEffect(() => {
+    const sync = () => {
+      const resolved = loadMcpUiLang();
+      setLangState(resolved);
+      if (typeof document !== 'undefined') {
+        document.documentElement.lang = resolved;
+        document.documentElement.setAttribute('data-lang', resolved);
+      }
+    };
+    sync();
+    window.addEventListener(MCP_UI_LANG_EVENT, sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener(MCP_UI_LANG_EVENT, sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const setLang = useCallback((next: UiLanguage) => {
+    setLangState(next);
+    saveMcpUiLang(next);
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = next;
+      document.documentElement.setAttribute('data-lang', next);
+    }
+  }, []);
+
+  // Reversible DOM-level phrase translator so switching languages immediately updates
+  // every visible UI label across all pages/modals without losing original English text.
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.body) return;
+    const textMap = originalTextMapRef.current;
+    const attrMap = originalAttrMapRef.current;
+    let isMutating = false;
+
+    const applyToTextNode = (node: Text, targetLang: UiLanguage) => {
+      if (shouldSkipElement(node.parentElement)) return;
+      const current = node.nodeValue ?? '';
+      if (!current.trim()) return;
+
+      if (!textMap.has(node)) {
+        textMap.set(node, current);
+      }
+      const original = textMap.get(node) ?? current;
+      const desired = targetLang === 'en' ? original : translateUiPhrase(original, targetLang);
+      if (desired !== current) {
+        node.nodeValue = desired;
+      }
+    };
+
+    const applyToElementAttrs = (el: Element, targetLang: UiLanguage) => {
+      if (shouldSkipElement(el)) return;
+      for (const attr of ['placeholder', 'aria-label', 'title']) {
+        const val = el.getAttribute(attr);
+        if (!val || !val.trim()) continue;
+        let saved = attrMap.get(el);
+        if (!saved) {
+          saved = {};
+          attrMap.set(el, saved);
+        }
+        if (!(attr in saved)) {
+          saved[attr] = val;
+        }
+        const original = saved[attr];
+        const desired = targetLang === 'en' ? original : translateUiPhrase(original, targetLang);
+        if (desired !== val) {
+          el.setAttribute(attr, desired);
+        }
+      }
+    };
+
+    const translateTree = (root: Node, targetLang: UiLanguage) => {
+      isMutating = true;
+      try {
+        if (root.nodeType === Node.TEXT_NODE) {
+          applyToTextNode(root as Text, targetLang);
+          return;
+        }
+        if (root.nodeType !== Node.ELEMENT_NODE) return;
+        const rootEl = root as Element;
+        if (shouldSkipElement(rootEl)) return;
+        applyToElementAttrs(rootEl, targetLang);
+
+        const walker = document.createTreeWalker(
+          rootEl,
+          NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT
+        );
+        let cur: Node | null = walker.nextNode();
+        while (cur) {
+          if (cur.nodeType === Node.TEXT_NODE) {
+            applyToTextNode(cur as Text, targetLang);
+          } else if (cur.nodeType === Node.ELEMENT_NODE) {
+            applyToElementAttrs(cur as Element, targetLang);
+          }
+          cur = walker.nextNode();
+        }
+      } finally {
+        isMutating = false;
+      }
+    };
+
+    translateTree(document.body, lang);
+
+    const observer = new MutationObserver((mutations) => {
+      if (isMutating || langRef.current === 'en') return;
+      for (const m of mutations) {
+        if (m.type === 'childList') {
+          m.addedNodes.forEach((n) => translateTree(n, langRef.current));
+        } else if (m.type === 'characterData' && m.target.nodeType === Node.TEXT_NODE) {
+          const textNode = m.target as Text;
+          const val = textNode.nodeValue ?? '';
+          if (val.trim()) {
+            textMap.set(textNode, val);
+            isMutating = true;
+            try {
+              applyToTextNode(textNode, langRef.current);
+            } finally {
+              isMutating = false;
+            }
+          }
+        }
+      }
+    });
+
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [lang]);
+
+  const value = useMemo<LanguageContextValue>(
+    () => ({
+      lang,
+      setLang,
+      speechLang: uiLanguageToBcp47(lang),
+      copy: APP_SHELL_COPY[lang],
+    }),
+    [lang, setLang]
+  );
+
+  return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>;
+}
+
+export function useLanguage(): LanguageContextValue {
+  const ctx = useContext(LanguageContext);
+  if (!ctx) {
+    return {
+      lang: 'en',
+      setLang: () => {},
+      speechLang: 'en-IN',
+      copy: APP_SHELL_COPY.en,
+    };
+  }
+  return ctx;
+}
+
+/**
+ * Compact Translate dropdown button placed beside the Torus website logo
+ * on both desktop sidebar and mobile header.
+ */
+export function TranslateButton({ compact = false }: { compact?: boolean }) {
+  const { lang, setLang, copy } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const activeOpt =
+    MCP_UI_LANG_OPTIONS.find((o) => o.code === lang) ?? MCP_UI_LANG_OPTIONS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative shrink-0" data-no-translate="true">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label={copy.translateTitle}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={copy.translateTitle}
+        className={`inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer ${
+          compact ? 'px-1.5 py-1 text-[10px]' : 'px-2 py-1 text-[11px]'
+        } font-medium`}
+      >
+        <Languages className="h-3.5 w-3.5 shrink-0" />
+        <span className="font-mono font-semibold">{activeOpt.shortLabel}</span>
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label={copy.chooseLanguage}
+          className="absolute left-0 sm:left-auto sm:right-0 top-full z-50 mt-1.5 w-36 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1 shadow-xl"
+        >
+          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            {copy.chooseLanguage}
+          </div>
+          {MCP_UI_LANG_OPTIONS.map((opt) => {
+            const active = opt.code === lang;
+            return (
+              <button
+                key={opt.code}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                onClick={() => {
+                  setLang(opt.code);
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[var(--bg-active-nav)] font-semibold text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <span className="font-mono text-[10px] text-[var(--text-muted)] w-5">
+                    {opt.shortLabel}
+                  </span>
+                  <span>{opt.nativeLabel}</span>
+                </span>
+                {active && <Check className="h-3.5 w-3.5 text-emerald-500 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
