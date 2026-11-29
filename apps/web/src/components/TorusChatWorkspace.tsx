@@ -29,6 +29,7 @@ import type {
 } from '@torus/shared';
 import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
 import { useShop, type ChatMessage } from '@/components/ShopProvider';
+import { TorusMarkBadge } from '@/components/TorusLogo';
 import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
 import { useLocalUserName, useTimeGreeting } from '@/lib/user-prefs';
 import {
@@ -1164,12 +1165,7 @@ export function TorusChatWorkspace() {
           <div className="w-full max-w-[680px] space-y-6">
             {/* Minimalist Welcome */}
             <div className="text-center space-y-2">
-              <div className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent-solid)] shadow-xs mb-1">
-                <svg viewBox="0 0 32 32" className="h-5 w-5" fill="none">
-                  <circle cx="16" cy="16" r="10" stroke="var(--accent-contrast)" strokeWidth="3.2" />
-                  <circle cx="16" cy="16" r="3" fill="#10B981" />
-                </svg>
-              </div>
+              <TorusMarkBadge size="lg" className="mb-1" />
               <h1 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
                 {greeting}. How can I help?
               </h1>

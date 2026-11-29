@@ -32,6 +32,7 @@ import { GlassBoxDrawer } from '@/components/GlassBoxDrawer';
 import { SettingsModal } from '@/components/SettingsModal';
 import { useShop } from '@/components/ShopProvider';
 import { useTheme } from '@/components/ThemeProvider';
+import { TorusMarkBadge, TorusWordmarkBadge } from '@/components/TorusLogo';
 import { AddedStockConfirmModal, UniversalScannerModal } from '@/components/UniversalScannerModal';
 import { ADDON_CATALOG, removeAddon, useInstalledAddons, type AddonId } from '@/lib/addon-catalog';
 
@@ -47,21 +48,6 @@ interface NavItem {
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
-
-function TorusWordmarkBadge({ size = 'md' }: { size?: 'sm' | 'md' }) {
-  const boxCls = size === 'sm' ? 'h-8 rounded-lg px-2.5' : 'h-9 rounded-xl px-3 py-1.5';
-  const imgCls = size === 'sm' ? 'h-4 w-auto' : 'h-5 w-auto';
-  return (
-    <div
-      className={`torus-logo-badge flex shrink-0 items-center justify-center shadow-xs transition-colors ${boxCls}`}
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logos/torus-white.svg" alt="Torus" className={`torus-logo-light-theme ${imgCls}`} />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logos/torus-black.svg" alt="Torus" className={`torus-logo-dark-theme ${imgCls}`} />
-    </div>
-  );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -304,7 +290,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           {hasCustomStoreName ? (
             <>
-              <TorusWordmarkBadge size="sm" />
+              <TorusMarkBadge size="sm" />
               <div className="min-w-0 leading-tight">
                 <div className="text-[14px] font-bold tracking-[-0.025em] text-[var(--text-primary)] truncate">
                   {brandTitle}
