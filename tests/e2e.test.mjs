@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { D1Adapter } from '../packages/db/dist/d1.js';
+import { clearD1SchemaCache, D1Adapter } from '../packages/db/dist/d1.js';
+import { loadCctvSnapshot } from '../apps/api/dist/addons/cctv.js';
+import { loadFridges, loadStaff } from '../apps/api/dist/addons/shop-ops.js';
 import { SqliteAdapter } from '../packages/db/dist/sqlite.js';
 import { createApp } from '../apps/api/dist/app.js';
 import { extractDocumentWithGeminiVision, normalizeExpiryDate } from '../apps/api/dist/ai/bill-ocr.js';
@@ -2004,6 +2006,78 @@ test('Atomic undo_last_transaction blocks double-undo and overpayment undo prese
     assert.equal(restoredCust.khata_balance, 100);
   } finally {
     db.close();
+  }
+});
+
+test('D1Adapter.ensureSeeded creates addon tables on an already-seeded database', async () => {
+  clearD1SchemaCache();
+  const rawDb = new DatabaseSync(':memory:');
+  rawDb.exec('PRAGMA foreign_keys = ON;');
+  rawDb.exec(`
+    CREATE TABLE skus (
+      id INTEGER PRIMARY KEY,
+      sku_code TEXT,
+      name TEXT,
+      gst_rate REAL NOT NULL DEFAULT 5,
+      hsn_code TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE khata_customers (
+      id INTEGER PRIMARY KEY,
+      email TEXT NOT NULL DEFAULT '',
+      gstin TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE crm_deals (id INTEGER PRIMARY KEY);
+    CREATE TABLE transactions (id INTEGER PRIMARY KEY);
+    INSERT INTO skus (id, sku_code, name) VALUES
+      (1, 'MLK-AMUL-500', 'Amul Taaza Toned Milk 500ml'),
+      (6, 'ATT-AASH-5KG', 'Aashirvaad Shudh Chakki Atta 5kg'),
+      (12, 'NOD-MAG-70G', 'Maggi 2-Minute Masala Noodles 70g'),
+      (13, 'BIS-PARL-100', 'Parle-G Gold Biscuits 100g');
+    INSERT INTO crm_deals (id) VALUES (1);
+  `);
+
+  function makeStmt(sql, params = []) {
+    return {
+      bind(...values) {
+        return makeStmt(sql, values);
+      },
+      async all() {
+        return { results: rawDb.prepare(sql).all(...params) };
+      },
+      async first() {
+        return rawDb.prepare(sql).get(...params) ?? null;
+      },
+      async run() {
+        const res = rawDb.prepare(sql).run(...params);
+        return { meta: { changes: Number(res.changes ?? 0), last_row_id: Number(res.lastInsertRowid ?? 0) } };
+      },
+    };
+  }
+
+  const mockD1 = {
+    prepare(query) {
+      return makeStmt(query);
+    },
+    async batch(statements) {
+      const out = [];
+      for (const statement of statements) out.push(await statement.run());
+      return out;
+    },
+  };
+
+  try {
+    const adapter = new D1Adapter(mockD1);
+    await adapter.ensureSeeded();
+    const snapshot = await loadCctvSnapshot(adapter);
+    assert.equal(snapshot.cameras.length, 3);
+    assert.ok(snapshot.zones.length >= 4);
+    assert.ok(snapshot.openAlertCount >= 1);
+    const staff = await loadStaff(adapter);
+    assert.ok(staff.employees.length >= 3);
+    const fridges = await loadFridges(adapter);
+    assert.equal(fridges.length, 3);
+  } finally {
+    rawDb.close();
   }
 });
 

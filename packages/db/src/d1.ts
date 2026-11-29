@@ -14,6 +14,11 @@ import {
 
 let d1SchemaVerified = false;
 
+/** Test-only. A fresh Worker isolate starts with this flag false. */
+export function clearD1SchemaCache(): void {
+  d1SchemaVerified = false;
+}
+
 export class D1Adapter implements DbAdapter {
   readonly dialect = 'd1' as const;
   private seeded = false;
@@ -70,6 +75,75 @@ export class D1Adapter implements DbAdapter {
       `CREATE TABLE IF NOT EXISTS store_meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      `CREATE TABLE IF NOT EXISTS cctv_cameras (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        location TEXT NOT NULL,
+        stream_label TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'demo',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      `CREATE TABLE IF NOT EXISTS cctv_zones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        camera_id INTEGER NOT NULL REFERENCES cctv_cameras(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        sku_id INTEGER DEFAULT NULL REFERENCES skus(id),
+        category TEXT DEFAULT NULL,
+        x REAL NOT NULL,
+        y REAL NOT NULL,
+        w REAL NOT NULL,
+        h REAL NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS cctv_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        camera_id INTEGER NOT NULL REFERENCES cctv_cameras(id) ON DELETE CASCADE,
+        zone_id INTEGER DEFAULT NULL REFERENCES cctv_zones(id),
+        track_label TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        dwell_seconds INTEGER NOT NULL DEFAULT 0,
+        sku_id INTEGER DEFAULT NULL REFERENCES skus(id),
+        sku_name TEXT DEFAULT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      `CREATE TABLE IF NOT EXISTS cctv_alerts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        camera_id INTEGER NOT NULL REFERENCES cctv_cameras(id),
+        zone_id INTEGER DEFAULT NULL REFERENCES cctv_zones(id),
+        track_label TEXT NOT NULL,
+        sku_id INTEGER DEFAULT NULL REFERENCES skus(id),
+        sku_name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open',
+        reason TEXT NOT NULL,
+        transaction_id INTEGER DEFAULT NULL REFERENCES transactions(id),
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        resolved_at TEXT DEFAULT NULL
+      )`,
+      'CREATE INDEX IF NOT EXISTS idx_cctv_events_created ON cctv_events(created_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_cctv_alerts_status ON cctv_alerts(status, created_at DESC)',
+      `CREATE TABLE IF NOT EXISTS employees (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      `CREATE TABLE IF NOT EXISTS employee_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+        action TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      'CREATE INDEX IF NOT EXISTS idx_employee_logs_created ON employee_logs(created_at DESC)',
+      `CREATE TABLE IF NOT EXISTS fridges (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        location TEXT NOT NULL,
+        target_min REAL NOT NULL,
+        target_max REAL NOT NULL,
+        temperature_c REAL NOT NULL,
+        door_open INTEGER NOT NULL DEFAULT 0,
         updated_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`,
     ];
