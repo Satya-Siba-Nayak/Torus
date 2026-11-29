@@ -42,6 +42,7 @@ export interface Supplier {
   name: string;
   contact_name: string;
   whatsapp_phone: string;
+  email?: string;
   category: string;
   lead_time_days: number;
   created_at: string;
@@ -102,6 +103,9 @@ export interface KhataCustomer {
   khata_balance: number;
   credit_limit: number;
   last_transaction_at: string | null;
+  archived?: boolean;
+  archived_at?: string | null;
+  archive_exempt?: boolean;
 }
 
 export interface CountryCallingCode {
@@ -245,6 +249,52 @@ export function validateStructuredPhone(
 export function isValidEmailAddress(email?: string | null): boolean {
   const clean = String(email || '').trim();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+}
+
+/**
+ * Parse a SQLite datetime string (`YYYY-MM-DD HH:MM:SS`) or ISO-8601 timestamp into UTC ms.
+ */
+export function parseSqliteTimestampMs(value?: string | null): number | null {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Returns true when the latest customer activity (or creation timestamp) is strictly
+ * older than 3 calendar months before `nowMs`.
+ */
+export function isCustomerInactiveOver3Months(
+  lastActivityAt?: string | null,
+  createdAt?: string | null,
+  nowMs: number = Date.now()
+): boolean {
+  const activityMs = parseSqliteTimestampMs(lastActivityAt) ?? parseSqliteTimestampMs(createdAt);
+  if (activityMs === null) return false;
+  const cutoff = new Date(nowMs);
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - 3);
+  return activityMs < cutoff.getTime();
+}
+
+/**
+ * Returns true when a customer has zero remaining debt (`khata_balance <= 0`),
+ * is not already archived or manually exempted, and has been inactive for >3 months.
+ */
+export function isEligibleForCustomerAutoArchive(
+  customer: {
+    khata_balance: number;
+    last_transaction_at?: string | null;
+    created_at?: string | null;
+    archived?: boolean | number;
+    archive_exempt?: boolean | number;
+  },
+  nowMs: number = Date.now()
+): boolean {
+  if (Boolean(customer.archived) || Boolean(customer.archive_exempt)) return false;
+  if (Number(customer.khata_balance || 0) > 0) return false;
+  return isCustomerInactiveOver3Months(customer.last_transaction_at, customer.created_at, nowMs);
 }
 
 export interface ShopProfile {
@@ -420,6 +470,9 @@ export interface RestockOrderGroup {
   supplier_name: string;
   contact_name: string;
   whatsapp_phone: string;
+  supplier_email?: string;
+  is_manual?: boolean;
+  notes?: string;
   items: Array<{
     sku_id: number;
     sku_name: string;

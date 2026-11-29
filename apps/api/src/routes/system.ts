@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
+import { archiveInactiveZeroDebtCustomers } from '@torus/db';
 import {
   defaultSkuBarcode,
   parsePhoneParts,
@@ -255,6 +256,8 @@ export function createSystemRoutes(ctx: AppRouteContext) {
 
   router.get('/api/dashboard', async (c) => {
     const db = await ctx.getDb(c);
+    await db.ensureSeeded();
+    await archiveInactiveZeroDebtCustomers(db);
     const aiStatus = ctx.getAiStatus(c);
     const mcp = ctx.getMcp(db);
     const silent = c.req.query('trace') === '1';
@@ -417,6 +420,9 @@ export function createSystemRoutes(ctx: AppRouteContext) {
         khata_balance: roundMoney(Number(r.khata_balance)),
         credit_limit: roundMoney(Number(r.credit_limit)),
         last_transaction_at: r.last_transaction_at ? String(r.last_transaction_at) : null,
+        archived: Boolean(r.archived),
+        archived_at: r.archived_at ? String(r.archived_at) : null,
+        archive_exempt: Boolean(r.archive_exempt),
       };
     });
 
@@ -483,6 +489,8 @@ export function createSystemRoutes(ctx: AppRouteContext) {
 
   router.get('/api/system/topology', async (c) => {
     const db = await ctx.getDb(c);
+    await db.ensureSeeded();
+    await archiveInactiveZeroDebtCustomers(db);
     const aiStatus = ctx.getAiStatus(c);
     const mcp = ctx.getMcp(db);
 

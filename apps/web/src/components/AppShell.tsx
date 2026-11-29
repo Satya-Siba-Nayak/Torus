@@ -192,7 +192,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: '/addons', label: navCopy.navMarketplace, icon: Store },
   ];
 
-  const installedNav: NavItem[] = ADDON_CATALOG.filter((addon) =>
+  const rawInstalledNav: NavItem[] = ADDON_CATALOG.filter((addon) =>
     installedAddonIds.includes(addon.id)
   ).map((addon) => ({
     href: addon.href,
@@ -200,6 +200,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     icon: addon.icon,
     addonId: addon.id,
   }));
+
+  // Guard against any duplicate navigation entries across sidebar sections (e.g. Suppliers)
+  const seenNavHrefs = new Set<string>();
+  const dedupeNavItems = (items: NavItem[]): NavItem[] =>
+    items.filter((item) => {
+      const normalizedHref = item.href.replace(/\/+$/, '') || '/';
+      if (seenNavHrefs.has(normalizedHref)) return false;
+      seenNavHrefs.add(normalizedHref);
+      return true;
+    });
+
+  const uniqueWorkspaceNav = dedupeNavItems(workspaceNav);
+  const uniqueErpNav = dedupeNavItems(erpNav);
+  const uniqueSupplyNav = dedupeNavItems(supplyNav);
+  const installedNav = dedupeNavItems(rawInstalledNav);
 
   const isActive = (href: string) => {
     const clean = pathname.replace(/\/+$/, '') || '/';
@@ -281,7 +296,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </ul>
   );
 
-  const sidebarContent = (
+  const renderSidebarContent = (variant: 'desktop' | 'mobile') => (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] border-r border-[var(--border-hairline)]">
       {/* Dynamic Store Brand + Translate Button */}
       <div className="flex items-center justify-between gap-2 px-4 min-h-[60px] py-2.5 border-b border-[var(--border-hairline)]">
@@ -319,21 +334,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
             {navCopy.sectionWorkspace}
           </div>
-          {renderNavList(workspaceNav)}
+          {renderNavList(uniqueWorkspaceNav)}
         </div>
 
         <div>
           <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
             {navCopy.sectionErp}
           </div>
-          {renderNavList(erpNav)}
+          {renderNavList(uniqueErpNav)}
         </div>
 
         <div>
           <div className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
             {navCopy.sectionSupply}
           </div>
-          {renderNavList(supplyNav)}
+          {renderNavList(uniqueSupplyNav)}
         </div>
 
         {installedNav.length > 0 && (
@@ -347,110 +362,186 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </nav>
 
       {/* Bottom Controls */}
-      <div className="border-t border-[var(--border-hairline)] p-3 space-y-2">
-        {/* Discreet PWA Install Trigger (opens Hackathon PWA Notice Modal) */}
-        {!isInstalledPwa && (
-          <button
-            type="button"
-            onClick={() => {
-              setMobileNavOpen(false);
-              setInstallModalOpen(true);
-            }}
-            className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+      {variant === 'desktop' ? (
+        <div className="border-t border-[var(--border-hairline)] p-3 space-y-2" data-testid="desktop-sidebar-bottom">
+          {/* Split Pill Row 1: [Install App | Theme] */}
+          <div
+            className="grid grid-cols-2 divide-x divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5"
+            role="group"
+            aria-label={`${navCopy.installApp} & ${navCopy.themeLabel}`}
           >
-            <span className="flex items-center gap-1.5">
-              <Download className="h-3.5 w-3.5 text-emerald-500" />
-              <span>Install App</span>
-            </span>
-            <span className="font-mono text-[10px] text-[var(--text-muted)]">PWA</span>
-          </button>
-        )}
+            <button
+              type="button"
+              onClick={() => {
+                if (!isInstalledPwa) setInstallModalOpen(true);
+              }}
+              disabled={isInstalledPwa}
+              title={isInstalledPwa ? navCopy.installedApp : navCopy.installApp}
+              className="flex min-w-0 items-center justify-center gap-1.5 rounded-l-[10px] px-2 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] disabled:opacity-60 disabled:cursor-default transition-all cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0 text-emerald-500" strokeWidth={1.75} />
+              <span className="truncate">
+                {isInstalledPwa ? navCopy.installedApp : navCopy.installApp}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={navCopy.themeLabel}
+              title={theme === 'dark' ? navCopy.themeDark : navCopy.themeLight}
+              className="flex min-w-0 items-center justify-center gap-1.5 rounded-r-[10px] px-2 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] transition-all cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Moon className="h-3.5 w-3.5 shrink-0 text-emerald-500" strokeWidth={1.75} />
+              ) : (
+                <Sun className="h-3.5 w-3.5 shrink-0 text-amber-500" strokeWidth={1.75} />
+              )}
+              <span className="truncate">{navCopy.themeLabel}</span>
+            </button>
+          </div>
 
-        {/* Persistent Light / Dark Theme Switcher */}
-        <div
-          className="grid grid-cols-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5"
-          role="group"
-          aria-label="Theme mode"
-        >
-          <button
-            type="button"
-            onClick={() => setTheme('light')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium transition-all cursor-pointer ${
-              theme === 'light'
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
+          {/* Split Pill Row 2: [Settings | MCP Trace] */}
+          <div
+            className="grid grid-cols-2 divide-x divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5"
+            role="group"
+            aria-label={`${navCopy.settings} & ${navCopy.mcpTrace}`}
           >
-            <Sun className="h-3.5 w-3.5" />
-            Light
-          </button>
-          <button
-            type="button"
-            onClick={() => setTheme('dark')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium transition-all cursor-pointer ${
-              theme === 'dark'
-                ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
-                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Moon className="h-3.5 w-3.5" />
-            Dark
-          </button>
+            <button
+              type="button"
+              onClick={() => openSettings('shop')}
+              title={aiStatus.mode === 'live_ai' ? navCopy.settingsAi : navCopy.settings}
+              className="flex min-w-0 items-center justify-center gap-1.5 rounded-l-[10px] px-2 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Settings className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+              <span className="truncate">
+                {aiStatus.mode === 'live_ai' ? navCopy.settingsAi : navCopy.settings}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerOpen((o) => !o)}
+              title={navCopy.mcpTrace}
+              className="flex min-w-0 items-center justify-center gap-1.5 rounded-r-[10px] px-2 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+              <span className="truncate">{navCopy.mcpTrace}</span>
+              <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    sseConnected ? 'bg-emerald-500' : 'bg-zinc-400'
+                  }`}
+                />
+                {traces.length}
+              </span>
+            </button>
+          </div>
         </div>
+      ) : (
+        <div className="border-t border-[var(--border-hairline)] p-3 space-y-2">
+          {/* Discreet PWA Install Trigger (opens Hackathon PWA Notice Modal) */}
+          {!isInstalledPwa && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileNavOpen(false);
+                setInstallModalOpen(true);
+              }}
+              className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <Download className="h-3.5 w-3.5 text-emerald-500" />
+                <span>Install App</span>
+              </span>
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">PWA</span>
+            </button>
+          )}
 
-        <button
-          type="button"
-          onClick={() => {
-            setDrawerOpen((o) => !o);
-            setMobileNavOpen(false);
-          }}
-          className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-        >
-          <span className="flex items-center gap-2">
-            <Terminal className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
-            <span className="font-medium">MCP Trace</span>
-          </span>
-          <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                sseConnected ? 'bg-emerald-500' : 'bg-zinc-400'
+          {/* Persistent Light / Dark Theme Switcher */}
+          <div
+            className="grid grid-cols-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5"
+            role="group"
+            aria-label="Theme mode"
+          >
+            <button
+              type="button"
+              onClick={() => setTheme('light')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium transition-all cursor-pointer ${
+                theme === 'light'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
-            />
-            {traces.length}
-          </span>
-        </button>
+            >
+              <Sun className="h-3.5 w-3.5" />
+              Light
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme('dark')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[11px] font-medium transition-all cursor-pointer ${
+                theme === 'dark'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Moon className="h-3.5 w-3.5" />
+              Dark
+            </button>
+          </div>
 
-        <div className="flex items-center justify-between px-1 text-[10px] text-[var(--text-muted)]">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Live multi-device sync
-          </span>
-          <span className="font-mono">
-            {lastSyncedAt ? 'Synced' : 'Connecting'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {
-              openSettings('shop');
+              setDrawerOpen((o) => !o);
               setMobileNavOpen(false);
             }}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           >
-            <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
-            <span>{aiStatus.mode === 'live_ai' ? 'Settings · AI' : 'Settings'}</span>
+            <span className="flex items-center gap-2">
+              <Terminal className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
+              <span className="font-medium">MCP Trace</span>
+            </span>
+            <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  sseConnected ? 'bg-emerald-500' : 'bg-zinc-400'
+                }`}
+              />
+              {traces.length}
+            </span>
           </button>
+
+          <div className="flex items-center justify-between px-1 text-[10px] text-[var(--text-muted)]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Live multi-device sync
+            </span>
+            <span className="font-mono">
+              {lastSyncedAt ? 'Synced' : 'Connecting'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                openSettings('shop');
+                setMobileNavOpen(false);
+              }}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>{aiStatus.mode === 'live_ai' ? 'Settings · AI' : 'Settings'}</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex">
       <aside className="hidden lg:block fixed inset-y-0 left-0 z-30 w-[236px]">
-        {sidebarContent}
+        {renderSidebarContent('desktop')}
       </aside>
 
       {mobileNavOpen && (
@@ -459,7 +550,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             className="fixed inset-0 bg-black/55 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
           />
-          <div className="relative z-10 w-[260px] max-w-[82vw]">{sidebarContent}</div>
+          <div className="relative z-10 w-[260px] max-w-[82vw]">{renderSidebarContent('mobile')}</div>
         </div>
       )}
 

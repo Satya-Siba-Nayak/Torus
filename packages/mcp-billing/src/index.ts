@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import type { DbAdapter } from '@torus/db';
+import { archiveInactiveZeroDebtCustomers } from '@torus/db';
 import {
   parsePhoneParts,
   roundMoney,
@@ -27,6 +28,9 @@ interface RawCustomerRow {
   khata_balance: number;
   credit_limit: number;
   last_transaction_at: string | null;
+  archived?: number | null;
+  archived_at?: string | null;
+  archive_exempt?: number | null;
 }
 
 interface RawTxRow {
@@ -64,6 +68,9 @@ function parseCustomer(row: RawCustomerRow): KhataCustomer {
     khata_balance: roundMoney(Number(row.khata_balance)),
     credit_limit: roundMoney(Number(row.credit_limit)),
     last_transaction_at: row.last_transaction_at,
+    archived: Boolean(row.archived),
+    archived_at: row.archived_at ?? null,
+    archive_exempt: Boolean(row.archive_exempt),
   };
 }
 
@@ -100,6 +107,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
     },
     async ({ customer_query }) => {
       await db.ensureSeeded();
+      await archiveInactiveZeroDebtCustomers(db);
       const rows = await db.all<RawCustomerRow>(
         'SELECT * FROM khata_customers ORDER BY khata_balance DESC, id ASC'
       );
@@ -170,7 +178,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
           const prevBalance = resolvedCustomer.khata_balance;
           const nextBalance = roundMoney(prevBalance + totalAmount);
           await db.run(
-            'UPDATE khata_customers SET khata_balance = ?, last_transaction_at = ? WHERE id = ?',
+            'UPDATE khata_customers SET khata_balance = ?, last_transaction_at = ?, archived = 0, archived_at = NULL, archive_exempt = 0 WHERE id = ?',
             [nextBalance, nowIso, resolvedCustomer.id]
           );
           sqliteDiff.push({
@@ -707,7 +715,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
 
   server.tool(
     'update_customer',
-    'Update an existing Khata / CRM customer account details (name, phone, email, address, GSTIN, credit limit).',
+    'Update an existing Khata / CRM customer account details (name, phone, email, address, GSTIN, credit limit, or archive status).',
     {
       customer_id: z.number().int().positive(),
       name: z.string().min(1).optional(),
@@ -718,8 +726,20 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       address: z.string().optional(),
       gstin: z.string().optional(),
       credit_limit: z.number().nonnegative().optional(),
+      archived: z.boolean().optional(),
     },
-    async ({ customer_id, name, phone, phone_country_code, phone_number, email, address, gstin, credit_limit }) => {
+    async ({
+      customer_id,
+      name,
+      phone,
+      phone_country_code,
+      phone_number,
+      email,
+      address,
+      gstin,
+      credit_limit,
+      archived,
+    }) => {
       await db.ensureSeeded();
       const row = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
         customer_id,
@@ -778,6 +798,32 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       const nextLimit =
         credit_limit !== undefined ? roundMoney(Math.max(0, Number(credit_limit))) : prev.credit_limit;
 
+      if (archived === true && prev.khata_balance > 0) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                error: `Cannot archive ${prev.name} while ₹${prev.khata_balance} debt remains.`,
+                sqliteDiff: [],
+              }),
+            },
+          ],
+        };
+      }
+
+      const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+      const nextArchived = archived !== undefined ? archived : Boolean(prev.archived);
+      const nextArchivedAt =
+        archived === true
+          ? prev.archived_at || nowIso
+          : archived === false
+            ? null
+            : prev.archived_at ?? null;
+      const nextArchiveExempt =
+        archived === false ? 1 : archived === true ? 0 : prev.archive_exempt ? 1 : 0;
+
       const nameParts = nextName
         .toLowerCase()
         .replace(/[^a-z0-9\s]/g, ' ')
@@ -787,7 +833,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
 
       await db.run(
         `UPDATE khata_customers
-         SET name = ?, aliases = ?, phone = ?, phone_country_code = ?, phone_number = ?, email = ?, address = ?, gstin = ?, credit_limit = ?
+         SET name = ?, aliases = ?, phone = ?, phone_country_code = ?, phone_number = ?, email = ?, address = ?, gstin = ?, credit_limit = ?, archived = ?, archived_at = ?, archive_exempt = ?
          WHERE id = ?`,
         [
           nextName,
@@ -799,6 +845,9 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
           nextAddress,
           nextGstin,
           nextLimit,
+          nextArchived ? 1 : 0,
+          nextArchivedAt,
+          nextArchiveExempt,
           customer_id,
         ]
       );
@@ -814,6 +863,9 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         address: nextAddress,
         gstin: nextGstin,
         credit_limit: nextLimit,
+        archived: nextArchived,
+        archived_at: nextArchivedAt,
+        archive_exempt: Boolean(nextArchiveExempt),
       };
 
       const sqliteDiff: SqliteDiffEntry[] = [

@@ -2,7 +2,14 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
 import type { DbAdapter } from '@torus/db';
-import { roundMoney, roundQty, type RestockOrderGroup, type SqliteDiffEntry, type Supplier } from '@torus/shared';
+import {
+  isValidEmailAddress,
+  roundMoney,
+  roundQty,
+  type RestockOrderGroup,
+  type SqliteDiffEntry,
+  type Supplier,
+} from '@torus/shared';
 
 interface LowStockRow {
   sku_id: number;
@@ -16,6 +23,7 @@ interface LowStockRow {
   supplier_name: string;
   contact_name: string;
   whatsapp_phone: string;
+  supplier_email?: string;
 }
 
 export function createRestockMcpServer(db: DbAdapter): McpServer {
@@ -48,17 +56,33 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
 
   server.tool(
     'create_supplier',
-    'Create a new retail distributor or wholesale supplier with contact details, WhatsApp number, category, and lead time.',
+    'Create a new retail distributor or wholesale supplier with contact details, WhatsApp number, optional email, category, and lead time.',
     {
       name: z.string().min(1),
       contact_name: z.string().optional(),
       whatsapp_phone: z.string().optional(),
+      email: z.string().optional(),
       category: z.string().optional(),
       lead_time_days: z.number().int().min(1).max(60).optional(),
     },
-    async ({ name, contact_name, whatsapp_phone, category, lead_time_days }) => {
+    async ({ name, contact_name, whatsapp_phone, email, category, lead_time_days }) => {
       await db.ensureSeeded();
       const cleanName = name.trim();
+      const cleanEmail = (email || '').trim();
+      if (cleanEmail && !isValidEmailAddress(cleanEmail)) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                error: 'Enter a valid supplier email address.',
+                sqliteDiff: [],
+              }),
+            },
+          ],
+        };
+      }
       const existing = await db.get<Supplier>(
         'SELECT * FROM suppliers WHERE LOWER(name) = LOWER(?) LIMIT 1',
         [cleanName]
@@ -84,9 +108,9 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
       const leadDays = Math.max(1, Math.round(Number(lead_time_days ?? 1)));
 
       const res = await db.run(
-        `INSERT INTO suppliers (name, contact_name, whatsapp_phone, category, lead_time_days)
-         VALUES (?, ?, ?, ?, ?)`,
-        [cleanName, cleanContact, cleanPhone, cleanCategory, leadDays]
+        `INSERT INTO suppliers (name, contact_name, whatsapp_phone, email, category, lead_time_days)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [cleanName, cleanContact, cleanPhone, cleanEmail, cleanCategory, leadDays]
       );
 
       const created = await db.get<Supplier>('SELECT * FROM suppliers WHERE id = ?', [
@@ -97,6 +121,7 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
         name: cleanName,
         contact_name: cleanContact,
         whatsapp_phone: cleanPhone,
+        email: cleanEmail,
         category: cleanCategory,
         lead_time_days: leadDays,
         created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
@@ -113,6 +138,7 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
             name: supplier.name,
             contact_name: supplier.contact_name,
             whatsapp_phone: supplier.whatsapp_phone,
+            email: supplier.email || '',
             category: supplier.category,
             lead_time_days: supplier.lead_time_days,
           },
@@ -155,7 +181,8 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
           sup.id AS supplier_id,
           sup.name AS supplier_name,
           sup.contact_name,
-          sup.whatsapp_phone
+          sup.whatsapp_phone,
+          sup.email AS supplier_email
         FROM skus s
         INNER JOIN suppliers sup ON sup.id = s.supplier_id
         LEFT JOIN inventory_batches b ON b.sku_id = s.id
@@ -207,7 +234,8 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
           sup.id AS supplier_id,
           sup.name AS supplier_name,
           sup.contact_name,
-          sup.whatsapp_phone
+          sup.whatsapp_phone,
+          sup.email AS supplier_email
         FROM skus s
         INNER JOIN suppliers sup ON sup.id = s.supplier_id
         LEFT JOIN inventory_batches b ON b.sku_id = s.id
@@ -232,6 +260,8 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
             supplier_name: r.supplier_name,
             contact_name: r.contact_name,
             whatsapp_phone: r.whatsapp_phone,
+            supplier_email: r.supplier_email || '',
+            is_manual: false,
             items: [],
             estimated_total: 0,
             whatsapp_message: '',
@@ -303,6 +333,158 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
               summary: `Generated ${groups.length} supplier-grouped WhatsApp restock order(s) covering ${lowRows.length} low-stock SKU(s)`,
               sqliteDiff,
               data: { groups },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'create_manual_restock_order',
+    'Create a manual purchase/restock order draft for a chosen supplier and custom SKU quantities.',
+    {
+      supplier_id: z.number().int().positive(),
+      items: z
+        .array(
+          z.object({
+            sku_id: z.number().int().positive(),
+            order_qty: z.number().positive(),
+          })
+        )
+        .min(1),
+      notes: z.string().optional(),
+      shop_name: z.string().optional(),
+    },
+    async ({ supplier_id, items, notes, shop_name }) => {
+      await db.ensureSeeded();
+      const supplier = await db.get<Supplier>('SELECT * FROM suppliers WHERE id = ?', [supplier_id]);
+      if (!supplier) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: `Supplier #${supplier_id} not found`, sqliteDiff: [] }),
+            },
+          ],
+        };
+      }
+
+      const skuRows = await db.all<{
+        sku_id: number;
+        sku_name: string;
+        base_unit: string;
+        cost_price: number;
+        reorder_point: number;
+        current_stock: number;
+      }>(`
+        SELECT
+          s.id AS sku_id,
+          s.name AS sku_name,
+          s.base_unit,
+          s.cost_price,
+          s.reorder_point,
+          COALESCE(SUM(CASE WHEN b.qty_remaining > 0 THEN b.qty_remaining ELSE 0 END), 0) AS current_stock
+        FROM skus s
+        LEFT JOIN inventory_batches b ON b.sku_id = s.id
+        GROUP BY s.id
+      `);
+      const skuMap = new Map(skuRows.map((row) => [Number(row.sku_id), row]));
+
+      const storeLabel = (shop_name || 'Torus Store').trim() || 'Torus Store';
+      const cleanNotes = (notes || '').trim();
+
+      const grp: RestockOrderGroup = {
+        supplier_id: supplier.id,
+        supplier_name: supplier.name,
+        contact_name: supplier.contact_name,
+        whatsapp_phone: supplier.whatsapp_phone,
+        supplier_email: supplier.email || '',
+        is_manual: true,
+        ...(cleanNotes ? { notes: cleanNotes } : {}),
+        items: [],
+        estimated_total: 0,
+        whatsapp_message: '',
+        whatsapp_url: '',
+      };
+
+      for (const reqItem of items) {
+        const sku = skuMap.get(Number(reqItem.sku_id));
+        if (!sku) continue;
+        const orderQty = roundQty(Math.max(0.01, Number(reqItem.order_qty)));
+        const estCost = roundMoney(orderQty * Number(sku.cost_price));
+        grp.items.push({
+          sku_id: sku.sku_id,
+          sku_name: sku.sku_name,
+          current_stock: roundQty(Number(sku.current_stock)),
+          reorder_point: roundQty(Number(sku.reorder_point)),
+          order_qty: orderQty,
+          base_unit: sku.base_unit,
+          estimated_cost: estCost,
+        });
+        grp.estimated_total = roundMoney(grp.estimated_total + estCost);
+      }
+
+      if (grp.items.length === 0) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ error: 'Select at least one valid product.', sqliteDiff: [] }),
+            },
+          ],
+        };
+      }
+
+      const lines = grp.items.map(
+        (item, idx) =>
+          `${idx + 1}. ${item.sku_name} — *${item.order_qty} ${item.base_unit}* (current stock: ${item.current_stock})`
+      );
+      const message = [
+        `Namaste ${grp.contact_name} ji 🙏`,
+        `*Manual Restock Order — ${storeLabel}*`,
+        ``,
+        ...lines,
+        ...(cleanNotes ? [``, `Note: ${cleanNotes}`] : []),
+        ``,
+        `Est. Bill: ~₹${grp.estimated_total.toLocaleString('en-IN')}`,
+        `Please subah delivery bhej dijiye. Dhanyavaad!`,
+      ].join('\n');
+
+      const digits = grp.whatsapp_phone.replace(/[^0-9]/g, '');
+      grp.whatsapp_message = message;
+      grp.whatsapp_url = `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+
+      const res = await db.run(
+        `INSERT INTO restock_orders (supplier_id, status, items_json, whatsapp_message, estimated_total)
+         VALUES (?, 'draft', ?, ?, ?)`,
+        [grp.supplier_id, JSON.stringify(grp.items), message, grp.estimated_total]
+      );
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Created manual restock order for ${grp.supplier_name} (${grp.items.length} items, ~₹${grp.estimated_total})`,
+              sqliteDiff: [
+                {
+                  table: 'restock_orders',
+                  action: 'INSERT',
+                  rowKey: `id=${res.lastInsertRowid} (${grp.supplier_name})`,
+                  before: null,
+                  after: {
+                    supplier: grp.supplier_name,
+                    item_count: grp.items.length,
+                    estimated_total: grp.estimated_total,
+                    status: 'draft',
+                    is_manual: true,
+                  },
+                },
+              ],
+              data: { group: grp },
             }),
           },
         ],

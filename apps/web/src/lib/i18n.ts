@@ -21,6 +21,8 @@ export interface AppShellCopy {
   navMcpTopology: string;
   navMarketplace: string;
   installApp: string;
+  installedApp: string;
+  themeLabel: string;
   themeLight: string;
   themeDark: string;
   mcpTrace: string;
@@ -58,6 +60,8 @@ export const APP_SHELL_COPY: Record<UiLanguage, AppShellCopy> = {
     navMcpTopology: 'MCP Topology',
     navMarketplace: 'Marketplace',
     installApp: 'Install App',
+    installedApp: 'App Ready',
+    themeLabel: 'Theme',
     themeLight: 'Light',
     themeDark: 'Dark',
     mcpTrace: 'MCP Trace',
@@ -93,6 +97,8 @@ export const APP_SHELL_COPY: Record<UiLanguage, AppShellCopy> = {
     navMcpTopology: 'MCP टोपोलॉजी',
     navMarketplace: 'मार्केटप्लेस',
     installApp: 'ऐप इंस्टॉल करें',
+    installedApp: 'ऐप तैयार',
+    themeLabel: 'थीम',
     themeLight: 'लाइट',
     themeDark: 'डार्क',
     mcpTrace: 'MCP ट्रेस',
@@ -128,6 +134,8 @@ export const APP_SHELL_COPY: Record<UiLanguage, AppShellCopy> = {
     navMcpTopology: 'MCP टोपोलॉजी',
     navMarketplace: 'मार्केटप्लेस',
     installApp: 'अ‍ॅप इंस्टॉल करा',
+    installedApp: 'अ‍ॅप तयार',
+    themeLabel: 'थीम',
     themeLight: 'लाइट',
     themeDark: 'डार्क',
     mcpTrace: 'MCP ट्रेस',
@@ -272,8 +280,50 @@ export const UI_PHRASE_MAP: Record<string, { hi: string; mr: string }> = {
   // Suppliers & Restock
   'Suppliers & Restock': { hi: 'सप्लायर और रीस्टॉक', mr: 'पुरवठादार आणि रीस्टॉक' },
   'Add Supplier': { hi: 'नया सप्लायर जोड़ें', mr: 'नवीन पुरवठादार जोडा' },
+  'Edit Supplier': { hi: 'सप्लायर संपादित करें', mr: 'पुरवठादार संपादित करा' },
+  'Email Address (Optional)': { hi: 'ईमेल पता (वैकल्पिक)', mr: 'ईमेल पत्ता (ऐच्छिक)' },
+  'Supplier Email': { hi: 'सप्लायर ईमेल', mr: 'पुरवठादार ईमेल' },
+  'Automatic Regenerate Orders': { hi: 'ऑटोमैटिक रीस्टॉक ऑर्डर बनाएँ', mr: 'स्वयंचलित रीस्टॉक ऑर्डर्स तयार करा' },
+  'Manual Restock Orders': { hi: 'मैनुअल रीस्टॉक ऑर्डर', mr: 'मॅन्युअल रीस्टॉक ऑर्डर्स' },
+  'Create Manual Restock Order': { hi: 'मैनुअल रीस्टॉक ऑर्डर बनाएँ', mr: 'मॅन्युअल रीस्टॉक ऑर्डर तयार करा' },
+  'Order Notes (Optional)': { hi: 'ऑर्डर नोट्स (वैकल्पिक)', mr: 'ऑर्डर टिपा (ऐच्छिक)' },
+  'Select Products & Quantities': { hi: 'उत्पाद और मात्रा चुनें', mr: 'उत्पादने आणि प्रमाण निवडा' },
+  'Create Restock Draft': { hi: 'रीस्टॉक ड्राफ़्ट बनाएँ', mr: 'रीस्टॉक मसुदा तयार करा' },
   'Generate WhatsApp Orders': { hi: 'WhatsApp ऑर्डर बनाएँ', mr: 'WhatsApp ऑर्डर्स तयार करा' },
   'Send via WhatsApp': { hi: 'WhatsApp पर भेजें', mr: 'WhatsApp वर पाठवा' },
+
+  // Calendar & Range
+  'Last 14 days': { hi: 'पिछले 14 दिन', mr: 'मागील 14 दिवस' },
+  'Last 7 days': { hi: 'पिछले 7 दिन', mr: 'मागील 7 दिवस' },
+  'Pick start day (next 7 days)': { hi: 'शुरुआती दिन चुनें (अगले 7 दिन)', mr: 'सुरुवातीचा दिवस निवडा (पुढील 7 दिवस)' },
+  'Pick start day (next 14 days)': { hi: 'शुरुआती दिन चुनें (अगले 14 दिन)', mr: 'सुरुवातीचा दिवस निवडा (पुढील 14 दिवस)' },
+  '14-day range highlighted': { hi: '14-दिन की अवधि हाइलाइट की गई', mr: '14-दिवसांचा कालावधी हायलाइट केला' },
+  '7-day range highlighted': { hi: '7-दिन की अवधि हाइलाइट की गई', mr: '7-दिवसांचा कालावधी हायलाइट केला' },
+  'Sales recorded': { hi: 'बिक्री दर्ज', mr: 'विक्री नोंदवली' },
+  Reset: { hi: 'रीसेट', mr: 'रीसेट' },
+  'Previous month': { hi: 'पिछला महीना', mr: 'मागील महिना' },
+  'Next month': { hi: 'अगला महीना', mr: 'पुढील महिना' },
+
+  // Customers & Archive
+  Active: { hi: 'सक्रिय', mr: 'सक्रिय' },
+  Archived: { hi: 'आर्काइव्ड', mr: 'संग्रहित' },
+  'Archive Inactive': { hi: 'निष्क्रिय आर्काइव करें', mr: 'निष्क्रिय संग्रहित करा' },
+  Unarchive: { hi: 'पुनः सक्रिय करें', mr: 'पुन्हा सक्रिय करा' },
+  'Archive Customer': { hi: 'ग्राहक आर्काइव करें', mr: 'ग्राहक संग्रहित करा' },
+  'Inactive >3 months · ₹0 balance': { hi: '3 महीने से अधिक निष्क्रिय · ₹0 बकाया', mr: '3 महिन्यांपेक्षा जास्त निष्क्रिय · ₹0 बाकी' },
+  'Last activity': { hi: 'अंतिम गतिविधि', mr: 'शेवटची हालचाल' },
+  'No archived customers yet.': { hi: 'अभी कोई आर्काइव किया गया ग्राहक नहीं है।', mr: 'अद्याप कोणतेही संग्रहित ग्राहक नाहीत.' },
+
+  // Product Editing
+  'Edit Product': { hi: 'उत्पाद संपादित करें', mr: 'उत्पादन संपादित करा' },
+  'Product Name': { hi: 'उत्पाद का नाम', mr: 'उत्पादनाचे नाव' },
+  'Selling Price': { hi: 'विक्रय मूल्य', mr: 'विक्री किंमत' },
+  'Cost Price': { hi: 'लागत मूल्य', mr: 'खरेदी किंमत' },
+  'Current Stock': { hi: 'वर्तमान स्टॉक', mr: 'सध्याचा साठा' },
+  'Reorder Point': { hi: 'रीऑर्डर पॉइंट', mr: 'रीऑर्डर पातळी' },
+  'Base Unit': { hi: 'मूल इकाई', mr: 'मूलभूत एकक' },
+  'Save Product': { hi: 'उत्पाद सहेजें', mr: 'उत्पादन जतन करा' },
+  Supplier: { hi: 'सप्लायर', mr: 'पुरवठादार' },
 
   // Topology & Addons
   'MCP Command Center & Topology': { hi: 'MCP कमांड सेंटर और टोपोलॉजी', mr: 'MCP कमांड सेंटर आणि टोपोलॉजी' },

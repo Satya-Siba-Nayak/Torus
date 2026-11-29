@@ -2,6 +2,8 @@
 
 import React, { useMemo, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowLeft,
   ArrowRight,
   Building2,
@@ -27,11 +29,13 @@ import {
   type CrmDeal,
   type KhataCustomer,
 } from '@torus/shared';
+import { useLanguage } from '@/components/LanguageProvider';
 import { PageSkeleton } from '@/components/PageSkeleton';
 import { SendEmailButton, SendEmailModal, type EmailSendTarget } from '@/components/SendEmailModal';
 import { useShop } from '@/components/ShopProvider';
 import { StructuredPhoneInput } from '@/components/StructuredPhoneInput';
 import {
+  archiveInactiveCustomers,
   createCrmDeal,
   createKhataCustomer,
   recordKhataPayment,
@@ -39,6 +43,7 @@ import {
   updateKhataCustomer,
   type PaymentMethod,
 } from '@/lib/api';
+import { translateUiPhrase } from '@/lib/i18n';
 
 const DEAL_STAGES: Array<{ id: CrmDeal['stage']; label: string }> = [
   { id: 'new', label: 'New Lead' },
@@ -55,6 +60,7 @@ function formatCustomerPhone(c: KhataCustomer): string {
 
 export default function CustomersPage() {
   const { dashboard, loading, refreshDashboard, showToast, handleUndo } = useShop();
+  const { lang } = useLanguage();
   const customers = dashboard?.customers ?? [];
   const transactions = dashboard?.transactions ?? [];
   const invoices = dashboard?.invoices ?? [];
@@ -62,6 +68,9 @@ export default function CustomersPage() {
   const deals = dashboard?.deals ?? [];
 
   const [crmView, setCrmView] = useState<'customers' | 'pipeline'>('customers');
+  const [archiveFilter, setArchiveFilter] = useState<'active' | 'archived' | 'all'>('active');
+  const [archivingInactive, setArchivingInactive] = useState(false);
+  const [togglingArchive, setTogglingArchive] = useState(false);
   const [detailTab, setDetailTab] = useState<'invoices' | 'orders' | 'activity'>('invoices');
   const [emailTarget, setEmailTarget] = useState<EmailSendTarget | null>(null);
   const [dealModalOpen, setDealModalOpen] = useState(false);
@@ -101,10 +110,19 @@ export default function CustomersPage() {
   const [editLimit, setEditLimit] = useState('3000');
   const [savingEdit, setSavingEdit] = useState(false);
 
+  const activeCustomers = useMemo(() => customers.filter((c) => !c.archived), [customers]);
+  const archivedCustomers = useMemo(() => customers.filter((c) => Boolean(c.archived)), [customers]);
+
+  const statusFilteredCustomers = useMemo(() => {
+    if (archiveFilter === 'active') return activeCustomers;
+    if (archiveFilter === 'archived') return archivedCustomers;
+    return customers;
+  }, [archiveFilter, activeCustomers, archivedCustomers, customers]);
+
   const filteredCustomers = useMemo(() => {
-    if (!search.trim()) return customers;
+    if (!search.trim()) return statusFilteredCustomers;
     const q = search.toLowerCase();
-    return customers.filter(
+    return statusFilteredCustomers.filter(
       (c) =>
         c.name.toLowerCase().includes(q) ||
         c.address.toLowerCase().includes(q) ||
@@ -113,15 +131,15 @@ export default function CustomersPage() {
         (c.gstin || '').toLowerCase().includes(q) ||
         c.aliases.some((a) => a.toLowerCase().includes(q))
     );
-  }, [customers, search]);
+  }, [statusFilteredCustomers, search]);
 
   const activeCustomer = useMemo(() => {
     if (selectedId) {
-      const hit = customers.find((c) => c.id === selectedId);
+      const hit = statusFilteredCustomers.find((c) => c.id === selectedId);
       if (hit) return hit;
     }
-    return filteredCustomers[0] ?? customers[0] ?? null;
-  }, [customers, filteredCustomers, selectedId]);
+    return filteredCustomers[0] ?? statusFilteredCustomers[0] ?? null;
+  }, [statusFilteredCustomers, filteredCustomers, selectedId]);
 
   const customerTxs = useMemo(() => {
     if (!activeCustomer) return [];
@@ -264,6 +282,38 @@ export default function CustomersPage() {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleArchiveInactive = async () => {
+    setArchivingInactive(true);
+    try {
+      const res = await archiveInactiveCustomers();
+      showToast(res.summary);
+      await refreshDashboard({ broadcast: true });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setArchivingInactive(false);
+    }
+  };
+
+  const handleToggleCustomerArchive = async (customer: KhataCustomer, archived: boolean) => {
+    setTogglingArchive(true);
+    try {
+      const res = await updateKhataCustomer(customer.id, { archived });
+      showToast(
+        archived
+          ? `${customer.name} archived`
+          : `${customer.name} restored to active customers`
+      );
+      if (!archived) setArchiveFilter('active');
+      await refreshDashboard({ broadcast: true });
+      if (res.customer) setSelectedId(res.customer.id);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setTogglingArchive(false);
     }
   };
 
@@ -457,7 +507,10 @@ export default function CustomersPage() {
         <div className="p-4">
           <div className="text-[11px] text-[var(--text-muted)]">Customer Accounts</div>
           <div className="mt-1 font-mono text-lg font-semibold text-[var(--text-primary)] tabular-nums">
-            {customers.length}
+            {activeCustomers.length}{' '}
+            <span className="text-xs font-normal text-[var(--text-muted)]">
+              {translateUiPhrase('Active', lang)} · {archivedCustomers.length} {translateUiPhrase('Archived', lang)}
+            </span>
           </div>
         </div>
         <div className="p-4">
@@ -475,7 +528,7 @@ export default function CustomersPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Directory */}
         <div className="lg:col-span-5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
-          <div className="p-3 border-b border-[var(--border-hairline)]">
+          <div className="p-3 border-b border-[var(--border-hairline)] space-y-2.5">
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
@@ -486,10 +539,57 @@ export default function CustomersPage() {
                 className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
               />
             </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                className="inline-flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5"
+                role="tablist"
+                aria-label="Customer status filter"
+              >
+                {(
+                  [
+                    { id: 'active' as const, label: translateUiPhrase('Active', lang), count: activeCustomers.length },
+                    { id: 'archived' as const, label: translateUiPhrase('Archived', lang), count: archivedCustomers.length },
+                    { id: 'all' as const, label: 'All', count: customers.length },
+                  ]
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={archiveFilter === tab.id}
+                    onClick={() => setArchiveFilter(tab.id)}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+                      archiveFilter === tab.id
+                        ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {tab.label} ({tab.count})
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                disabled={archivingInactive}
+                onClick={() => void handleArchiveInactive()}
+                title={translateUiPhrase('Inactive >3 months · ₹0 balance', lang)}
+                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
+              >
+                <Archive className="h-3 w-3" />
+                <span>{translateUiPhrase('Archive Inactive', lang)}</span>
+              </button>
+            </div>
           </div>
 
           <div className="divide-y divide-[var(--border-hairline)] max-h-[560px] overflow-y-auto">
-            {filteredCustomers.map((c) => {
+            {filteredCustomers.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[var(--text-muted)]">
+                {archiveFilter === 'archived'
+                  ? translateUiPhrase('No archived customers yet.', lang)
+                  : 'No customers match your filter.'}
+              </div>
+            ) : (
+              filteredCustomers.map((c) => {
               const selected = activeCustomer?.id === c.id;
               const util = Math.min(
                 100,
@@ -506,7 +606,14 @@ export default function CustomersPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--text-primary)]">{c.name}</div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-semibold text-[var(--text-primary)]">{c.name}</span>
+                        {c.archived && (
+                          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                            {translateUiPhrase('Archived', lang)}
+                          </span>
+                        )}
+                      </div>
                       <div className="mt-0.5 text-[11px] text-[var(--text-muted)] truncate">{c.address}</div>
                     </div>
                     <div className="shrink-0 text-right font-mono tabular-nums">
@@ -526,7 +633,7 @@ export default function CustomersPage() {
                   </div>
                 </button>
               );
-            })}
+            }))}
           </div>
         </div>
 
@@ -541,7 +648,20 @@ export default function CustomersPage() {
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-semibold text-[var(--text-primary)]">{activeCustomer.name}</h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-[var(--text-primary)]">{activeCustomer.name}</h2>
+                      {activeCustomer.archived && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                          <Archive className="h-3 w-3" />
+                          {translateUiPhrase('Archived', lang)}
+                        </span>
+                      )}
+                    </div>
+                    {activeCustomer.archived && (
+                      <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
+                        {translateUiPhrase('Inactive >3 months · ₹0 balance', lang)}
+                      </div>
+                    )}
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
                       <span className="inline-flex items-center gap-1.5 font-mono">
                         <Phone className="h-3 w-3 text-[var(--text-muted)]" />
@@ -574,7 +694,28 @@ export default function CustomersPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {activeCustomer.archived ? (
+                      <button
+                        type="button"
+                        disabled={togglingArchive}
+                        onClick={() => void handleToggleCustomerArchive(activeCustomer, false)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 disabled:opacity-50 cursor-pointer"
+                      >
+                        <ArchiveRestore className="h-3.5 w-3.5" />
+                        {translateUiPhrase('Unarchive', lang)}
+                      </button>
+                    ) : activeCustomer.khata_balance <= 0 ? (
+                      <button
+                        type="button"
+                        disabled={togglingArchive}
+                        onClick={() => void handleToggleCustomerArchive(activeCustomer, true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        {translateUiPhrase('Archive Customer', lang)}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={openEditCustomer}

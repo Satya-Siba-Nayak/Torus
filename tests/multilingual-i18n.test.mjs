@@ -112,3 +112,56 @@ test('Issue #5: Translate button sits beside logo in AppShell and LanguageProvid
     `Expected TranslateButton beside both desktop and mobile logos, found ${translateMatches.length}`
   );
 });
+
+test('Issues #12-#16: navigation dedupe, desktop sidebar split pills, calendar 14-day highlight & EN/HI/MR translations', () => {
+  const shellSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/components/AppShell.tsx'),
+    'utf8'
+  );
+  // #12 Single Suppliers entry + dedupe guard
+  const navSupplierMatches = shellSrc.match(/navSuppliers/g) ?? [];
+  assert.equal(navSupplierMatches.length, 1);
+  assert.match(shellSrc, /dedupeNavItems/);
+
+  // #14 Desktop sidebar bottom pill layout without Live multi-device sync, mobile untouched
+  const desktopSection =
+    shellSrc.split('data-testid="desktop-sidebar-bottom"')[1]?.split('Discreet PWA Install Trigger')[0] ??
+    '';
+  assert.ok(desktopSection.length > 0);
+  assert.doesNotMatch(desktopSection, /Live multi-device sync/);
+  assert.match(desktopSection, /navCopy\.installApp/);
+  assert.match(desktopSection, /navCopy\.themeLabel/);
+  assert.match(desktopSection, /navCopy\.settings/);
+  assert.match(desktopSection, /navCopy\.mcpTrace/);
+  assert.match(shellSrc, /Live multi-device sync/); // retained in mobile drawer
+
+  // #13 Calendar always highlights active 7 or 14-day bar graph range & localizes month/weekdays
+  const pickerSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/components/dashboard/DateRangePicker.tsx'),
+    'utf8'
+  );
+  assert.match(pickerSrc, /chartStartDate \?\? addDaysIso\(todayIso, -\(rangeDays - 1\)\)/);
+  assert.match(pickerSrc, /14-day range highlighted/);
+  assert.match(pickerSrc, /7-day range highlighted/);
+  assert.match(pickerSrc, /activeSalesDays/);
+  assert.match(pickerSrc, /useLanguage/);
+
+  // EN/HI/MR i18n dictionary coverage for new Issues #13-#16 strings
+  const i18nSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/lib/i18n.ts'),
+    'utf8'
+  );
+  for (const phrase of [
+    '14-day range highlighted',
+    'Archive Inactive',
+    'Archived',
+    'Edit Supplier',
+    'Email Address (Optional)',
+    'Automatic Regenerate Orders',
+    'Manual Restock Orders',
+    'Edit Product',
+    'Save Product',
+  ]) {
+    assert.ok(i18nSrc.includes(phrase), `Missing i18n phrase mapping for: ${phrase}`);
+  }
+});

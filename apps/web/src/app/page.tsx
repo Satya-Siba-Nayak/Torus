@@ -6,10 +6,14 @@ import { Database, FileScan, Plus, RotateCcw } from 'lucide-react';
 import { useShop } from '@/components/ShopProvider';
 import { BatchOrderTimeline } from '@/components/dashboard/BatchOrderTimeline';
 import { DashboardSkeleton } from '@/components/dashboard/DashboardSkeleton';
-import { DateRangePicker, addDaysIso } from '@/components/dashboard/DateRangePicker';
+import { DateRangePicker, addDaysIso, toLocalIsoDate } from '@/components/dashboard/DateRangePicker';
 import { InventoryStatusDonut } from '@/components/dashboard/InventoryStatusDonut';
 import { KpiStrip } from '@/components/dashboard/KpiStrip';
-import { SalesActivityChart, extractIsoDay } from '@/components/dashboard/SalesActivityChart';
+import {
+  SalesActivityChart,
+  aggregateSalesActivityByDay,
+  extractIsoDay,
+} from '@/components/dashboard/SalesActivityChart';
 import { useLocalUserName, useTimeGreeting } from '@/lib/user-prefs';
 
 export default function DashboardPage() {
@@ -26,9 +30,22 @@ export default function DashboardPage() {
   const invoices = useMemo(() => dashboard?.invoices ?? [], [dashboard?.invoices]);
 
   const customEndDate = useMemo(
-    () => (customStartDate ? addDaysIso(customStartDate, 6) : null),
-    [customStartDate]
+    () => (customStartDate ? addDaysIso(customStartDate, rangeDays - 1) : null),
+    [customStartDate, rangeDays]
   );
+
+  const todayIso = toLocalIsoDate(new Date());
+  const chartStartDate = customStartDate ?? addDaysIso(todayIso, -(rangeDays - 1));
+  const chartEndDate = customStartDate ? addDaysIso(customStartDate, rangeDays - 1) : todayIso;
+
+  const activeSalesDays = useMemo(() => {
+    const byDay = aggregateSalesActivityByDay(transactions, invoices, salesOrders);
+    const active = new Set<string>();
+    for (const [day, entry] of byDay.entries()) {
+      if (entry.count > 0) active.add(day);
+    }
+    return active;
+  }, [transactions, invoices, salesOrders]);
 
   const salesTransactions = useMemo(
     () => transactions.filter((t) => t.tx_type !== 'bill_ingest'),
@@ -148,6 +165,10 @@ export default function DashboardPage() {
           <DateRangePicker
             startDate={customStartDate}
             rangeDays={rangeDays}
+            chartStartDate={chartStartDate}
+            chartEndDate={chartEndDate}
+            activeSalesDays={activeSalesDays}
+            onRangeChange={(days) => setRangeDays(days)}
             onSelectStartDate={(iso) => setCustomStartDate(iso)}
             onReset={() => setCustomStartDate(null)}
           />

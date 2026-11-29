@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS suppliers (
   name TEXT NOT NULL,
   contact_name TEXT NOT NULL,
   whatsapp_phone TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL,
   lead_time_days INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -58,7 +59,11 @@ CREATE TABLE IF NOT EXISTS khata_customers (
   gstin TEXT NOT NULL DEFAULT '',
   khata_balance REAL NOT NULL DEFAULT 0,
   credit_limit REAL NOT NULL DEFAULT 5000,
-  last_transaction_at TEXT DEFAULT NULL
+  last_transaction_at TEXT DEFAULT NULL,
+  archived INTEGER NOT NULL DEFAULT 0,
+  archived_at TEXT DEFAULT NULL,
+  archive_exempt INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS shop_profile (

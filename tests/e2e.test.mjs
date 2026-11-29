@@ -1300,7 +1300,7 @@ test('D1Adapter caches schema verification across warm instances, supports wipe/
   const coldAdapter = new D1Adapter(mockD1);
   await coldAdapter.resetDemoData();
   const coldAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
-  assert.equal(coldAlterCount, 9);
+  assert.equal(coldAlterCount, 14);
 
   const countRow = await coldAdapter.get('SELECT COUNT(*) as cnt FROM skus');
   assert.equal(Number(countRow.cnt), 30);
@@ -1335,7 +1335,7 @@ test('D1Adapter caches schema verification across warm instances, supports wipe/
   executedSql.length = 0;
   await warmAdapter.resetDemoData();
   const resetAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
-  assert.equal(resetAlterCount, 9);
+  assert.equal(resetAlterCount, 14);
 
   rawDb.close();
 });
@@ -2208,7 +2208,7 @@ test('D1Adapter.ensureUpgrades rethrows unexpected DB errors instead of caching 
     alterCalls = 0;
     const adapter2 = new D1Adapter(mockD1);
     await adapter2.resetDemoData();
-    assert.equal(alterCalls, 9);
+    assert.equal(alterCalls, 14);
     assert.equal(Number((await adapter2.get('SELECT COUNT(*) as cnt FROM skus')).cnt), 30);
   } finally {
     rawDb.close();
@@ -2967,6 +2967,167 @@ test('Send invoice, sales order, and sales record to customer email (Issue #3)',
     assert.equal(failSendRes.status, 400);
     const failJson = await failSendRes.json();
     assert.match(failJson.error, /email address/i);
+  } finally {
+    db.close();
+  }
+});
+
+test('Issue #15: auto-archives customers inactive >3 months with zero debt while keeping indebted customers active', async () => {
+  const { db, app } = createTestHarness();
+  try {
+    await db.ensureSeeded();
+    const fiveMonthsAgo = new Date(Date.now() - 150 * 86400000)
+      .toISOString()
+      .replace('T', ' ')
+      .slice(0, 19);
+    const recentDate = new Date(Date.now() - 10 * 86400000)
+      .toISOString()
+      .replace('T', ' ')
+      .slice(0, 19);
+
+    const idleZeroRes = await db.run(
+      `INSERT INTO khata_customers (name, aliases, phone, phone_country_code, phone_number, email, address, gstin, khata_balance, credit_limit, last_transaction_at)
+       VALUES (?, '[]', ?, '+91', '9811111111', '', 'Old Lane', '', 0, 3000, ?)`,
+      ['Dormant Zero Customer', '+919811111111', fiveMonthsAgo]
+    );
+    const idleDebtRes = await db.run(
+      `INSERT INTO khata_customers (name, aliases, phone, phone_country_code, phone_number, email, address, gstin, khata_balance, credit_limit, last_transaction_at)
+       VALUES (?, '[]', ?, '+91', '9822222222', '', 'Debt Lane', '', 450, 3000, ?)`,
+      ['Dormant Debt Customer', '+919822222222', fiveMonthsAgo]
+    );
+    const recentZeroRes = await db.run(
+      `INSERT INTO khata_customers (name, aliases, phone, phone_country_code, phone_number, email, address, gstin, khata_balance, credit_limit, last_transaction_at)
+       VALUES (?, '[]', ?, '+91', '9833333333', '', 'Active Lane', '', 0, 3000, ?)`,
+      ['Recent Zero Customer', '+919833333333', recentDate]
+    );
+
+    const dashRes = await app.request('/api/dashboard');
+    assert.equal(dashRes.status, 200);
+    const dash = await dashRes.json();
+
+    const idleZero = dash.customers.find((c) => c.id === idleZeroRes.lastInsertRowid);
+    const idleDebt = dash.customers.find((c) => c.id === idleDebtRes.lastInsertRowid);
+    const recentZero = dash.customers.find((c) => c.id === recentZeroRes.lastInsertRowid);
+
+    assert.equal(idleZero.archived, true);
+    assert.ok(idleZero.archived_at);
+    assert.equal(idleDebt.archived, false);
+    assert.equal(recentZero.archived, false);
+
+    // Indebted customer cannot be manually archived either
+    const failArchiveRes = await app.request(`/api/crm/customers/${idleDebtRes.lastInsertRowid}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ archived: true }),
+    });
+    assert.equal(failArchiveRes.status, 400);
+
+    // Unarchiving exempts customer from re-archiving on next dashboard reload
+    const unarchiveRes = await app.request(`/api/crm/customers/${idleZeroRes.lastInsertRowid}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ archived: false }),
+    });
+    assert.equal(unarchiveRes.status, 200);
+
+    const dash2Res = await app.request('/api/dashboard');
+    assert.equal(dash2Res.status, 200);
+    const dash2 = await dash2Res.json();
+    const restored = dash2.customers.find((c) => c.id === idleZeroRes.lastInsertRowid);
+    assert.equal(restored.archived, false);
+  } finally {
+    db.close();
+  }
+});
+
+test('Issue #16: supplier optional email, manual restock order endpoint, and full individual SKU edit', async () => {
+  const { db, app } = createTestHarness();
+  try {
+    await db.ensureSeeded();
+
+    // 1. Invalid email rejected on create supplier
+    const badSupRes = await app.request('/api/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Bad Email Supply',
+        email: 'not-an-email',
+      }),
+    });
+    assert.equal(badSupRes.status, 400);
+
+    // 2. Valid optional email saved and updated cleanly
+    const goodSupRes = await app.request('/api/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Fresh Harvest Supply',
+        contact_name: 'Kiran Rao',
+        whatsapp_phone: '+91 98100 55555',
+        email: 'orders@freshharvest.in',
+        category: 'Dairy & Bakery',
+        lead_time_days: 2,
+      }),
+    });
+    assert.equal(goodSupRes.status, 200);
+    const createdSup = (await goodSupRes.json()).supplier;
+    assert.equal(createdSup.email, 'orders@freshharvest.in');
+
+    const patchSupRes = await app.request(`/api/suppliers/${createdSup.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'dispatch@freshharvest.in',
+        lead_time_days: 3,
+      }),
+    });
+    assert.equal(patchSupRes.status, 200);
+    const patchedSup = (await patchSupRes.json()).supplier;
+    assert.equal(patchedSup.email, 'dispatch@freshharvest.in');
+    assert.equal(patchedSup.lead_time_days, 3);
+
+    // 3. Manual restock order alongside automatic regenerate orders
+    const manualOrderRes = await app.request('/api/restock/manual', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        supplier_id: createdSup.id,
+        items: [{ sku_id: 1, order_qty: 12 }],
+        notes: 'Deliver before 7 AM',
+        shop_name: 'Torus Mart',
+      }),
+    });
+    assert.equal(manualOrderRes.status, 200);
+    const manualPayload = await manualOrderRes.json();
+    assert.equal(manualPayload.ok, true);
+    assert.equal(manualPayload.group.supplier_id, createdSup.id);
+    assert.equal(manualPayload.group.supplier_email, 'dispatch@freshharvest.in');
+    assert.equal(manualPayload.group.is_manual, true);
+    assert.equal(manualPayload.group.items.length, 1);
+    assert.equal(manualPayload.group.items[0].order_qty, 12);
+    assert.match(manualPayload.group.whatsapp_message, /Deliver before 7 AM/);
+
+    // 4. Full individual SKU edit including name, category, pricing, reorder point & supplier
+    const editSkuRes = await app.request('/api/inventory/skus/1', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Amul Taaza Toned Milk 500ml Pack',
+        category: 'Fresh Milk & Paneer',
+        base_unit: 'pouch',
+        selling_price: 29,
+        cost_price: 25,
+        reorder_point: 8,
+        supplier_id: createdSup.id,
+      }),
+    });
+    assert.equal(editSkuRes.status, 200);
+    const editSkuPayload = await editSkuRes.json();
+    assert.equal(editSkuPayload.sku.name, 'Amul Taaza Toned Milk 500ml Pack');
+    assert.equal(Number(editSkuPayload.sku.selling_price), 29);
+    assert.equal(Number(editSkuPayload.sku.cost_price), 25);
+    assert.equal(Number(editSkuPayload.sku.reorder_point), 8);
+    assert.equal(Number(editSkuPayload.sku.supplier_id), createdSup.id);
   } finally {
     db.close();
   }

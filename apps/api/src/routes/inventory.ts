@@ -238,9 +238,21 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
       hsn_code?: string;
       reorder_point?: number;
       base_unit?: string;
+      supplier_id?: number;
       barcode?: string;
       fridge_id?: number | null;
     };
+
+    let nextSupplierId = Number(existing.supplier_id);
+    if (body.supplier_id !== undefined) {
+      const candidateSup = Number(body.supplier_id);
+      if (!Number.isFinite(candidateSup) || candidateSup <= 0) {
+        return c.json({ error: 'Select a valid supplier.' }, 400);
+      }
+      const sup = await db.get<{ id: number }>('SELECT id FROM suppliers WHERE id = ?', [candidateSup]);
+      if (!sup) return c.json({ error: 'Supplier not found.' }, 404);
+      nextSupplierId = candidateSup;
+    }
 
     let barcode: string | undefined;
     if (body.barcode !== undefined) {
@@ -341,7 +353,7 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
 
     await db.run(
       `UPDATE skus
-       SET name = ?, hinglish_aliases = ?, category = ?, base_unit = ?, selling_price = ?, cost_price = ?, gst_rate = ?, hsn_code = ?, reorder_point = ?
+       SET name = ?, hinglish_aliases = ?, category = ?, base_unit = ?, selling_price = ?, cost_price = ?, gst_rate = ?, hsn_code = ?, reorder_point = ?, supplier_id = ?
        WHERE id = ?`,
       [
         nextName,
@@ -353,6 +365,7 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
         nextGstRate,
         nextHsnCode,
         nextReorderPoint,
+        nextSupplierId,
         id,
       ]
     );

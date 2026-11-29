@@ -229,6 +229,22 @@ export function generateRestockOrders(shopName?: string): Promise<{
   });
 }
 
+export function createManualRestockOrder(payload: {
+  supplier_id: number;
+  items: Array<{ sku_id: number; order_qty: number }>;
+  notes?: string;
+  shop_name?: string;
+}): Promise<{
+  ok: boolean;
+  group: RestockOrderGroup;
+  summary: string;
+}> {
+  return apiFetch('/api/restock/manual', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Bank Transfer';
 
 export function recordKhataPayment(payload: {
@@ -270,11 +286,24 @@ export function updateKhataCustomer(
     address?: string;
     gstin?: string;
     credit_limit?: number;
+    archived?: boolean;
   }
 ): Promise<{ ok: boolean; customer: KhataCustomer; summary: string }> {
   return apiFetch(`/api/crm/customers/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),
+  });
+}
+
+export function archiveInactiveCustomers(): Promise<{
+  ok: boolean;
+  archivedCount: number;
+  archivedIds: number[];
+  summary: string;
+}> {
+  return apiFetch('/api/crm/customers/archive-inactive', {
+    method: 'POST',
+    body: '{}',
   });
 }
 
@@ -331,6 +360,7 @@ export function updateProductSku(
     gst_rate?: number;
     hsn_code?: string;
     reorder_point?: number;
+    supplier_id?: number;
   }
 ): Promise<{ ok: boolean; sku?: SkuRecord; summary?: string }> {
   return apiFetch(`/api/inventory/skus/${id}`, {
@@ -358,6 +388,7 @@ export function createSupplier(payload: {
   name: string;
   contact_name?: string;
   whatsapp_phone?: string;
+  email?: string;
   category?: string;
   lead_time_days?: number;
 }): Promise<{ ok: boolean; supplier: Supplier; already_existed?: boolean }> {
@@ -373,6 +404,7 @@ export function updateSupplier(
     name?: string;
     contact_name?: string;
     whatsapp_phone?: string;
+    email?: string;
     category?: string;
     lead_time_days?: number;
   }

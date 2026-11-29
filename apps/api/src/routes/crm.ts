@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { archiveInactiveZeroDebtCustomers } from '@torus/db';
 import {
   addDaysIso,
   parsePhoneParts,
@@ -136,7 +137,21 @@ export function createCrmRoutes(ctx: AppRouteContext) {
       address?: string;
       gstin?: string;
       credit_limit?: number;
+      archived?: boolean;
     };
+
+    if (body.archived === true) {
+      const existing = await db.get<{ name: string; khata_balance: number }>(
+        'SELECT name, khata_balance FROM khata_customers WHERE id = ?',
+        [id]
+      );
+      if (existing && Number(existing.khata_balance || 0) > 0) {
+        return c.json(
+          { error: `Cannot archive ${existing.name} while ₹${existing.khata_balance} debt remains.` },
+          400
+        );
+      }
+    }
 
     let phonePatch: { phone: string; phone_country_code: string; phone_number: string } | null = null;
     if (
@@ -169,10 +184,26 @@ export function createCrmRoutes(ctx: AppRouteContext) {
         ...(body.address !== undefined ? { address: body.address } : {}),
         ...(body.gstin !== undefined ? { gstin: body.gstin } : {}),
         ...(body.credit_limit !== undefined ? { credit_limit: Number(body.credit_limit) } : {}),
+        ...(body.archived !== undefined ? { archived: Boolean(body.archived) } : {}),
       },
       { traceId, mode: aiStatus.mode }
     );
     return c.json({ ok: true, customer: res.data.customer, summary: res.summary, trace: res.trace });
+  });
+
+  router.post('/api/crm/customers/archive-inactive', async (c) => {
+    const db = await ctx.getDb(c);
+    await db.ensureSeeded();
+    const result = await archiveInactiveZeroDebtCustomers(db);
+    return c.json({
+      ok: true,
+      archivedCount: result.archivedCount,
+      archivedIds: result.archivedIds,
+      summary:
+        result.archivedCount > 0
+          ? `Archived ${result.archivedCount} inactive customer(s) (>3 months with ₹0 balance).`
+          : 'No inactive zero-balance customers (>3 months) required archiving.',
+    });
   });
 
   router.delete('/api/crm/customers/:id', async (c) => {

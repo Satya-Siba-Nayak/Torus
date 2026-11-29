@@ -20,6 +20,39 @@ export function extractIsoDay(ts: string | null | undefined): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : null;
 }
 
+export function aggregateSalesActivityByDay(
+  transactions: TransactionRecord[],
+  invoices: InvoiceRecord[],
+  salesOrders: SalesOrderRecord[]
+): Map<string, { amount: number; count: number }> {
+  const realByDay = new Map<string, { amount: number; count: number }>();
+  const addReal = (day: string | null, amount: number) => {
+    if (!day || amount <= 0) return;
+    const cur = realByDay.get(day) ?? { amount: 0, count: 0 };
+    cur.amount = Math.round((cur.amount + amount) * 100) / 100;
+    cur.count += 1;
+    realByDay.set(day, cur);
+  };
+
+  for (const tx of transactions) {
+    if (!tx.undone && tx.tx_type.startsWith('sale_')) {
+      addReal(extractIsoDay(tx.created_at), Number(tx.total_amount || 0));
+    }
+  }
+  for (const inv of invoices) {
+    if (inv.status !== 'draft') {
+      addReal(extractIsoDay(inv.created_at), Number(inv.total_amount || 0));
+    }
+  }
+  for (const so of salesOrders) {
+    if (so.status === 'confirmed') {
+      addReal(extractIsoDay(so.created_at), Number(so.total_amount || 0));
+    }
+  }
+
+  return realByDay;
+}
+
 export function SalesActivityChart({
   transactions,
   invoices,
@@ -42,33 +75,10 @@ export function SalesActivityChart({
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [cursorNotePos, setCursorNotePos] = useState<{ x: number; y: number } | null>(null);
 
-  const effectiveDays = customStartDate ? 7 : rangeDays;
+  const effectiveDays = rangeDays;
 
   const activitySeries = useMemo<ActivityDayPoint[]>(() => {
-    const realByDay = new Map<string, { amount: number; count: number }>();
-    const addReal = (day: string | null, amount: number) => {
-      if (!day || amount <= 0) return;
-      const cur = realByDay.get(day) ?? { amount: 0, count: 0 };
-      cur.amount = Math.round((cur.amount + amount) * 100) / 100;
-      cur.count += 1;
-      realByDay.set(day, cur);
-    };
-
-    for (const tx of transactions) {
-      if (!tx.undone && tx.tx_type.startsWith('sale_')) {
-        addReal(extractIsoDay(tx.created_at), Number(tx.total_amount || 0));
-      }
-    }
-    for (const inv of invoices) {
-      if (inv.status !== 'draft') {
-        addReal(extractIsoDay(inv.created_at), Number(inv.total_amount || 0));
-      }
-    }
-    for (const so of salesOrders) {
-      if (so.status === 'confirmed') {
-        addReal(extractIsoDay(so.created_at), Number(so.total_amount || 0));
-      }
-    }
+    const realByDay = aggregateSalesActivityByDay(transactions, invoices, salesOrders);
 
     const now = new Date();
     const todayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0);
@@ -161,7 +171,7 @@ export function SalesActivityChart({
           >
             {customStartDate && (
               <option value="custom">
-                7 days from{' '}
+                {effectiveDays} days from{' '}
                 {parseLocalIsoDate(customStartDate).toLocaleDateString('en-IN', {
                   month: 'short',
                   day: 'numeric',
@@ -182,7 +192,7 @@ export function SalesActivityChart({
           </div>
           <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
             {customStartDate
-              ? 'No sales recorded in this 7-day window'
+              ? `No sales recorded in this ${effectiveDays}-day window`
               : `No sales recorded in the last ${rangeDays} days`}
           </h3>
           <p className="mt-1 max-w-sm text-xs text-[var(--text-muted)] leading-relaxed">

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Camera, ChevronDown, ChevronRight, FileScan, Plus, Search, Sliders, X } from 'lucide-react';
+import { Camera, ChevronDown, ChevronRight, Edit3, FileScan, Plus, Search, Sliders, X } from 'lucide-react';
 import {
   CATEGORY_SHELF_LIFE_DEFAULTS,
   INDIA_GST_CATEGORY_RULES,
@@ -10,8 +10,10 @@ import {
   extractInclusiveGst,
   isColdChainProduct,
   resolveGstForProduct,
+  roundQty,
 } from '@torus/shared';
 import { BarcodeField } from '@/components/BarcodeField';
+import { useLanguage } from '@/components/LanguageProvider';
 import { PageSkeleton } from '@/components/PageSkeleton';
 import { useShop } from '@/components/ShopProvider';
 import { useInstalledAddons } from '@/lib/addon-catalog';
@@ -21,10 +23,12 @@ import {
   adjustInventoryStock,
   createProductSku,
   fetchFridges,
+  updateProductSku,
   updateSkuBarcode,
   updateSkuFridge,
   type FridgeUnit,
 } from '@/lib/api';
+import { translateUiPhrase } from '@/lib/i18n';
 import type { SkuRecord } from '@torus/shared';
 
 type InventoryTab = 'all' | 'expiring' | 'low_stock' | 'expired_idle' | 'receipts' | 'moves';
@@ -45,6 +49,7 @@ export default function InventoryPage() {
   const fridgeWatchInstalled = installedAddons.includes('fridges');
   const barcodeCopy = useBarcodeUiCopy();
   const coldCopy = useColdChainCopy();
+  const { lang } = useLanguage();
   const skus = dashboard?.skus ?? [];
   const suppliers = dashboard?.suppliers ?? [];
   const transactions = dashboard?.transactions ?? [];
@@ -55,10 +60,36 @@ export default function InventoryPage() {
   const [search, setSearch] = useState('');
   const [expandedSkuId, setExpandedSkuId] = useState<number | null>(1);
   const [editSku, setEditSku] = useState<SkuRecord | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editCategory, setEditCategory] = useState('Dairy');
+  const [editBaseUnit, setEditBaseUnit] = useState('pack');
+  const [editSellingPrice, setEditSellingPrice] = useState('');
+  const [editCostPrice, setEditCostPrice] = useState('');
+  const [editStock, setEditStock] = useState('');
+  const [editReorderPoint, setEditReorderPoint] = useState('');
+  const [editGstRate, setEditGstRate] = useState('');
+  const [editHsnCode, setEditHsnCode] = useState('');
+  const [editSupplierId, setEditSupplierId] = useState<number>(1);
   const [editBarcode, setEditBarcode] = useState('');
   const [editFridgeId, setEditFridgeId] = useState<number | null>(null);
   const [fridgeUnits, setFridgeUnits] = useState<FridgeUnit[]>([]);
   const [savingBarcode, setSavingBarcode] = useState(false);
+
+  const openEditProduct = (sku: SkuRecord) => {
+    setEditSku(sku);
+    setEditName(sku.name);
+    setEditCategory(sku.category);
+    setEditBaseUnit(sku.base_unit);
+    setEditSellingPrice(String(sku.selling_price));
+    setEditCostPrice(String(sku.cost_price));
+    setEditStock(String(sku.total_stock));
+    setEditReorderPoint(String(sku.reorder_point));
+    setEditGstRate(String(sku.gst_rate ?? 5));
+    setEditHsnCode(sku.hsn_code || '');
+    setEditSupplierId(sku.supplier_id || suppliers[0]?.id || 1);
+    setEditBarcode(sku.barcode || '');
+    setEditFridgeId(sku.fridge_id);
+  };
 
   useEffect(() => {
     if (!fridgeWatchInstalled) return;
@@ -589,19 +620,14 @@ export default function InventoryPage() {
                             HSN {sku.hsn_code} · {sku.supplier_name}
                             {barcodePosInstalled ? ` · ${sku.barcode || '—'}` : ''}
                           </div>
-                          {(barcodePosInstalled || (fridgeWatchInstalled && isColdChainProduct(sku.category, sku.name))) && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditSku(sku);
-                                setEditBarcode(sku.barcode || '');
-                                setEditFridgeId(sku.fridge_id);
-                              }}
-                              className="rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[10px] text-[var(--text-primary)] cursor-pointer"
-                            >
-                              {barcodeCopy.editProduct}
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openEditProduct(sku)}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer shrink-0"
+                          >
+                            <Edit3 className="h-3 w-3" />
+                            {translateUiPhrase('Edit Product', lang)}
+                          </button>
                         </div>
                         {sku.batches.length === 0 ? (
                           <div className="text-xs text-rose-700 dark:text-rose-400">No active stock batches.</div>
@@ -737,57 +763,66 @@ export default function InventoryPage() {
                         </td>
 
                         <td className="py-3 pl-3 pr-4 text-right">
-                          {sku.has_expiring_tomorrow ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-                              <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                              Expiring Soon
-                            </span>
-                          ) : sku.is_low_stock ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] text-rose-700 dark:text-rose-400">
-                              <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-                              Low Stock
-                            </span>
-                          ) : sku.is_dead_stock ? (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
-                              <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
-                              Slow / Idle
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400/90">
-                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                              In Stock
-                            </span>
-                          )}
+                          <div className="inline-flex items-center justify-end gap-2">
+                            {sku.has_expiring_tomorrow ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+                                Expiring Soon
+                              </span>
+                            ) : sku.is_low_stock ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] text-rose-700 dark:text-rose-400">
+                                <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                                Low Stock
+                              </span>
+                            ) : sku.is_dead_stock ? (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-secondary)]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
+                                Slow / Idle
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 dark:text-emerald-400/90">
+                                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                                In Stock
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditProduct(sku);
+                              }}
+                              title={translateUiPhrase('Edit Product', lang)}
+                              aria-label={`${translateUiPhrase('Edit Product', lang)}: ${sku.name}`}
+                              className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
 
                       {isExpanded && (
                         <tr className="bg-[var(--bg-elevated)]">
                           <td colSpan={6} className="px-4 py-3 pl-10">
-                            {(barcodePosInstalled || (fridgeWatchInstalled && isColdChainProduct(sku.category, sku.name))) && (
-                              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                                <div className="space-y-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
-                                  {barcodePosInstalled && <div>{barcodeCopy.barcode}: {sku.barcode || '—'}</div>}
-                                  {fridgeWatchInstalled && isColdChainProduct(sku.category, sku.name) && (
-                                    <div>
-                                      {coldCopy.storedIn}:{' '}
-                                      {fridgeUnits.find((unit) => unit.id === sku.fridge_id)?.name || coldCopy.unassigned}
-                                    </div>
-                                  )}
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditSku(sku);
-                                    setEditBarcode(sku.barcode || '');
-                                    setEditFridgeId(sku.fridge_id);
-                                  }}
-                                  className="rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--text-primary)] cursor-pointer"
-                                >
-                                  {barcodeCopy.editProduct}
-                                </button>
+                            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                              <div className="space-y-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                                {barcodePosInstalled && <div>{barcodeCopy.barcode}: {sku.barcode || '—'}</div>}
+                                {fridgeWatchInstalled && isColdChainProduct(sku.category, sku.name) && (
+                                  <div>
+                                    {coldCopy.storedIn}:{' '}
+                                    {fridgeUnits.find((unit) => unit.id === sku.fridge_id)?.name || coldCopy.unassigned}
+                                  </div>
+                                )}
                               </div>
-                            )}
+                              <button
+                                type="button"
+                                onClick={() => openEditProduct(sku)}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                              >
+                                <Edit3 className="h-3 w-3" />
+                                {translateUiPhrase('Edit Product', lang)}
+                              </button>
+                            </div>
                             <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2">
                               FEFO Batch Queue (Earliest expiry sold first unless overridden)
                             </div>
@@ -849,41 +884,215 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {editSku && (barcodePosInstalled || (fridgeWatchInstalled && isColdChainProduct(editSku.category, editSku.name))) && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+      {editSku && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px] overflow-y-auto"
+          onClick={() => setEditSku(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
+          >
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                {barcodeCopy.editProduct}
-              </h2>
+              <div>
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  {translateUiPhrase('Edit Product', lang)}
+                </h2>
+                <p className="text-[11px] font-mono text-[var(--text-muted)]">{editSku.sku_code}</p>
+              </div>
               <button
                 type="button"
                 onClick={() => setEditSku(null)}
-                className="rounded-md p-1 text-[var(--text-secondary)] cursor-pointer"
+                className="rounded-md p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form
-              className="space-y-3.5 p-5"
+              className="space-y-3.5 p-5 text-xs"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (!editName.trim()) return;
                 setSavingBarcode(true);
-                const cold = fridgeWatchInstalled && isColdChainProduct(editSku.category, editSku.name);
+                const cold = fridgeWatchInstalled && isColdChainProduct(editCategory, editName);
+                const parsedStock = Number(editStock);
                 void (async () => {
+                  await updateProductSku(editSku.id, {
+                    name: editName.trim(),
+                    category: editCategory.trim() || editSku.category,
+                    base_unit: editBaseUnit.trim() || editSku.base_unit,
+                    selling_price: Math.max(0.01, Number(editSellingPrice) || editSku.selling_price),
+                    cost_price: Math.max(0, Number(editCostPrice) || 0),
+                    reorder_point: Math.max(0, Number(editReorderPoint) || 0),
+                    gst_rate: Number.isFinite(Number(editGstRate)) ? Math.max(0, Number(editGstRate)) : editSku.gst_rate,
+                    hsn_code: editHsnCode.trim(),
+                    supplier_id: editSupplierId || editSku.supplier_id,
+                  });
+                  if (Number.isFinite(parsedStock) && parsedStock >= 0) {
+                    const delta = roundQty(parsedStock - editSku.total_stock);
+                    if (Math.abs(delta) >= 0.001) {
+                      await adjustInventoryStock({
+                        sku_id: editSku.id,
+                        qty_delta: delta,
+                        move_type: delta >= 0 ? 'receipt' : 'adjustment',
+                        reason: 'Edited stock level in product modal',
+                      });
+                    }
+                  }
                   if (barcodePosInstalled) await updateSkuBarcode(editSku.id, editBarcode.trim());
                   if (cold) await updateSkuFridge(editSku.id, editFridgeId);
-                  await refreshDashboard();
-                  showToast(barcodeCopy.saved);
+                  await refreshDashboard({ broadcast: true });
+                  showToast(`Updated ${editName.trim()}`);
                   setEditSku(null);
                 })()
                   .catch((err) =>
-                    showToast(err instanceof Error ? err.message : 'Could not save barcode')
+                    showToast(err instanceof Error ? err.message : 'Could not update product')
                   )
                   .finally(() => setSavingBarcode(false));
               }}
             >
-              <div className="text-xs text-[var(--text-secondary)]">{editSku.name}</div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
+                  {translateUiPhrase('Product Name', lang)} *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editName}
+                  onChange={(e) => setEditName(e.target.value)}
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Category</label>
+                  <select
+                    value={editCategory}
+                    onChange={(e) => setEditCategory(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
+                  >
+                    {!DEFAULT_CATEGORIES.includes(editCategory) && editCategory && (
+                      <option value={editCategory}>{editCategory}</option>
+                    )}
+                    {DEFAULT_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
+                    {translateUiPhrase('Base Unit', lang)}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editBaseUnit}
+                    onChange={(e) => setEditBaseUnit(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
+                    {translateUiPhrase('Selling Price', lang)} (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    required
+                    value={editSellingPrice}
+                    onChange={(e) => setEditSellingPrice(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
+                    {translateUiPhrase('Cost Price', lang)} (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    required
+                    value={editCostPrice}
+                    onChange={(e) => setEditCostPrice(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
+                    {translateUiPhrase('Current Stock', lang)}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editStock}
+                    onChange={(e) => setEditStock(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
+                    {translateUiPhrase('Reorder Point', lang)}
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={editReorderPoint}
+                    onChange={(e) => setEditReorderPoint(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">GST Rate (%)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="28"
+                    step="any"
+                    value={editGstRate}
+                    onChange={(e) => setEditGstRate(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">HSN Code</label>
+                  <input
+                    type="text"
+                    value={editHsnCode}
+                    onChange={(e) => setEditHsnCode(e.target.value)}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
+                    {translateUiPhrase('Supplier', lang)}
+                  </label>
+                  <select
+                    value={editSupplierId}
+                    onChange={(e) => setEditSupplierId(Number(e.target.value))}
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
+                  >
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               {barcodePosInstalled && (
                 <BarcodeField
                   value={editBarcode}
@@ -891,7 +1100,7 @@ export default function InventoryPage() {
                   onUnavailable={showToast}
                 />
               )}
-              {fridgeWatchInstalled && isColdChainProduct(editSku.category, editSku.name) && (
+              {fridgeWatchInstalled && isColdChainProduct(editCategory, editName) && (
                 <label className="block text-xs">
                   <span className="mb-1 block font-medium text-[var(--text-secondary)]">{coldCopy.storedIn}</span>
                   <select
@@ -918,10 +1127,10 @@ export default function InventoryPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={savingBarcode}
+                  disabled={savingBarcode || !editName.trim()}
                   className="rounded-lg torus-btn-primary px-3.5 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
-                  {savingBarcode ? '...' : barcodeCopy.save}
+                  {savingBarcode ? '...' : translateUiPhrase('Save Product', lang)}
                 </button>
               </div>
             </form>
