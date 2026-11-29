@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Database,
@@ -123,9 +123,13 @@ export function SettingsModal({
   const [groqApiKey, setGroqApiKey] = useState('');
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const wasOpenRef = useRef(false);
 
+  // Only initialize tabs & form drafts on the false -> true open transition,
+  // so 12s background dashboard refreshes never snap the tab back to "Shop"
+  // or wipe fields/PINs the user is actively typing.
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setErrorMsg(null);
       setRecordingKey(false);
       setConfirmAction(null);
@@ -144,12 +148,17 @@ export function SettingsModal({
       setOpenrouterApiKey(saved.openrouterApiKey || '');
       setGeminiApiKey(saved.geminiApiKey || '');
       setGroqApiKey(saved.groqApiKey || '');
+    } else if (!open && wasOpenRef.current) {
+      setRecordingKey(false);
+      setHeldModifierLabel(null);
+      document.body.removeAttribute('data-recording-shortcut');
     }
+    wasOpenRef.current = open;
   }, [open, initialTab, shopProfile, localUserName]);
 
   // Interactive shortcut key recorder (supports combos like Right Alt + Space AND solo modifiers like Right Alt)
   useEffect(() => {
-    if (!recordingKey) {
+    if (!open || !recordingKey) {
       document.body.removeAttribute('data-recording-shortcut');
       setHeldModifierLabel(null);
       return;
@@ -199,7 +208,7 @@ export function SettingsModal({
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('keyup', onKeyUp, true);
     };
-  }, [recordingKey, voicePrefs, setVoicePrefs, showToast]);
+  }, [open, recordingKey, voicePrefs, setVoicePrefs, showToast]);
 
   if (!open) return null;
 

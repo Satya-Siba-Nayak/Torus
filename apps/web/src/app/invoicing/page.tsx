@@ -44,7 +44,14 @@ export default function InvoicingPage() {
   const [search, setSearch] = useState('');
   const [payMethod, setPayMethod] = useState<PaymentMethod>('UPI');
   const [payingId, setPayingId] = useState<number | null>(null);
-  const [previewInv, setPreviewInv] = useState<InvoiceRecord | null>(null);
+  const [previewInvSnapshot, setPreviewInv] = useState<InvoiceRecord | null>(null);
+  const previewInv = useMemo(
+    () =>
+      previewInvSnapshot
+        ? invoices.find((i) => i.id === previewInvSnapshot.id) ?? previewInvSnapshot
+        : null,
+    [invoices, previewInvSnapshot]
+  );
 
   // Create New GST Invoice modal state
   const [createOpen, setCreateOpen] = useState(false);
