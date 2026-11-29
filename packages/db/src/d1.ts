@@ -5,6 +5,7 @@ import {
   type D1DatabaseLike,
   type DbAdapter,
   type ResetDemoOptions,
+  type SqlBatchStatement,
   type SqlParam,
   type SqlRunResult,
   type StoreState,
@@ -47,6 +48,27 @@ export class D1Adapter implements DbAdapter {
       changes: Number(res.meta?.changes ?? 0),
       lastInsertRowid: Number(res.meta?.last_row_id ?? 0),
     };
+  }
+
+  async batch(statements: SqlBatchStatement[]): Promise<SqlRunResult[]> {
+    if (statements.length === 0) return [];
+    const prepared = statements.map(({ sql, params = [] }) => {
+      const stmt = this.d1.prepare(sql);
+      return params.length > 0 ? stmt.bind(...params) : stmt;
+    });
+    const results = await this.d1.batch<{ meta?: { changes?: number; last_row_id?: number } }>(
+      prepared
+    );
+    return results.map((res) => ({
+      changes: Number(res?.meta?.changes ?? 0),
+      lastInsertRowid: Number(res?.meta?.last_row_id ?? 0),
+    }));
+  }
+
+  async runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
+    // Cloudflare D1 does not support explicit SQL BEGIN/COMMIT statements over prepare().run();
+    // multi-statement atomicity on D1 is provided via batch().
+    return fn();
   }
 
   async exec(sqlScript: string): Promise<void> {

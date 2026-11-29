@@ -22,11 +22,18 @@ export interface SqlRunResult {
   lastInsertRowid: number;
 }
 
+export interface SqlBatchStatement {
+  sql: string;
+  params?: SqlParam[];
+}
+
 export interface DbAdapter {
   readonly dialect: 'sqlite' | 'd1';
   all<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T[]>;
   get<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T | null>;
   run(sql: string, params?: SqlParam[]): Promise<SqlRunResult>;
+  batch(statements: SqlBatchStatement[]): Promise<SqlRunResult[]>;
+  runInTransaction<T>(fn: () => Promise<T>): Promise<T>;
   exec(sqlScript: string): Promise<void>;
   ensureSeeded(): Promise<void>;
   resetDemoData(options?: ResetDemoOptions): Promise<void>;

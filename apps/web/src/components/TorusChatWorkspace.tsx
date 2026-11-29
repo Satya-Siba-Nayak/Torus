@@ -176,10 +176,10 @@ function InlineBriefingCard({
   const deadCapital = briefing.dead_stock.reduce((s, d) => s + d.tied_up_capital, 0);
 
   return (
-    <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.06]">
+    <div className="mt-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-hairline)]">
         <div>
-          <div className="text-xs font-semibold text-zinc-100">Daily Briefing</div>
+          <div className="text-xs font-semibold text-[var(--text-primary)]">Daily Briefing</div>
           <div className="text-[11px] text-zinc-500">
             {briefing.expiring_tomorrow.length} expiring tomorrow · {briefing.low_stock.length} low
             stock · ₹{briefing.total_khata_outstanding.toLocaleString('en-IN')} receivables
@@ -201,14 +201,14 @@ function InlineBriefingCard({
           <button
             type="button"
             onClick={onTriggerRestock}
-            className="rounded-lg border border-white/[0.08] bg-[#17171C] px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-[#1E1E25] cursor-pointer"
+            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
           >
             Draft Restock
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
+      <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-hairline)]">
         {/* Expiring Tomorrow */}
         <div className="p-3.5 space-y-2">
           <div className="flex items-center justify-between text-[11px]">
@@ -224,7 +224,7 @@ function InlineBriefingCard({
                 key={`${e.sku_id}-${e.batch_code}`}
                 className="flex items-center justify-between text-xs"
               >
-                <span className="truncate pr-2 text-zinc-300">
+                <span className="truncate pr-2 text-[var(--text-secondary)]">
                   {e.sku_name.split(' ').slice(0, 3).join(' ')}
                 </span>
                 <span className="shrink-0 font-mono text-amber-300 tabular-nums">
@@ -242,14 +242,14 @@ function InlineBriefingCard({
               <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
               Low Stock ({briefing.low_stock.length})
             </span>
-            <Link href="/inventory" className="text-zinc-500 hover:text-zinc-300">
+            <Link href="/inventory" className="text-zinc-500 hover:text-[var(--text-secondary)]">
               View →
             </Link>
           </div>
           <div className="space-y-1.5">
             {briefing.low_stock.slice(0, 4).map((l) => (
               <div key={l.sku_id} className="flex items-center justify-between text-xs">
-                <span className="truncate pr-2 text-zinc-300">
+                <span className="truncate pr-2 text-[var(--text-secondary)]">
                   {l.sku_name.split(' ').slice(0, 3).join(' ')}
                 </span>
                 <span className="shrink-0 font-mono text-rose-400 tabular-nums">
@@ -263,7 +263,7 @@ function InlineBriefingCard({
         {/* Dead Stock */}
         <div className="p-3.5 space-y-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="inline-flex items-center gap-1.5 font-medium text-zinc-300">
+            <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
               <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
               Dead Stock (30d+)
             </span>
@@ -274,10 +274,10 @@ function InlineBriefingCard({
           <div className="space-y-1.5">
             {briefing.dead_stock.map((d) => (
               <div key={d.sku_id} className="flex items-center justify-between text-xs">
-                <span className="truncate pr-2 text-zinc-400">
+                <span className="truncate pr-2 text-[var(--text-secondary)]">
                   {d.sku_name.split(' ').slice(0, 3).join(' ')}
                 </span>
-                <span className="shrink-0 font-mono text-zinc-400 tabular-nums">
+                <span className="shrink-0 font-mono text-[var(--text-secondary)] tabular-nums">
                   {d.days_since_last_sale}d idle
                 </span>
               </div>
@@ -307,23 +307,23 @@ function InlineRestockCards({ groups }: { groups: RestockOrderGroup[] }) {
       {groups.map((g) => (
         <div
           key={g.supplier_id}
-          className="rounded-xl border border-white/[0.08] bg-[#121216] p-3.5 flex flex-col justify-between gap-3"
+          className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 flex flex-col justify-between gap-3"
         >
           <div>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-xs font-semibold text-zinc-100 truncate">
+                <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
                   {g.supplier_name}
                 </div>
                 <div className="font-mono text-[10px] text-zinc-500">
                   {g.items.length} low-stock SKUs
                 </div>
               </div>
-              <span className="font-mono text-xs font-semibold text-zinc-200 tabular-nums">
+              <span className="font-mono text-xs font-semibold text-[var(--text-primary)] tabular-nums">
                 ~₹{g.estimated_total.toLocaleString('en-IN')}
               </span>
             </div>
-            <pre className="mt-2.5 whitespace-pre-wrap rounded-lg border border-white/[0.06] bg-[#0B0B0E] p-2.5 font-mono text-[10px] leading-relaxed text-zinc-300 max-h-40 overflow-y-auto">
+            <pre className="mt-2.5 whitespace-pre-wrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] p-2.5 font-mono text-[10px] leading-relaxed text-[var(--text-secondary)] max-h-40 overflow-y-auto">
               {g.whatsapp_message}
             </pre>
           </div>
@@ -332,7 +332,7 @@ function InlineRestockCards({ groups }: { groups: RestockOrderGroup[] }) {
             <button
               type="button"
               onClick={() => void copy(g.supplier_id, g.whatsapp_message)}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#17171C] px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-[#1E1E25] cursor-pointer"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
             >
               {copiedId === g.supplier_id ? (
                 <>
@@ -348,9 +348,9 @@ function InlineRestockCards({ groups }: { groups: RestockOrderGroup[] }) {
             </button>
             <a
               href={`tel:${g.whatsapp_phone}`}
-              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-white/[0.08] bg-[#17171C] px-2.5 py-1.5 text-[11px] font-medium text-zinc-200 hover:bg-[#1E1E25]"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
             >
-              <Phone className="h-3 w-3 text-zinc-400" />
+              <Phone className="h-3 w-3 text-[var(--text-secondary)]" />
               {g.whatsapp_phone}
             </a>
           </div>
@@ -374,7 +374,7 @@ function InlineConfirmationCard({
   const hasAmber = card.confidenceFlags.some((f) => f.severity === 'amber');
 
   return (
-    <div className="mt-3 relative overflow-hidden rounded-xl border border-white/[0.09] bg-[#121216]">
+    <div className="mt-3 relative overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
       <div className="h-[2px] w-full bg-white/[0.04]">
         <div
           className={`animate-confirm-progress h-full ${
@@ -392,16 +392,16 @@ function InlineConfirmationCard({
               ) : (
                 <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
               )}
-              <span className="text-xs font-semibold text-zinc-100 tabular-nums">{card.title}</span>
+              <span className="text-xs font-semibold text-[var(--text-primary)] tabular-nums">{card.title}</span>
             </div>
-            <p className="mt-0.5 text-[11px] text-zinc-400">{card.subtitle}</p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">{card.subtitle}</p>
           </div>
 
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => speakText(res.spokenReply)}
-              className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-[#17171C] px-2 py-1 text-[11px] text-zinc-300 hover:bg-[#1E1E25] cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] cursor-pointer"
             >
               <Volume2 className="h-3 w-3" />
               Speak
@@ -421,31 +421,31 @@ function InlineConfirmationCard({
         </div>
 
         {card.items && card.items.length > 0 && (
-          <div className="rounded-lg border border-white/[0.06] bg-[#0B0B0E] divide-y divide-white/[0.05]">
+          <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] divide-y divide-[var(--border-hairline)]">
             {card.items.map((item, idx) => (
               <div
                 key={`${item.sku_id}-${idx}`}
                 className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
               >
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono text-zinc-300 tabular-nums">
+                  <span className="font-mono text-[var(--text-secondary)] tabular-nums">
                     {item.qty} {item.unit}
                   </span>
-                  <span className="text-zinc-200 font-medium">{item.sku_name}</span>
+                  <span className="text-[var(--text-primary)] font-medium">{item.sku_name}</span>
                   {item.batch_deductions?.map((bd) => (
                     <span
                       key={bd.batch_id}
                       className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
                         bd.strategy === 'NEWEST_OVERRIDE'
                           ? 'bg-amber-500/15 text-amber-300'
-                          : 'bg-white/[0.05] text-zinc-400'
+                          : 'bg-white/[0.05] text-[var(--text-secondary)]'
                       }`}
                     >
                       {bd.strategy === 'NEWEST_OVERRIDE' ? 'NEWEST' : 'FEFO'} · {bd.batch_code}
                     </span>
                   ))}
                 </div>
-                <span className="font-mono text-zinc-100 tabular-nums">₹{item.line_total}</span>
+                <span className="font-mono text-[var(--text-primary)] tabular-nums">₹{item.line_total}</span>
               </div>
             ))}
           </div>
@@ -459,7 +459,7 @@ function InlineConfirmationCard({
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] ${
                   flag.severity === 'amber'
                     ? 'border border-amber-500/35 bg-amber-500/10 text-amber-200'
-                    : 'border border-white/[0.07] bg-white/[0.03] text-zinc-400'
+                    : 'border border-[var(--border-hairline)] bg-white/[0.03] text-[var(--text-secondary)]'
                 }`}
               >
                 <span className="font-medium">{flag.label}:</span> {flag.value}
@@ -483,24 +483,24 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
     const txs = q.transactions ?? [];
 
     return (
-      <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
-        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06] text-xs">
+      <div className="mt-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-hairline)] text-xs">
           <div>
-            <span className="font-semibold text-zinc-100">{cust.name}</span>
+            <span className="font-semibold text-[var(--text-primary)]">{cust.name}</span>
             <span className="ml-2 font-mono text-amber-300 tabular-nums">
               ₹{cust.khata_balance.toLocaleString('en-IN')} due
             </span>
           </div>
-          <Link href="/crm" className="text-[11px] text-zinc-400 hover:text-zinc-100">
+          <Link href="/crm" className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
             Open Customer →
           </Link>
         </div>
 
-        <div className="divide-y divide-white/[0.05] text-xs">
+        <div className="divide-y divide-[var(--border-hairline)] text-xs">
           {invoices.map((inv) => (
             <div key={`inv-${inv.id}`} className="px-3.5 py-2.5 space-y-1">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-[11px] text-zinc-200">
+                <span className="font-mono text-[11px] text-[var(--text-primary)]">
                   {inv.invoice_number}{' '}
                   <span
                     className={`uppercase text-[10px] ${
@@ -514,11 +514,11 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
                     ({inv.status})
                   </span>
                 </span>
-                <span className="font-mono font-semibold text-zinc-100 tabular-nums">
+                <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
                   ₹{inv.total_amount.toLocaleString('en-IN')}
                 </span>
               </div>
-              <div className="space-y-0.5 text-[11px] text-zinc-400">
+              <div className="space-y-0.5 text-[11px] text-[var(--text-secondary)]">
                 {inv.items.map((it, i) => (
                   <div key={i} className="flex justify-between">
                     <span>
@@ -536,14 +536,14 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
             .map((so) => (
               <div key={`so-${so.id}`} className="px-3.5 py-2.5 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-mono text-[11px] text-zinc-200">
+                  <span className="font-mono text-[11px] text-[var(--text-primary)]">
                     {so.order_number} ({so.status})
                   </span>
-                  <span className="font-mono font-semibold text-zinc-100 tabular-nums">
+                  <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
                     ₹{so.total_amount.toLocaleString('en-IN')}
                   </span>
                 </div>
-                <div className="space-y-0.5 text-[11px] text-zinc-400">
+                <div className="space-y-0.5 text-[11px] text-[var(--text-secondary)]">
                   {so.items.map((it, i) => (
                     <div key={i} className="flex justify-between">
                       <span>
@@ -559,10 +559,10 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
           {txs.map((tx) => (
             <div key={`tx-${tx.id}`} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <div className="text-zinc-200 truncate">{tx.summary}</div>
+                <div className="text-[var(--text-primary)] truncate">{tx.summary}</div>
                 <div className="font-mono text-[10px] text-zinc-500">{tx.created_at}</div>
               </div>
-              <span className="font-mono font-semibold text-zinc-100 tabular-nums shrink-0">
+              <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums shrink-0">
                 ₹{tx.total_amount.toLocaleString('en-IN')}
               </span>
             </div>
@@ -578,21 +578,21 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
 
   if (q.kind === 'khata_lookup' && q.customers) {
     return (
-      <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
-        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06] text-xs">
-          <span className="font-medium text-zinc-200">Customer Balances</span>
-          <Link href="/crm" className="text-[11px] text-zinc-400 hover:text-zinc-100">
+      <div className="mt-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-hairline)] text-xs">
+          <span className="font-medium text-[var(--text-primary)]">Customer Balances</span>
+          <Link href="/crm" className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
             Open Customers →
           </Link>
         </div>
-        <div className="divide-y divide-white/[0.05]">
+        <div className="divide-y divide-[var(--border-hairline)]">
           {q.customers.slice(0, 5).map((c) => (
             <div key={c.id} className="flex items-center justify-between px-3.5 py-2.5 text-xs">
               <div>
-                <div className="font-medium text-zinc-200">{c.name}</div>
+                <div className="font-medium text-[var(--text-primary)]">{c.name}</div>
                 <div className="text-[11px] text-zinc-500">{c.address}</div>
               </div>
-              <div className="font-mono font-semibold text-zinc-100 tabular-nums">
+              <div className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
                 ₹{c.khata_balance.toLocaleString('en-IN')}
               </div>
             </div>
@@ -604,19 +604,19 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
 
   if (q.kind === 'sku_lookup' && q.skus) {
     return (
-      <div className="mt-3 rounded-xl border border-white/[0.08] bg-[#121216] overflow-hidden">
-        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06] text-xs">
-          <span className="font-medium text-zinc-200">Live Stock &amp; Batches</span>
-          <Link href="/inventory" className="text-[11px] text-zinc-400 hover:text-zinc-100">
+      <div className="mt-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-[var(--border-hairline)] text-xs">
+          <span className="font-medium text-[var(--text-primary)]">Live Stock &amp; Batches</span>
+          <Link href="/inventory" className="text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
             Open Inventory →
           </Link>
         </div>
-        <div className="divide-y divide-white/[0.05]">
+        <div className="divide-y divide-[var(--border-hairline)]">
           {q.skus.map((s) => (
             <div key={s.id} className="px-3.5 py-2.5 text-xs space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-zinc-100">{s.name}</span>
-                <span className="font-mono text-zinc-200 tabular-nums">
+                <span className="font-medium text-[var(--text-primary)]">{s.name}</span>
+                <span className="font-mono text-[var(--text-primary)] tabular-nums">
                   {s.total_stock} {s.base_unit} · ₹{s.selling_price}
                 </span>
               </div>
@@ -627,7 +627,7 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
                     className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
                       (b.days_to_expiry ?? 99) <= 1
                         ? 'bg-amber-500/15 text-amber-300'
-                        : 'bg-white/[0.05] text-zinc-400'
+                        : 'bg-white/[0.05] text-[var(--text-secondary)]'
                     }`}
                   >
                     {b.batch_code}: {b.qty_remaining} (exp {b.expiry_date})
@@ -883,7 +883,7 @@ export function TorusChatWorkspace() {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const rec = new (SpeechRec as any)();
-      rec.lang = 'hi-IN';
+      rec.lang = voicePrefs.speechLang || 'hi-IN';
       rec.continuous = true;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
@@ -1089,29 +1089,29 @@ export function TorusChatWorkspace() {
   return (
     <div className="flex flex-col h-[calc(100vh-3.25rem)] lg:h-screen -my-6 sm:-my-8">
       {/* Subtle Top Store Pulse Header */}
-      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 py-3 border-b border-white/[0.06]">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
+      <div className="shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 py-3 border-b border-[var(--border-hairline)]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
           <Link
             href="/inventory"
-            className="inline-flex items-center gap-1.5 hover:text-zinc-100 transition-colors"
+            className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] transition-colors"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-            <span className="font-mono tabular-nums text-zinc-200">{pulse.expiring}</span>
+            <span className="font-mono tabular-nums text-[var(--text-primary)]">{pulse.expiring}</span>
             <span>expiring tomorrow</span>
           </Link>
           <Link
             href="/restock"
-            className="inline-flex items-center gap-1.5 hover:text-zinc-100 transition-colors"
+            className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] transition-colors"
           >
             <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-            <span className="font-mono tabular-nums text-zinc-200">{pulse.low}</span>
+            <span className="font-mono tabular-nums text-[var(--text-primary)]">{pulse.low}</span>
             <span>low stock</span>
           </Link>
           <Link
             href="/crm"
-            className="inline-flex items-center gap-1.5 hover:text-zinc-100 transition-colors"
+            className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)] transition-colors"
           >
-            <span className="font-mono tabular-nums text-zinc-200">
+            <span className="font-mono tabular-nums text-[var(--text-primary)]">
               ₹{pulse.khataDue.toLocaleString('en-IN')}
             </span>
             <span>receivables</span>
@@ -1119,27 +1119,27 @@ export function TorusChatWorkspace() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <label className="inline-flex items-center gap-1 rounded-md border border-white/[0.07] bg-[#121216] px-2 py-1 text-[11px] text-zinc-400 hover:border-white/[0.14] transition-colors">
+          <label className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] transition-colors">
             <SlidersHorizontal className="h-3 w-3 text-zinc-500" />
             <select
               aria-label="Select AI Model"
               value={selectedModel}
               onChange={(e) => void handleModelChange(e.target.value as ModelOptionValue)}
-              className="bg-transparent text-[11px] text-zinc-300 focus:outline-none cursor-pointer max-w-[52vw] sm:max-w-none truncate"
+              className="bg-transparent text-[11px] text-[var(--text-secondary)] focus:outline-none cursor-pointer max-w-[52vw] sm:max-w-none truncate"
             >
-              <option value="auto" className="bg-[#121216] text-zinc-100">
+              <option value="auto" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                 Auto (Smart Failover)
               </option>
-              <option value="gemini:gemini-3.8-flash" className="bg-[#121216] text-zinc-100">
+              <option value="gemini:gemini-3.8-flash" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                 Gemini 3.8 Flash
               </option>
               <option
                 value="or:nvidia/nemotron-3.5-lightning:free"
-                className="bg-[#121216] text-zinc-100"
+                className="bg-[var(--bg-surface)] text-[var(--text-primary)]"
               >
                 Nemotron 3.5 (OpenRouter)
               </option>
-              <option value="groq:llama-3.3-70b-versatile" className="bg-[#121216] text-zinc-100">
+              <option value="groq:llama-3.3-70b-versatile" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
                 Llama 3.3 70B (Groq)
               </option>
             </select>
@@ -1148,7 +1148,7 @@ export function TorusChatWorkspace() {
             <button
               type="button"
               onClick={clearMessages}
-              className="inline-flex items-center gap-1 rounded-md border border-white/[0.07] px-2 py-1 text-[11px] text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200 cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:bg-white/[0.04] hover:text-[var(--text-primary)] cursor-pointer"
               title="New conversation"
             >
               <Trash2 className="h-3 w-3" />
@@ -1170,7 +1170,7 @@ export function TorusChatWorkspace() {
                   <circle cx="16" cy="16" r="3" fill="#10B981" />
                 </svg>
               </div>
-              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-zinc-100">
+              <h1 className="text-2xl sm:text-[28px] font-semibold tracking-[-0.025em] text-[var(--text-primary)]">
                 {greeting}. How can I help?
               </h1>
               <p className="text-xs sm:text-[13px] text-zinc-500">
@@ -1189,7 +1189,7 @@ export function TorusChatWorkspace() {
                   type="button"
                   disabled={busy}
                   onClick={() => void sendChatCommand(pill.prompt)}
-                  className="rounded-full border border-white/[0.08] bg-[#121216] px-3.5 py-1.5 text-xs text-zinc-300 hover:border-white/[0.18] hover:bg-[#191920] hover:text-zinc-50 transition-colors cursor-pointer disabled:opacity-40"
+                  className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-40"
                 >
                   {pill.label}
                 </button>
@@ -1213,7 +1213,7 @@ export function TorusChatWorkspace() {
                   ) : (
                     <div className="w-full space-y-1">
                       <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-                        <span className="font-semibold text-zinc-300">Torus</span>
+                        <span className="font-semibold text-[var(--text-secondary)]">Torus</span>
                         <span>·</span>
                         <span className="font-mono">{msg.timestamp}</span>
                         {msg.response && (
@@ -1226,7 +1226,7 @@ export function TorusChatWorkspace() {
                           <button
                             type="button"
                             onClick={() => setDrawerOpen(true)}
-                            className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-zinc-500 hover:text-zinc-200 cursor-pointer"
+                            className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] text-zinc-500 hover:text-[var(--text-primary)] cursor-pointer"
                           >
                             <Terminal className="h-3 w-3" />
                             {msg.response.traces.length} MCP ·{' '}
@@ -1237,7 +1237,7 @@ export function TorusChatWorkspace() {
 
                       <p
                         className={`text-[14px] leading-relaxed ${
-                          msg.isError ? 'text-rose-400' : 'text-zinc-200'
+                          msg.isError ? 'text-rose-400' : 'text-[var(--text-primary)]'
                         }`}
                       >
                         {msg.text}
@@ -1305,7 +1305,7 @@ export function TorusChatWorkspace() {
           </div>
 
           {/* Bottom-Docked Composer + Quick Action Pills */}
-          <div className="shrink-0 border-t border-white/[0.06] bg-[#0A0A0C] pt-3 pb-4">
+          <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] pt-3 pb-4">
             <div className="mx-auto max-w-[740px] space-y-2.5">
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 {SUGGESTION_PILLS.slice(0, 5).map((pill) => (
@@ -1314,7 +1314,7 @@ export function TorusChatWorkspace() {
                     type="button"
                     disabled={busy}
                     onClick={() => void sendChatCommand(pill.prompt)}
-                    className="shrink-0 rounded-full border border-white/[0.07] bg-[#121216] px-3 py-1 text-[11px] text-zinc-400 hover:border-white/[0.16] hover:text-zinc-100 transition-colors cursor-pointer disabled:opacity-40"
+                    className="shrink-0 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] transition-colors cursor-pointer disabled:opacity-40"
                   >
                     {pill.label}
                   </button>

@@ -240,10 +240,10 @@ export default function InvoicingPage() {
     <div className="space-y-6 pb-16">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             Invoicing &amp; GST Tax Bills
           </h1>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             MRP-inclusive Indian GST 2.0 billing (0% / 5% / 18% / 40%), HSN breakdown, and printable
             A4 PDF tax invoices
           </p>
@@ -253,9 +253,9 @@ export default function InvoicingPage() {
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#17171C] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
           >
-            <Building2 className="h-3.5 w-3.5 text-zinc-400" />
+            <Building2 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
             {shopProfile.gstin ? `GSTIN: ${shopProfile.gstin}` : 'Set Shop GSTIN'}
           </button>
           <button
@@ -268,7 +268,7 @@ export default function InvoicingPage() {
               setDraftLines([{ sku_id: skus[0].id, qty: 1 }]);
               setCreateOpen(true);
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg torus-btn-primary px-3 py-1.5 text-xs font-semibold  cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             New GST Invoice
@@ -277,28 +277,28 @@ export default function InvoicingPage() {
       </div>
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-white/[0.07] bg-[#121216] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
+      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]">
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Total Invoiced</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Total Invoiced</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-[var(--text-primary)] tabular-nums">
             ₹{Math.round(stats.total).toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Collected (Paid)</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-emerald-400 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Collected (Paid)</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
             ₹{Math.round(stats.paid).toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Open Balance</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-amber-300 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Open Balance</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
             ₹{Math.round(stats.unpaid).toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Overdue Invoices</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-rose-400 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Overdue Invoices</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-rose-700 dark:text-rose-400 tabular-nums">
             {stats.overdue}
           </div>
         </div>
@@ -307,7 +307,7 @@ export default function InvoicingPage() {
       {/* Filter, Payment Mode & Search Toolbar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1">
             {[
               { id: 'all', label: `All (${invoices.length})` },
               { id: 'posted', label: 'Posted' },
@@ -319,7 +319,7 @@ export default function InvoicingPage() {
                 type="button"
                 onClick={() => setFilter(t.id as InvFilter)}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                  filter === t.id ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  filter === t.id ? 'bg-[var(--bg-active-nav)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {t.label}
@@ -327,39 +327,109 @@ export default function InvoicingPage() {
             ))}
           </div>
 
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#121216] px-2.5 py-1 text-xs text-zinc-400">
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs text-[var(--text-secondary)]">
             <span>Mark Paid via:</span>
             <select
               value={payMethod}
               onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
-              className="bg-transparent font-medium text-zinc-100 focus:outline-none cursor-pointer"
+              className="bg-transparent font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
             >
-              <option value="UPI" className="bg-[#121216]">UPI</option>
-              <option value="Cash" className="bg-[#121216]">Cash</option>
-              <option value="Card" className="bg-[#121216]">Card</option>
-              <option value="Bank Transfer" className="bg-[#121216]">Bank Transfer</option>
+              <option value="UPI" className="bg-[var(--bg-surface)]">UPI</option>
+              <option value="Cash" className="bg-[var(--bg-surface)]">Cash</option>
+              <option value="Card" className="bg-[var(--bg-surface)]">Card</option>
+              <option value="Bank Transfer" className="bg-[var(--bg-surface)]">Bank Transfer</option>
             </select>
           </div>
         </div>
 
         <div className="relative sm:w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search invoice #, customer..."
-            className="w-full rounded-lg border border-white/[0.07] bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
+            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
           />
         </div>
       </div>
 
-      {/* Invoices Table */}
-      <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
-        <div className="overflow-x-auto">
+      {/* Invoices Table / Mobile Cards */}
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        {/* Mobile Stacked Cards */}
+        <div className="md:hidden divide-y divide-[var(--border-hairline)]">
+          {filtered.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-[var(--text-muted)]">
+              No matching GST invoices found. Create a new invoice or adjust your filters.
+            </div>
+          ) : (
+            filtered.map((inv) => (
+              <div key={inv.id} className="p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-mono font-semibold text-[var(--text-primary)]">{inv.invoice_number}</div>
+                    <div className="text-[var(--text-primary)] mt-0.5">{inv.customer_name}</div>
+                    <div className="font-mono text-[10px] text-[var(--text-muted)] mt-0.5">
+                      Due {inv.due_date} · GST ₹{(inv.cgst_amount + inv.sgst_amount).toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                      ₹{inv.total_amount.toLocaleString('en-IN')}
+                    </div>
+                    <span
+                      className={`mt-0.5 inline-flex items-center gap-1.5 text-[11px] capitalize ${
+                        inv.status === 'paid'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : inv.status === 'overdue'
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          inv.status === 'paid'
+                            ? 'bg-emerald-400'
+                            : inv.status === 'overdue'
+                              ? 'bg-rose-400'
+                              : 'bg-amber-400'
+                        }`}
+                      />
+                      {inv.status}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewInv(inv)}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:opacity-90/[0.06] cursor-pointer"
+                  >
+                    <Printer className="h-3 w-3" />
+                    GST PDF
+                  </button>
+                  {inv.status !== 'paid' && (
+                    <button
+                      type="button"
+                      disabled={payingId === inv.id}
+                      onClick={() => void handleMarkPaid(inv.id)}
+                      className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 cursor-pointer disabled:opacity-40"
+                    >
+                      <CheckCircle2 className="h-3 w-3" />
+                      Mark Paid
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">
+              <tr className="border-b border-[var(--border-hairline)] text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
                 <th className="py-3 pl-4 pr-3">Invoice #</th>
                 <th className="py-3 px-3">Customer</th>
                 <th className="py-3 px-3">Due Date</th>
@@ -369,35 +439,35 @@ export default function InvoicingPage() {
                 <th className="py-3 pl-3 pr-4 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-xs text-zinc-500">
+                  <td colSpan={7} className="py-10 text-center text-xs text-[var(--text-muted)]">
                     No matching GST invoices found. Create a new invoice or adjust your filters.
                   </td>
                 </tr>
               ) : (
                 filtered.map((inv) => (
-                <tr key={inv.id} className="hover:bg-white/[0.02]">
-                  <td className="py-3 pl-4 pr-3 font-mono font-medium text-zinc-100">
+                <tr key={inv.id} className="hover:opacity-90/[0.02]">
+                  <td className="py-3 pl-4 pr-3 font-mono font-medium text-[var(--text-primary)]">
                     {inv.invoice_number}
                   </td>
-                  <td className="py-3 px-3 text-zinc-200">{inv.customer_name}</td>
-                  <td className="py-3 px-3 font-mono text-zinc-400">{inv.due_date}</td>
-                  <td className="py-3 px-3 text-right font-mono text-zinc-400 tabular-nums">
+                  <td className="py-3 px-3 text-[var(--text-primary)]">{inv.customer_name}</td>
+                  <td className="py-3 px-3 font-mono text-[var(--text-secondary)]">{inv.due_date}</td>
+                  <td className="py-3 px-3 text-right font-mono text-[var(--text-secondary)] tabular-nums">
                     ₹{(inv.cgst_amount + inv.sgst_amount).toFixed(2)}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono font-semibold text-zinc-100 tabular-nums">
+                  <td className="py-3 px-3 text-right font-mono font-semibold text-[var(--text-primary)] tabular-nums">
                     ₹{inv.total_amount.toLocaleString('en-IN')}
                   </td>
                   <td className="py-3 px-3">
                     <span
                       className={`inline-flex items-center gap-1.5 text-[11px] capitalize ${
                         inv.status === 'paid'
-                          ? 'text-emerald-400'
+                          ? 'text-emerald-700 dark:text-emerald-400'
                           : inv.status === 'overdue'
-                            ? 'text-rose-400'
-                            : 'text-amber-300'
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-amber-700 dark:text-amber-300'
                       }`}
                     >
                       <span
@@ -417,7 +487,7 @@ export default function InvoicingPage() {
                       <button
                         type="button"
                         onClick={() => setPreviewInv(inv)}
-                        className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-white/[0.06] cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:opacity-90/[0.06] cursor-pointer"
                       >
                         <Printer className="h-3 w-3" />
                         GST PDF
@@ -446,18 +516,18 @@ export default function InvoicingPage() {
       {/* Create Direct GST Invoice Modal */}
       {createOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px] overflow-y-auto">
-          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-white/[0.09] bg-[#121216] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+          <div className="w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-100">Create GST Tax Invoice</h2>
-                <p className="text-[11px] text-zinc-500">
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">Create GST Tax Invoice</h2>
+                <p className="text-[11px] text-[var(--text-muted)]">
                   Category GST (0% / 5% / 18% / 40%) is automatically extracted from each product&apos;s MRP
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] cursor-pointer"
+                className="rounded-md p-1 text-[var(--text-secondary)] hover:opacity-90/[0.06] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -466,13 +536,13 @@ export default function InvoicingPage() {
             <form onSubmit={handleCreateInvoice} className="p-5 space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     Select Customer
                   </label>
                   <select
                     value={custId}
                     onChange={(e) => setCustId(e.target.value)}
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
                   >
                     <option value="">Walk-in Customer</option>
                     {customers.map((c) => (
@@ -484,14 +554,14 @@ export default function InvoicingPage() {
                 </div>
                 {!custId && (
                   <div>
-                    <label className="block text-xs font-medium text-zinc-300 mb-1">
+                    <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                       Walk-in Customer Name
                     </label>
                     <input
                       type="text"
                       value={walkInName}
                       onChange={(e) => setWalkInName(e.target.value)}
-                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
                     />
                   </div>
                 )}
@@ -499,13 +569,13 @@ export default function InvoicingPage() {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-zinc-300">Line Items</label>
+                  <label className="text-xs font-medium text-[var(--text-secondary)]">Line Items</label>
                   <button
                     type="button"
                     onClick={() =>
                       setDraftLines((prev) => [...prev, { sku_id: skus[0]?.id ?? 1, qty: 1 }])
                     }
-                    className="text-[11px] font-medium text-emerald-400 hover:underline cursor-pointer"
+                    className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
                   >
                     + Add Product
                   </button>
@@ -525,7 +595,7 @@ export default function InvoicingPage() {
                               )
                             )
                           }
-                          className="flex-1 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-100"
+                          className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
                         >
                           {skus.map((s) => (
                             <option key={s.id} value={s.id}>
@@ -544,9 +614,9 @@ export default function InvoicingPage() {
                               )
                             )
                           }
-                          className="w-16 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-2 py-2 text-center font-mono text-xs text-zinc-100"
+                          className="w-16 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2 py-2 text-center font-mono text-xs text-[var(--text-primary)]"
                         />
-                        <span className="w-16 text-right font-mono text-xs text-zinc-200 tabular-nums">
+                        <span className="w-16 text-right font-mono text-xs text-[var(--text-primary)] tabular-nums">
                           ₹{sku ? roundMoney(sku.selling_price * line.qty) : 0}
                         </span>
                         {draftLines.length > 1 && (
@@ -555,7 +625,7 @@ export default function InvoicingPage() {
                             onClick={() =>
                               setDraftLines((prev) => prev.filter((_, i) => i !== idx))
                             }
-                            className="rounded p-1 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                            className="rounded p-1 text-[var(--text-muted)] hover:text-rose-700 dark:text-rose-400 cursor-pointer"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -567,20 +637,20 @@ export default function InvoicingPage() {
               </div>
 
               {/* Live MRP-Inclusive Tax Totals */}
-              <div className="rounded-xl border border-white/[0.07] bg-[#0B0B0E] p-3.5 space-y-1 text-xs font-mono tabular-nums">
-                <div className="flex justify-between text-zinc-400">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] p-3.5 space-y-1 text-xs font-mono tabular-nums">
+                <div className="flex justify-between text-[var(--text-secondary)]">
                   <span>Taxable Value (Excl. GST)</span>
                   <span>₹{draftSummary.taxable.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between text-zinc-400">
+                <div className="flex justify-between text-[var(--text-secondary)]">
                   <span>Included CGST</span>
                   <span>₹{draftSummary.cgst.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between text-zinc-400">
+                <div className="flex justify-between text-[var(--text-secondary)]">
                   <span>Included SGST</span>
                   <span>₹{draftSummary.sgst.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between pt-2 border-t border-white/[0.07] text-sm font-bold text-zinc-100">
+                <div className="flex justify-between pt-2 border-t border-[var(--border-hairline)] text-sm font-bold text-[var(--text-primary)]">
                   <span>Grand Total (MRP Incl. of All Taxes)</span>
                   <span>₹{draftSummary.gross.toFixed(2)}</span>
                 </div>
@@ -590,14 +660,14 @@ export default function InvoicingPage() {
                 <button
                   type="button"
                   onClick={() => setCreateOpen(false)}
-                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                  className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creatingInv}
-                  className="rounded-lg bg-zinc-100 px-4 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
+                  className="rounded-lg torus-btn-primary px-4 py-1.5 text-xs font-semibold  cursor-pointer disabled:opacity-50"
                 >
                   {creatingInv ? 'Generating...' : 'Generate & View GST Bill'}
                 </button>
@@ -614,7 +684,7 @@ export default function InvoicingPage() {
           onClick={() => setPreviewInv(null)}
         >
           <div
-            className="w-full max-w-3xl rounded-2xl border border-white/[0.1] bg-white text-zinc-900 shadow-2xl overflow-hidden my-auto"
+            className="w-full max-w-3xl rounded-2xl border border-[var(--border-strong)] bg-white text-zinc-900 shadow-2xl overflow-hidden my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Non-printable Action Bar */}
@@ -649,7 +719,7 @@ export default function InvoicingPage() {
                 <button
                   type="button"
                   onClick={() => setPreviewInv(null)}
-                  className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 cursor-pointer"
+                  className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-zinc-200 cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>

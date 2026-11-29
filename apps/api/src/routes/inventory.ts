@@ -144,20 +144,32 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
     } else {
       let toRemove = Math.abs(delta);
       let actualRemoved = 0;
-      const batches = await db.all<{ id: number; qty_remaining: number }>(
-        'SELECT id, qty_remaining FROM inventory_batches WHERE sku_id = ? AND qty_remaining > 0 ORDER BY expiry_date ASC, id ASC',
-        [sku.id]
-      );
-      for (const b of batches) {
-        if (toRemove <= 0) break;
-        const avail = Number(b.qty_remaining);
-        const take = roundQty(Math.min(avail, toRemove));
-        await db.run('UPDATE inventory_batches SET qty_remaining = ? WHERE id = ?', [
-          roundQty(avail - take),
-          b.id,
-        ]);
-        actualRemoved = roundQty(actualRemoved + take);
-        toRemove = roundQty(toRemove - take);
+      const MAX_RETRIES = 5;
+      for (let attempt = 0; attempt < MAX_RETRIES && toRemove > 0; attempt++) {
+        const batches = await db.all<{ id: number; qty_remaining: number }>(
+          'SELECT id, qty_remaining FROM inventory_batches WHERE sku_id = ? AND qty_remaining > 0 ORDER BY expiry_date ASC, id ASC',
+          [sku.id]
+        );
+        if (batches.length === 0) break;
+        let hadContention = false;
+        for (const b of batches) {
+          if (toRemove <= 0) break;
+          const avail = roundQty(Number(b.qty_remaining));
+          if (avail <= 0) continue;
+          const take = roundQty(Math.min(avail, toRemove));
+          if (take <= 0) continue;
+          const updateRes = await db.run(
+            'UPDATE inventory_batches SET qty_remaining = ROUND(qty_remaining - ?, 4) WHERE id = ? AND qty_remaining >= ?',
+            [take, b.id, take]
+          );
+          if (updateRes.changes !== 1) {
+            hadContention = true;
+            break;
+          }
+          actualRemoved = roundQty(actualRemoved + take);
+          toRemove = roundQty(toRemove - take);
+        }
+        if (!hadContention) break;
       }
       appliedDelta = actualRemoved > 0 ? -actualRemoved : 0;
       unremovedRemainder = toRemove;

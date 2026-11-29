@@ -139,10 +139,10 @@ export default function SuppliersRestockPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             Suppliers &amp; Restock
           </h1>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             Supplier-grouped purchase order drafts and wholesale distributor directory
           </p>
         </div>
@@ -160,7 +160,7 @@ export default function SuppliersRestockPage() {
             type="button"
             disabled={restockLoading}
             onClick={() => void handleGenerateRestock()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg torus-btn-primary px-3.5 py-2 text-xs font-semibold  transition-colors cursor-pointer disabled:opacity-50"
           >
             {restockLoading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -174,12 +174,12 @@ export default function SuppliersRestockPage() {
 
       {/* Purchase Order Drafts */}
       <div className="space-y-4">
-        <h2 className="text-[13px] font-medium text-zinc-300">
+        <h2 className="text-[13px] font-medium text-[var(--text-secondary)]">
           Restock Order Drafts ({restockGroups.length})
         </h2>
 
         {restockGroups.length === 0 ? (
-          <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-8 text-center text-xs text-zinc-500">
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-muted)]">
             {restockLoading
               ? 'Scanning low-stock SKUs across suppliers...'
               : 'All items are above reorder thresholds. No restock orders required right now.'}
@@ -191,38 +191,38 @@ export default function SuppliersRestockPage() {
               return (
                 <div
                   key={grp.supplier_id}
-                  className="rounded-xl border border-white/[0.07] bg-[#121216] flex flex-col justify-between overflow-hidden"
+                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] flex flex-col justify-between overflow-hidden"
                 >
                   <div>
-                    <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-white/[0.06]">
+                    <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-[var(--border-hairline)]">
                       <div>
-                        <h3 className="text-sm font-semibold text-zinc-100">{grp.supplier_name}</h3>
-                        <p className="mt-0.5 font-mono text-[11px] text-zinc-500">
+                        <h3 className="text-sm font-semibold text-[var(--text-primary)]">{grp.supplier_name}</h3>
+                        <p className="mt-0.5 font-mono text-[11px] text-[var(--text-muted)]">
                           {grp.contact_name} · {grp.whatsapp_phone}
                         </p>
                       </div>
                       <div className="text-right font-mono tabular-nums">
-                        <div className="text-sm font-semibold text-zinc-100">
+                        <div className="text-sm font-semibold text-[var(--text-primary)]">
                           ~₹{grp.estimated_total.toLocaleString('en-IN')}
                         </div>
-                        <div className="text-[10px] text-zinc-500">{grp.items.length} items</div>
+                        <div className="text-[10px] text-[var(--text-muted)]">{grp.items.length} items</div>
                       </div>
                     </div>
 
                     {/* Line Items */}
-                    <div className="divide-y divide-white/[0.05] px-4 py-1">
+                    <div className="divide-y divide-[var(--border-hairline)] px-4 py-1">
                       {grp.items.map((item) => (
                         <div
                           key={item.sku_id}
                           className="flex items-center justify-between py-2 text-xs"
                         >
                           <div className="min-w-0 pr-3">
-                            <div className="truncate text-zinc-200">{item.sku_name}</div>
-                            <div className="font-mono text-[10px] text-zinc-500">
+                            <div className="truncate text-[var(--text-primary)]">{item.sku_name}</div>
+                            <div className="font-mono text-[10px] text-[var(--text-muted)]">
                               Stock {item.current_stock} / min {item.reorder_point} {item.base_unit}
                             </div>
                           </div>
-                          <div className="shrink-0 font-mono text-zinc-100 tabular-nums">
+                          <div className="shrink-0 font-mono text-[var(--text-primary)] tabular-nums">
                             +{item.order_qty} {item.base_unit}
                           </div>
                         </div>
@@ -230,22 +230,22 @@ export default function SuppliersRestockPage() {
                     </div>
 
                     {/* Draft Message */}
-                    <div className="px-4 py-3 border-t border-white/[0.06]">
-                      <pre className="whitespace-pre-wrap rounded-lg border border-white/[0.06] bg-[#0B0B0E] p-3 font-mono text-[11px] leading-relaxed text-zinc-300">
+                    <div className="px-4 py-3 border-t border-[var(--border-hairline)]">
+                      <pre className="whitespace-pre-wrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] p-3 font-mono text-[11px] leading-relaxed text-[var(--text-secondary)]">
                         {grp.whatsapp_message}
                       </pre>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 px-4 py-3 border-t border-white/[0.06] bg-[#0F0F13]">
+                  <div className="flex items-center gap-2 px-4 py-3 border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)]">
                     <button
                       type="button"
                       onClick={() => void copyMsg(grp.supplier_id, grp.whatsapp_message)}
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#16161C] px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-[#1C1C24] cursor-pointer"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer"
                     >
                       {copiedId === grp.supplier_id ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                           Copied
                         </>
                       ) : (
@@ -257,7 +257,7 @@ export default function SuppliersRestockPage() {
                     </button>
                     <a
                       href={`mailto:${email}?subject=${encodeURIComponent(`Restock Order — ${grp.supplier_name}`)}&body=${encodeURIComponent(grp.whatsapp_message)}`}
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-950 hover:bg-white"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg torus-btn-primary px-3 py-2 text-xs font-semibold "
                     >
                       <Mail className="h-3.5 w-3.5" />
                       Email Order
@@ -271,26 +271,26 @@ export default function SuppliersRestockPage() {
       </div>
 
       {/* Wholesale Supplier Directory */}
-      <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 border-b border-white/[0.06]">
-          <h2 className="text-[13px] font-medium text-zinc-200">
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 border-b border-[var(--border-hairline)]">
+          <h2 className="text-[13px] font-medium text-[var(--text-primary)]">
             Supplier Directory ({filteredSuppliers.length})
           </h2>
           <div className="relative sm:w-60">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search suppliers..."
-              className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none"
+              className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
             />
           </div>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">
+              <tr className="border-b border-[var(--border-hairline)] text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
                 <th className="py-2.5 pl-4 pr-3">Distributor</th>
                 <th className="py-2.5 px-3">Contact Person</th>
                 <th className="py-2.5 px-3">Contact Number</th>
@@ -299,10 +299,10 @@ export default function SuppliersRestockPage() {
                 <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {filteredSuppliers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-zinc-500">
+                  <td colSpan={6} className="py-8 text-center text-xs text-[var(--text-muted)]">
                     No suppliers found. Click &ldquo;Add Supplier&rdquo; above to add a wholesale distributor.
                   </td>
                 </tr>
@@ -310,27 +310,27 @@ export default function SuppliersRestockPage() {
                 filteredSuppliers.map((s) => {
                 const email = supplierEmail(s.name);
                 return (
-                  <tr key={s.id} className="hover:bg-white/[0.02]">
+                  <tr key={s.id} className="hover:opacity-90/[0.02]">
                     <td className="py-3 pl-4 pr-3">
-                      <div className="font-medium text-zinc-100">{s.name}</div>
-                      <div className="text-[11px] text-zinc-500">{s.category}</div>
+                      <div className="font-medium text-[var(--text-primary)]">{s.name}</div>
+                      <div className="text-[11px] text-[var(--text-muted)]">{s.category}</div>
                     </td>
-                    <td className="py-3 px-3 text-zinc-300">{s.contact_name}</td>
-                    <td className="py-3 px-3 font-mono text-zinc-300">
+                    <td className="py-3 px-3 text-[var(--text-secondary)]">{s.contact_name}</td>
+                    <td className="py-3 px-3 font-mono text-[var(--text-secondary)]">
                       <a
                         href={`tel:${s.whatsapp_phone}`}
-                        className="inline-flex items-center gap-1.5 hover:text-zinc-100"
+                        className="inline-flex items-center gap-1.5 hover:text-[var(--text-primary)]"
                       >
-                        <Phone className="h-3 w-3 text-zinc-500" />
+                        <Phone className="h-3 w-3 text-[var(--text-muted)]" />
                         {s.whatsapp_phone}
                       </a>
                     </td>
-                    <td className="py-3 px-3 font-mono text-zinc-400">
-                      <a href={`mailto:${email}`} className="hover:text-zinc-200">
+                    <td className="py-3 px-3 font-mono text-[var(--text-secondary)]">
+                      <a href={`mailto:${email}`} className="hover:text-[var(--text-primary)]">
                         {email}
                       </a>
                     </td>
-                    <td className="py-3 px-3 text-right font-mono text-zinc-300 tabular-nums">
+                    <td className="py-3 px-3 text-right font-mono text-[var(--text-secondary)] tabular-nums">
                       {s.lead_time_days}d
                     </td>
                     <td className="py-3 pl-3 pr-4 text-right">
@@ -339,7 +339,7 @@ export default function SuppliersRestockPage() {
                         disabled={deletingId === s.id}
                         onClick={() => void handleDeleteSupplier(s.id, s.name)}
                         title="Delete supplier"
-                        className="rounded-md p-1.5 text-zinc-500 hover:bg-rose-500/10 hover:text-rose-400 cursor-pointer disabled:opacity-40"
+                        className="rounded-md p-1.5 text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-700 dark:text-rose-400 cursor-pointer disabled:opacity-40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -362,19 +362,19 @@ export default function SuppliersRestockPage() {
           <form
             onSubmit={handleAddSupplier}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#121216] p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 space-y-4 shadow-2xl"
           >
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-zinc-100">Add Wholesale Supplier</h2>
-                <p className="text-[11px] text-zinc-500">
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">Add Wholesale Supplier</h2>
+                <p className="text-[11px] text-[var(--text-muted)]">
                   Saved via restock_mcp for purchase orders &amp; inventory assignment
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setAddOpen(false)}
-                className="rounded-md p-1 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                className="rounded-md p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -382,7 +382,7 @@ export default function SuppliersRestockPage() {
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1">
+                <label className="block text-[11px] text-[var(--text-secondary)] mb-1">
                   Supplier / Distributor Name *
                 </label>
                 <input
@@ -391,40 +391,40 @@ export default function SuppliersRestockPage() {
                   value={supName}
                   onChange={(e) => setSupName(e.target.value)}
                   placeholder="e.g. Metro Cash & Carry Pune"
-                  className="w-full rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-3 py-2 text-zinc-100 focus:outline-none focus:border-white/[0.25]"
+                  className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 py-2 text-[var(--text-primary)] focus:outline-none focus:border-[var(--border-strong)]"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Contact Person</label>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Contact Person</label>
                   <input
                     type="text"
                     value={contactName}
                     onChange={(e) => setContactName(e.target.value)}
                     placeholder="e.g. Suresh Patil"
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-3 py-2 text-zinc-100 focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 py-2 text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Phone / WhatsApp</label>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Phone / WhatsApp</label>
                   <input
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="+91 98200 12345"
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-3 py-2 font-mono text-zinc-100 focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 py-2 font-mono text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Category</label>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Category</label>
                   <select
                     value={category}
                     onChange={(e) => setCategory(e.target.value)}
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-2.5 py-2 text-zinc-100"
+                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-input)] px-2.5 py-2 text-[var(--text-primary)]"
                   >
                     {SUPPLIER_CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -434,24 +434,24 @@ export default function SuppliersRestockPage() {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Lead Time (Days)</label>
+                  <label className="block text-[11px] text-[var(--text-secondary)] mb-1">Lead Time (Days)</label>
                   <input
                     type="number"
                     min="1"
                     max="30"
                     value={leadTime}
                     onChange={(e) => setLeadTime(e.target.value)}
-                    className="w-full rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-3 py-2 font-mono text-zinc-100 focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 py-2 font-mono text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
               <button
                 type="button"
                 onClick={() => setAddOpen(false)}
-                className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 Cancel
               </button>

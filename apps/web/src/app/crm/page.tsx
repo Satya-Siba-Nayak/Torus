@@ -266,20 +266,20 @@ export default function CustomersPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             Customers &amp; Credit
           </h1>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             Manage regular customer accounts, contact details, and balance payments
           </p>
         </div>
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#121216] p-0.5">
+          <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
             <button
               type="button"
               onClick={() => setCrmView('customers')}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                crmView === 'customers' ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400'
+                crmView === 'customers' ? 'bg-[var(--bg-active-nav)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
               }`}
             >
               <Users className="h-3.5 w-3.5" />
@@ -289,7 +289,7 @@ export default function CustomersPage() {
               type="button"
               onClick={() => setCrmView('pipeline')}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                crmView === 'pipeline' ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400'
+                crmView === 'pipeline' ? 'bg-[var(--bg-active-nav)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
               }`}
             >
               <Kanban className="h-3.5 w-3.5" />
@@ -300,7 +300,7 @@ export default function CustomersPage() {
           <button
             type="button"
             onClick={() => (crmView === 'pipeline' ? setDealModalOpen(true) : setAddModalOpen(true))}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg torus-btn-primary px-3 py-1.5 text-xs font-semibold  transition-colors cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             {crmView === 'pipeline' ? 'New Deal' : 'Add Customer'}
@@ -316,14 +316,14 @@ export default function CustomersPage() {
             return (
               <div
                 key={stage.id}
-                className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden"
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden"
               >
-                <div className="flex items-center justify-between px-3.5 py-3 border-b border-white/[0.06]">
-                  <span className="text-xs font-semibold text-zinc-200">
+                <div className="flex items-center justify-between px-3.5 py-3 border-b border-[var(--border-hairline)]">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
                     {stage.label}{' '}
-                    <span className="font-mono text-zinc-500">({stageDeals.length})</span>
+                    <span className="font-mono text-[var(--text-muted)]">({stageDeals.length})</span>
                   </span>
-                  <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                  <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
                     ₹{stageValue.toLocaleString('en-IN')}
                   </span>
                 </div>
@@ -331,26 +331,26 @@ export default function CustomersPage() {
                   {stageDeals.map((deal) => (
                     <div
                       key={deal.id}
-                      className="rounded-lg border border-white/[0.07] bg-[#17171D] p-3 space-y-2"
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 space-y-2"
                     >
-                      <div className="text-xs font-medium text-zinc-100 leading-snug">
+                      <div className="text-xs font-medium text-[var(--text-primary)] leading-snug">
                         {deal.title}
                       </div>
-                      <div className="text-[11px] text-zinc-400">{deal.customer_name}</div>
+                      <div className="text-[11px] text-[var(--text-secondary)]">{deal.customer_name}</div>
                       <div className="flex items-center justify-between font-mono text-xs tabular-nums">
-                        <span className="text-zinc-100 font-semibold">
+                        <span className="text-[var(--text-primary)] font-semibold">
                           ₹{deal.expected_revenue.toLocaleString('en-IN')}
                         </span>
-                        <span className="text-[10px] text-zinc-500">{deal.probability}%</span>
+                        <span className="text-[10px] text-[var(--text-muted)]">{deal.probability}%</span>
                       </div>
-                      <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
+                      <div className="flex items-center justify-between pt-2 border-t border-[var(--border-hairline)]">
                         <span
                           className={`font-mono text-[10px] uppercase ${
                             deal.priority === 'high'
-                              ? 'text-amber-300'
+                              ? 'text-amber-700 dark:text-amber-300'
                               : deal.priority === 'medium'
-                                ? 'text-zinc-400'
-                                : 'text-zinc-500'
+                                ? 'text-[var(--text-secondary)]'
+                                : 'text-[var(--text-muted)]'
                           }`}
                         >
                           {deal.priority}
@@ -360,7 +360,7 @@ export default function CustomersPage() {
                             <button
                               type="button"
                               onClick={() => void handleMoveDeal(deal, -1)}
-                              className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-zinc-100 cursor-pointer"
+                              className="rounded p-1 text-[var(--text-secondary)] hover:opacity-90/[0.08] hover:text-[var(--text-primary)] cursor-pointer"
                               title="Move back"
                             >
                               <ArrowLeft className="h-3 w-3" />
@@ -370,7 +370,7 @@ export default function CustomersPage() {
                             <button
                               type="button"
                               onClick={() => void handleMoveDeal(deal, 1)}
-                              className="rounded p-1 text-zinc-400 hover:bg-white/[0.08] hover:text-emerald-300 cursor-pointer"
+                              className="rounded p-1 text-[var(--text-secondary)] hover:opacity-90/[0.08] hover:text-emerald-700 dark:text-emerald-300 cursor-pointer"
                               title="Advance stage"
                             >
                               <ArrowRight className="h-3 w-3" />
@@ -389,24 +389,24 @@ export default function CustomersPage() {
         <>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 rounded-xl border border-white/[0.07] bg-[#121216] divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06]">
+      <div className="grid grid-cols-1 sm:grid-cols-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-hairline)]">
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Total Receivables</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Khata Receivables</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-[var(--text-primary)] tabular-nums">
             ₹{totals.outstanding.toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Customer Accounts</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Customer Accounts</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-[var(--text-primary)] tabular-nums">
             {customers.length}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Credit Used</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Credit Used</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-[var(--text-primary)] tabular-nums">
             {totals.usedPct}%{' '}
-            <span className="text-xs font-normal text-zinc-500">
+            <span className="text-xs font-normal text-[var(--text-muted)]">
               of ₹{totals.totalLimit.toLocaleString('en-IN')}
             </span>
           </div>
@@ -416,21 +416,21 @@ export default function CustomersPage() {
       {/* Master-Detail CRM Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Directory */}
-        <div className="lg:col-span-5 rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
-          <div className="p-3 border-b border-white/[0.06]">
+        <div className="lg:col-span-5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+          <div className="p-3 border-b border-[var(--border-hairline)]">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search customer, address, phone..."
-                className="w-full rounded-lg border border-white/[0.07] bg-[#0B0B0E] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
               />
             </div>
           </div>
 
-          <div className="divide-y divide-white/[0.05] max-h-[560px] overflow-y-auto">
+          <div className="divide-y divide-[var(--border-hairline)] max-h-[560px] overflow-y-auto">
             {filteredCustomers.map((c) => {
               const selected = activeCustomer?.id === c.id;
               const util = Math.min(
@@ -443,24 +443,24 @@ export default function CustomersPage() {
                   type="button"
                   onClick={() => setSelectedId(c.id)}
                   className={`w-full px-4 py-3.5 text-left transition-colors cursor-pointer ${
-                    selected ? 'bg-white/[0.06]' : 'hover:bg-white/[0.025]'
+                    selected ? 'bg-[var(--bg-hover)]' : 'hover:opacity-90/[0.025]'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-zinc-100">{c.name}</div>
-                      <div className="mt-0.5 text-[11px] text-zinc-500 truncate">{c.address}</div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">{c.name}</div>
+                      <div className="mt-0.5 text-[11px] text-[var(--text-muted)] truncate">{c.address}</div>
                     </div>
                     <div className="shrink-0 text-right font-mono tabular-nums">
-                      <div className="text-xs font-semibold text-zinc-100">
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">
                         ₹{c.khata_balance.toLocaleString('en-IN')}
                       </div>
-                      <div className="text-[10px] text-zinc-500">
+                      <div className="text-[10px] text-[var(--text-muted)]">
                         / ₹{c.credit_limit.toLocaleString('en-IN')}
                       </div>
                     </div>
                   </div>
-                  <div className="mt-2 h-1 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                  <div className="mt-2 h-1 w-full rounded-full bg-[var(--bg-hover)] overflow-hidden">
                     <div
                       className={`h-full rounded-full ${util > 75 ? 'bg-amber-400' : 'bg-zinc-400'}`}
                       style={{ width: `${util}%` }}
@@ -475,30 +475,30 @@ export default function CustomersPage() {
         {/* Right Customer Detail Panel */}
         <div className="lg:col-span-7 space-y-5">
           {!activeCustomer ? (
-            <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-8 text-center text-xs text-zinc-500">
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-muted)]">
               Select a customer from the directory to inspect their account.
             </div>
           ) : (
             <>
-              <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-5 space-y-4">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-base font-semibold text-zinc-100">{activeCustomer.name}</h2>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-400">
+                    <h2 className="text-base font-semibold text-[var(--text-primary)]">{activeCustomer.name}</h2>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
                       <span className="inline-flex items-center gap-1.5 font-mono">
-                        <Phone className="h-3 w-3 text-zinc-500" />
+                        <Phone className="h-3 w-3 text-[var(--text-muted)]" />
                         {activeCustomer.phone || 'No phone'}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
-                        <Mail className="h-3 w-3 text-zinc-500" />
+                        <Mail className="h-3 w-3 text-[var(--text-muted)]" />
                         {activeCustomer.email || deriveEmail(activeCustomer.name)}
                       </span>
                       <span className="inline-flex items-center gap-1.5">
-                        <MapPin className="h-3 w-3 text-zinc-500" />
+                        <MapPin className="h-3 w-3 text-[var(--text-muted)]" />
                         {activeCustomer.address || 'No address'}
                       </span>
                       {activeCustomer.gstin && (
-                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-emerald-400">
+                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
                           <Building2 className="h-3 w-3" />
                           GSTIN: {activeCustomer.gstin}
                         </span>
@@ -510,24 +510,24 @@ export default function CustomersPage() {
                     <button
                       type="button"
                       onClick={openEditCustomer}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#1E1E25] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                     >
-                      <Edit3 className="h-3.5 w-3.5 text-zinc-400" />
+                      <Edit3 className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                       Edit
                     </button>
                     <button
                       type="button"
                       onClick={() => void copyPhone(activeCustomer.phone)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-[#17171C] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#1E1E25] cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
                     >
                       {copiedPhone ? (
                         <>
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          <Check className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                           Copied
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3.5 w-3.5 text-zinc-400" />
+                          <Copy className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                           Copy
                         </>
                       )}
@@ -536,28 +536,28 @@ export default function CustomersPage() {
                 </div>
 
                 {/* Balance Strip */}
-                <div className="grid grid-cols-3 rounded-lg border border-white/[0.06] bg-[#0D0D10] divide-x divide-white/[0.06]">
+                <div className="grid grid-cols-3 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] divide-x divide-[var(--border-hairline)]">
                   <div className="p-3">
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                    <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                       Balance Due
                     </div>
-                    <div className="mt-1 font-mono text-base font-semibold text-zinc-100 tabular-nums">
+                    <div className="mt-1 font-mono text-base font-semibold text-[var(--text-primary)] tabular-nums">
                       ₹{activeCustomer.khata_balance.toLocaleString('en-IN')}
                     </div>
                   </div>
                   <div className="p-3">
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                    <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                       Credit Limit
                     </div>
-                    <div className="mt-1 font-mono text-base font-medium text-zinc-300 tabular-nums">
+                    <div className="mt-1 font-mono text-base font-medium text-[var(--text-secondary)] tabular-nums">
                       ₹{activeCustomer.credit_limit.toLocaleString('en-IN')}
                     </div>
                   </div>
                   <div className="p-3">
-                    <div className="text-[10px] uppercase tracking-wider text-zinc-500">
+                    <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
                       Available
                     </div>
-                    <div className="mt-1 font-mono text-base font-medium text-emerald-400 tabular-nums">
+                    <div className="mt-1 font-mono text-base font-medium text-emerald-700 dark:text-emerald-400 tabular-nums">
                       ₹
                       {Math.max(
                         0,
@@ -570,10 +570,10 @@ export default function CustomersPage() {
                 {/* Record Payment Form */}
                 <form
                   onSubmit={handleRecordPayment}
-                  className="pt-3 border-t border-white/[0.06] flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                  className="pt-3 border-t border-[var(--border-hairline)] flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
                 >
                   <div className="relative sm:w-36">
-                    <IndianRupee className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+                    <IndianRupee className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
                     <input
                       type="number"
                       min={1}
@@ -581,14 +581,14 @@ export default function CustomersPage() {
                       value={payAmount}
                       onChange={(e) => setPayAmount(e.target.value)}
                       placeholder="Amount"
-                      className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] pl-8 pr-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                      className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] pl-8 pr-3 py-2 font-mono text-xs text-[var(--text-primary)] placeholder-zinc-600 focus:border-[var(--border-strong)] focus:outline-none"
                     />
                   </div>
                   <select
                     value={payMethod}
                     onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
                     aria-label="Payment method"
-                    className="rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-200 focus:outline-none cursor-pointer shrink-0"
+                    className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-2 text-xs text-[var(--text-primary)] focus:outline-none cursor-pointer shrink-0"
                   >
                     <option value="UPI">UPI</option>
                     <option value="Cash">Cash</option>
@@ -600,7 +600,7 @@ export default function CustomersPage() {
                     value={payNote}
                     onChange={(e) => setPayNote(e.target.value)}
                     placeholder="Payment note (optional)"
-                    className="flex-1 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                    className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-600 focus:border-[var(--border-strong)] focus:outline-none"
                   />
                   <button
                     type="submit"
@@ -613,18 +613,18 @@ export default function CustomersPage() {
               </div>
 
               {/* Customer Activity */}
-              <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
-                <div className="px-4 py-3 border-b border-white/[0.06] flex items-center justify-between">
-                  <h3 className="text-[13px] font-medium text-zinc-200">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+                <div className="px-4 py-3 border-b border-[var(--border-hairline)] flex items-center justify-between">
+                  <h3 className="text-[13px] font-medium text-[var(--text-primary)]">
                     Account Activity ({customerTxs.length})
                   </h3>
                 </div>
                 {customerTxs.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-zinc-500">
+                  <div className="p-6 text-center text-xs text-[var(--text-muted)]">
                     No recent entries for {activeCustomer.name}.
                   </div>
                 ) : (
-                  <div className="divide-y divide-white/[0.05]">
+                  <div className="divide-y divide-[var(--border-hairline)]">
                     {customerTxs.map((tx) => (
                       <div
                         key={tx.id}
@@ -637,8 +637,8 @@ export default function CustomersPage() {
                             <span
                               className={`font-mono text-[10px] uppercase ${
                                 tx.tx_type === 'khata_payment'
-                                  ? 'text-emerald-400'
-                                  : 'text-zinc-500'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-[var(--text-muted)]'
                               }`}
                             >
                               {tx.tx_type === 'khata_payment' ? 'Payment' : 'Credit Sale'}
@@ -647,7 +647,7 @@ export default function CustomersPage() {
                               {tx.created_at}
                             </span>
                           </div>
-                          <p className={`mt-0.5 text-zinc-200 ${tx.undone ? 'line-through' : ''}`}>
+                          <p className={`mt-0.5 text-[var(--text-primary)] ${tx.undone ? 'line-through' : ''}`}>
                             {tx.summary}
                           </p>
                         </div>
@@ -655,8 +655,8 @@ export default function CustomersPage() {
                           <span
                             className={
                               tx.tx_type === 'khata_payment'
-                                ? 'text-emerald-400'
-                                : 'text-zinc-100'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-[var(--text-primary)]'
                             }
                           >
                             {tx.tx_type === 'khata_payment' ? '-' : '+'}₹{tx.total_amount}
@@ -665,7 +665,7 @@ export default function CustomersPage() {
                             <button
                               type="button"
                               onClick={() => void handleUndo(tx.id)}
-                              className="rounded-md p-1 text-zinc-500 hover:bg-white/[0.06] hover:text-rose-300 cursor-pointer"
+                              className="rounded-md p-1 text-[var(--text-muted)] hover:opacity-90/[0.06] hover:text-rose-700 dark:text-rose-300 cursor-pointer"
                               title="Undo entry"
                             >
                               <RotateCcw className="h-3.5 w-3.5" />
@@ -687,56 +687,56 @@ export default function CustomersPage() {
       {/* New CRM Deal Modal */}
       {dealModalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px] overflow-y-auto">
-          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-zinc-100">New Opportunity</h2>
+          <div className="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">New Opportunity</h2>
               <button
                 type="button"
                 onClick={() => setDealModalOpen(false)}
-                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] cursor-pointer"
+                className="rounded-md p-1 text-[var(--text-secondary)] hover:opacity-90/[0.06] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleCreateDeal} className="p-5 space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">Opportunity Title</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Opportunity Title</label>
                 <input
                   type="text"
                   required
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
                   placeholder="e.g. Monthly Apartment Bulk Supply"
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">Customer / Account</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Customer / Account</label>
                 <input
                   type="text"
                   value={dealCustomer}
                   onChange={(e) => setDealCustomer(e.target.value)}
                   placeholder="e.g. Sharma ji"
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">Expected Revenue (₹)</label>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Expected Revenue (₹)</label>
                   <input
                     type="number"
                     min={0}
                     value={dealRev}
                     onChange={(e) => setDealRev(e.target.value)}
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 font-mono text-xs text-zinc-100"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">Priority</label>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Priority</label>
                   <select
                     value={dealPriority}
                     onChange={(e) => setDealPriority(e.target.value as 'low' | 'medium' | 'high')}
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
                   >
                     <option value="low">Low</option>
                     <option value="medium">Medium</option>
@@ -744,18 +744,18 @@ export default function CustomersPage() {
                   </select>
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => setDealModalOpen(false)}
-                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                  className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creatingDeal}
-                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer"
+                  className="rounded-lg torus-btn-primary px-3.5 py-1.5 text-xs font-semibold  cursor-pointer"
                 >
                   {creatingDeal ? 'Adding...' : 'Add Deal'}
                 </button>
@@ -768,32 +768,32 @@ export default function CustomersPage() {
       {/* Add Customer Modal */}
       {addModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-zinc-100">New Customer Account</h2>
+          <div className="w-full max-w-md rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">New Customer Account</h2>
               <button
                 type="button"
                 onClick={() => setAddModalOpen(false)}
-                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 cursor-pointer"
+                className="rounded-md p-1 text-[var(--text-secondary)] hover:opacity-90/[0.06] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleAddCustomer} className="p-5 space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">Full Name</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g. Rajesh Verma"
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-600 focus:border-[var(--border-strong)] focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     Contact Number
                   </label>
                   <input
@@ -801,11 +801,11 @@ export default function CustomersPage() {
                     value={newPhone}
                     onChange={(e) => setNewPhone(e.target.value)}
                     placeholder="+919870099999"
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] placeholder-zinc-600 focus:border-[var(--border-strong)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     Email ID
                   </label>
                   <input
@@ -813,23 +813,23 @@ export default function CustomersPage() {
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
                     placeholder="rajesh@email.com"
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-600 focus:border-[var(--border-strong)] focus:outline-none"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">Address</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Address</label>
                 <input
                   type="text"
                   value={newAddress}
                   onChange={(e) => setNewAddress(e.target.value)}
                   placeholder="Flat 405, Block C"
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-600 focus:border-[var(--border-strong)] focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     Credit Limit (₹)
                   </label>
                   <input
@@ -837,11 +837,11 @@ export default function CustomersPage() {
                     min={500}
                     value={newLimit}
                     onChange={(e) => setNewLimit(e.target.value)}
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 focus:border-white/[0.2] focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                     Customer GSTIN (Optional)
                   </label>
                   <input
@@ -850,22 +850,22 @@ export default function CustomersPage() {
                     value={newGstin}
                     onChange={(e) => setNewGstin(e.target.value.toUpperCase())}
                     placeholder="27AABCU9603R1ZM"
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono uppercase text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs font-mono uppercase text-[var(--text-primary)] placeholder-zinc-600 focus:border-[var(--border-strong)] focus:outline-none"
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => setAddModalOpen(false)}
-                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 hover:bg-white/[0.04] cursor-pointer"
+                  className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] hover:opacity-90/[0.04] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
+                  className="rounded-lg torus-btn-primary px-3.5 py-1.5 text-xs font-semibold  cursor-pointer disabled:opacity-50"
                 >
                   {creating ? 'Creating...' : 'Create Account'}
                 </button>
@@ -878,94 +878,94 @@ export default function CustomersPage() {
       {/* Edit Customer Modal */}
       {editModalOpen && activeCustomer && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]">
-          <div className="w-full max-w-md rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-zinc-100">Edit Customer Details</h2>
+          <div className="w-full max-w-md rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Edit Customer Details</h2>
               <button
                 type="button"
                 onClick={() => setEditModalOpen(false)}
-                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 cursor-pointer"
+                className="rounded-md p-1 text-[var(--text-secondary)] hover:opacity-90/[0.06] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleSaveEditCustomer} className="p-5 space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">Full Name</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Full Name</label>
                 <input
                   type="text"
                   required
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 focus:outline-none"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">Phone</label>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Phone</label>
                   <input
                     type="text"
                     value={editPhone}
                     onChange={(e) => setEditPhone(e.target.value)}
                     placeholder="+919870099999"
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">Email ID</label>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Email ID</label>
                   <input
                     type="email"
                     value={editEmail}
                     onChange={(e) => setEditEmail(e.target.value)}
                     placeholder="customer@email.com"
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">Address</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Address</label>
                 <input
                   type="text"
                   value={editAddress}
                   onChange={(e) => setEditAddress(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 focus:outline-none"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">Credit Limit (₹)</label>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Credit Limit (₹)</label>
                   <input
                     type="number"
                     min={500}
                     value={editLimit}
                     onChange={(e) => setEditLimit(e.target.value)}
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono text-zinc-100 focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs font-mono text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-zinc-300 mb-1">GSTIN (Optional)</label>
+                  <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">GSTIN (Optional)</label>
                   <input
                     type="text"
                     maxLength={15}
                     value={editGstin}
                     onChange={(e) => setEditGstin(e.target.value.toUpperCase())}
                     placeholder="27AABCU9603R1ZM"
-                    className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs font-mono uppercase text-zinc-100 focus:outline-none"
+                    className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs font-mono uppercase text-[var(--text-primary)] focus:outline-none"
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-white/[0.06]">
+              <div className="flex justify-end gap-2 pt-3 border-t border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => setEditModalOpen(false)}
-                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                  className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingEdit}
-                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
+                  className="rounded-lg torus-btn-primary px-3.5 py-1.5 text-xs font-semibold  cursor-pointer disabled:opacity-50"
                 >
                   {savingEdit ? 'Saving...' : 'Save Changes'}
                 </button>

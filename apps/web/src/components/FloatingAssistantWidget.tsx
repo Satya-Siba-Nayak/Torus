@@ -185,7 +185,7 @@ export function FloatingAssistantWidget() {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const rec = new (SpeechRec as any)();
-      rec.lang = 'hi-IN';
+      rec.lang = voicePrefs.speechLang || 'hi-IN';
       rec.continuous = true;
       rec.interimResults = true;
       recognitionRef.current = rec;

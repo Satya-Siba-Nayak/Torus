@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -6,6 +7,7 @@ import { SCHEMA_SQL, SEED_SQL } from './sql.js';
 import type {
   DbAdapter,
   ResetDemoOptions,
+  SqlBatchStatement,
   SqlParam,
   SqlRunResult,
   StoreState,
@@ -30,6 +32,9 @@ function loadSqlFile(filename: string, fallback: string): string {
 export class SqliteAdapter implements DbAdapter {
   readonly dialect = 'sqlite' as const;
   private db: DatabaseSync;
+  private txContext = new AsyncLocalStorage<{ depth: number }>();
+  private txQueue: Promise<void> = Promise.resolve();
+  private savepointSeq = 0;
 
   constructor(dbPath: string) {
     if (dbPath !== ':memory:') {
@@ -64,6 +69,63 @@ export class SqliteAdapter implements DbAdapter {
       changes: Number(res.changes ?? 0),
       lastInsertRowid: Number(res.lastInsertRowid ?? 0),
     };
+  }
+
+  async runInTransaction<T>(fn: () => Promise<T>): Promise<T> {
+    const existing = this.txContext.getStore();
+    if (existing) {
+      const spName = `sp_${++this.savepointSeq}`;
+      this.db.exec(`SAVEPOINT ${spName}`);
+      try {
+        const result = await this.txContext.run({ depth: existing.depth + 1 }, fn);
+        this.db.exec(`RELEASE SAVEPOINT ${spName}`);
+        return result;
+      } catch (err) {
+        try {
+          this.db.exec(`ROLLBACK TO SAVEPOINT ${spName}`);
+          this.db.exec(`RELEASE SAVEPOINT ${spName}`);
+        } catch {
+          // Ignore rollback errors if outer transaction was already aborted
+        }
+        throw err;
+      }
+    }
+
+    let releaseLock!: () => void;
+    const prev = this.txQueue;
+    this.txQueue = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    await prev;
+
+    try {
+      this.db.exec('BEGIN IMMEDIATE');
+      try {
+        const result = await this.txContext.run({ depth: 1 }, fn);
+        this.db.exec('COMMIT');
+        return result;
+      } catch (err) {
+        try {
+          this.db.exec('ROLLBACK');
+        } catch {
+          // Ignore rollback errors if transaction is no longer active
+        }
+        throw err;
+      }
+    } finally {
+      releaseLock();
+    }
+  }
+
+  async batch(statements: SqlBatchStatement[]): Promise<SqlRunResult[]> {
+    if (statements.length === 0) return [];
+    return this.runInTransaction(async () => {
+      const results: SqlRunResult[] = [];
+      for (const { sql, params = [] } of statements) {
+        results.push(await this.run(sql, params));
+      }
+      return results;
+    });
   }
 
   async exec(sqlScript: string): Promise<void> {

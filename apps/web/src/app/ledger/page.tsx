@@ -33,7 +33,7 @@ function resolvePaymentBadge(tx: TransactionRecord): {
     return {
       label: 'Cash',
       sublabel: 'Counter Sale',
-      tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-400',
+      tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400',
       Icon: Banknote,
     };
   }
@@ -42,7 +42,7 @@ function resolvePaymentBadge(tx: TransactionRecord): {
       return {
         label: 'Card',
         sublabel: 'POS Swipe',
-        tone: 'border-violet-500/30 bg-violet-500/12 text-violet-300',
+        tone: 'border-violet-500/30 bg-violet-500/12 text-violet-700 dark:text-violet-300',
         Icon: CreditCard,
       };
     }
@@ -57,15 +57,15 @@ function resolvePaymentBadge(tx: TransactionRecord): {
     return {
       label: 'UPI',
       sublabel: 'Instant QR',
-      tone: 'border-sky-500/30 bg-sky-500/12 text-sky-300',
+      tone: 'border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300',
       Icon: Smartphone,
     };
   }
   if (tx.tx_type === 'sale_khata') {
     return {
-      label: 'Store Credit',
+      label: 'Khata (Credit)',
       sublabel: 'On Account',
-      tone: 'border-amber-500/30 bg-amber-500/12 text-amber-300',
+      tone: 'border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300',
       Icon: Wallet,
     };
   }
@@ -74,7 +74,7 @@ function resolvePaymentBadge(tx: TransactionRecord): {
     return {
       label: 'Card',
       sublabel: 'Due Settled',
-      tone: 'border-violet-500/30 bg-violet-500/12 text-violet-300',
+      tone: 'border-violet-500/30 bg-violet-500/12 text-violet-700 dark:text-violet-300',
       Icon: CreditCard,
     };
   }
@@ -90,7 +90,7 @@ function resolvePaymentBadge(tx: TransactionRecord): {
     return {
       label: 'UPI',
       sublabel: 'Due Settled',
-      tone: 'border-sky-500/30 bg-sky-500/12 text-sky-300',
+      tone: 'border-sky-500/30 bg-sky-500/12 text-sky-700 dark:text-sky-300',
       Icon: Smartphone,
     };
   }
@@ -98,14 +98,14 @@ function resolvePaymentBadge(tx: TransactionRecord): {
     return {
       label: 'Cash',
       sublabel: 'Due Settled',
-      tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-400',
+      tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400',
       Icon: Banknote,
     };
   }
   return {
     label: 'Cash / UPI',
     sublabel: 'Due Settled',
-    tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-300',
+    tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
     Icon: Banknote,
   };
 }
@@ -164,47 +164,47 @@ export default function TransactionsPage() {
   return (
     <div className="space-y-6 pb-16">
       <div>
-        <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">Transactions</h1>
-        <p className="mt-1 text-xs text-zinc-500">
+        <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">Transactions</h1>
+        <p className="mt-1 text-xs text-[var(--text-muted)]">
           Complete sales &amp; settlement history with payment mode breakdown and 1-click rollback
         </p>
       </div>
 
       {/* Payment Breakdown Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-white/[0.07] bg-[#121216] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
+      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]">
         <div className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-            <Banknote className="h-3.5 w-3.5 text-emerald-400" />
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+            <Banknote className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
             Cash Sales
           </div>
-          <div className="mt-1 font-mono text-lg font-semibold text-emerald-400 tabular-nums">
+          <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
             ₹{Math.round(paymentTotals.cash).toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-            <Smartphone className="h-3.5 w-3.5 text-sky-400" />
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+            <Smartphone className="h-3.5 w-3.5 text-sky-700 dark:text-sky-400" />
             UPI / Digital
           </div>
-          <div className="mt-1 font-mono text-lg font-semibold text-sky-300 tabular-nums">
+          <div className="mt-1 font-mono text-lg font-semibold text-sky-700 dark:text-sky-300 tabular-nums">
             ₹{Math.round(paymentTotals.upi).toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-            <Wallet className="h-3.5 w-3.5 text-amber-400" />
-            Store Credit Billed
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+            <Wallet className="h-3.5 w-3.5 text-amber-700 dark:text-amber-400" />
+            Khata (Credit) Billed
           </div>
-          <div className="mt-1 font-mono text-lg font-semibold text-amber-300 tabular-nums">
+          <div className="mt-1 font-mono text-lg font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
             ₹{Math.round(paymentTotals.credit).toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
-            <CreditCard className="h-3.5 w-3.5 text-violet-400" />
-            Due Settlements
+          <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+            <CreditCard className="h-3.5 w-3.5 text-violet-700 dark:text-violet-400" />
+            Khata Settlements
           </div>
-          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+          <div className="mt-1 font-mono text-lg font-semibold text-[var(--text-primary)] tabular-nums">
             ₹{Math.round(paymentTotals.payments).toLocaleString('en-IN')}
           </div>
         </div>
@@ -213,12 +213,12 @@ export default function TransactionsPage() {
       {/* Filters */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1">
             {[
               { id: 'all', label: `All (${salesAndPayments.length})` },
               { id: 'sale_cash', label: 'Cash' },
               { id: 'sale_upi', label: 'UPI / Card' },
-              { id: 'sale_khata', label: 'Store Credit' },
+              { id: 'sale_khata', label: 'Khata (Credit)' },
               { id: 'khata_payment', label: 'Settlements' },
             ].map((tab) => (
               <button
@@ -227,8 +227,8 @@ export default function TransactionsPage() {
                 onClick={() => setFilter(tab.id as TxFilter)}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   filter === tab.id
-                    ? 'bg-white/[0.1] text-zinc-100'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[var(--bg-active-nav)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {tab.label}
@@ -239,7 +239,7 @@ export default function TransactionsPage() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-            className="rounded-lg border border-white/[0.07] bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
+            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] focus:outline-none cursor-pointer"
           >
             <option value="all">All Statuses</option>
             <option value="active">Active Only</option>
@@ -248,23 +248,89 @@ export default function TransactionsPage() {
         </div>
 
         <div className="relative sm:w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search customer, mode, item..."
-            className="w-full rounded-lg border border-white/[0.07] bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
+            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
           />
         </div>
       </div>
 
-      {/* Table */}
-      <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
-        <div className="overflow-x-auto">
+      {/* Table / Mobile Cards */}
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        {/* Mobile Stacked Cards */}
+        <div className="md:hidden divide-y divide-[var(--border-hairline)]">
+          {filtered.length === 0 ? (
+            <div className="py-8 px-4 text-center text-xs text-[var(--text-muted)]">
+              No matching transactions found.
+            </div>
+          ) : (
+            filtered.map((tx) => {
+              const badge = resolvePaymentBadge(tx);
+              const BadgeIcon = badge.Icon;
+              return (
+                <div
+                  key={tx.id}
+                  className={`p-3.5 space-y-2 text-xs ${tx.undone ? 'opacity-50' : ''}`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[11px] text-[var(--text-secondary)]">#{tx.id}</span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${badge.tone}`}
+                      >
+                        <BadgeIcon className="h-3 w-3" />
+                        {badge.label}
+                      </span>
+                    </div>
+                    <div className="font-mono font-semibold text-[var(--text-primary)] tabular-nums shrink-0">
+                      ₹{tx.total_amount.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+
+                  <div className={`text-[var(--text-primary)] leading-snug ${tx.undone ? 'line-through' : ''}`}>
+                    {tx.summary}
+                  </div>
+                  {tx.transcript && (
+                    <div className="font-mono text-[10px] text-[var(--text-muted)] truncate">
+                      &ldquo;{tx.transcript}&rdquo;
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                      {tx.customer_name || <span className="text-[var(--text-muted)]">Walk-in</span>}
+                      <span className="ml-1.5 font-mono text-[10px] text-zinc-600">
+                        · {tx.created_at}
+                      </span>
+                    </div>
+                    {tx.undone ? (
+                      <span className="font-mono text-[10px] text-rose-700 dark:text-rose-400 shrink-0">REVERTED</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleUndo(tx.id)}
+                        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-rose-700 dark:text-rose-300 cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Undo
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">
+              <tr className="border-b border-[var(--border-hairline)] text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
                 <th className="py-3 pl-4 pr-3">ID</th>
                 <th className="py-3 px-3">Paid Via</th>
                 <th className="py-3 px-3">Details</th>
@@ -273,10 +339,10 @@ export default function TransactionsPage() {
                 <th className="py-3 pl-3 pr-4 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-zinc-500">
+                  <td colSpan={6} className="py-8 text-center text-xs text-[var(--text-muted)]">
                     No matching transactions found.
                   </td>
                 </tr>
@@ -285,8 +351,8 @@ export default function TransactionsPage() {
                   const badge = resolvePaymentBadge(tx);
                   const BadgeIcon = badge.Icon;
                   return (
-                    <tr key={tx.id} className={tx.undone ? 'opacity-45' : 'hover:bg-white/[0.02]'}>
-                      <td className="py-3 pl-4 pr-3 align-top font-mono text-zinc-300">
+                    <tr key={tx.id} className={tx.undone ? 'opacity-45' : 'hover:opacity-90/[0.02]'}>
+                      <td className="py-3 pl-4 pr-3 align-top font-mono text-[var(--text-secondary)]">
                         #{tx.id}
                       </td>
 
@@ -298,18 +364,18 @@ export default function TransactionsPage() {
                           {badge.label}
                         </span>
                         {badge.sublabel && (
-                          <div className="mt-0.5 pl-1 text-[10px] text-zinc-500">
+                          <div className="mt-0.5 pl-1 text-[10px] text-[var(--text-muted)]">
                             {badge.sublabel}
                           </div>
                         )}
                       </td>
 
                       <td className="py-3 px-3 align-top max-w-md">
-                        <div className={`text-zinc-200 ${tx.undone ? 'line-through' : ''}`}>
+                        <div className={`text-[var(--text-primary)] ${tx.undone ? 'line-through' : ''}`}>
                           {tx.summary}
                         </div>
                         {tx.transcript && (
-                          <div className="mt-0.5 font-mono text-[10px] text-zinc-500 truncate">
+                          <div className="mt-0.5 font-mono text-[10px] text-[var(--text-muted)] truncate">
                             &ldquo;{tx.transcript}&rdquo;
                           </div>
                         )}
@@ -318,22 +384,22 @@ export default function TransactionsPage() {
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 align-top text-zinc-300">
-                        {tx.customer_name || <span className="text-zinc-500">Walk-in</span>}
+                      <td className="py-3 px-3 align-top text-[var(--text-secondary)]">
+                        {tx.customer_name || <span className="text-[var(--text-muted)]">Walk-in</span>}
                       </td>
 
-                      <td className="py-3 px-3 align-top text-right font-mono font-medium text-zinc-100 tabular-nums">
+                      <td className="py-3 px-3 align-top text-right font-mono font-medium text-[var(--text-primary)] tabular-nums">
                         ₹{tx.total_amount.toLocaleString('en-IN')}
                       </td>
 
                       <td className="py-3 pl-3 pr-4 align-top text-right">
                         {tx.undone ? (
-                          <span className="font-mono text-[10px] text-rose-400">REVERTED</span>
+                          <span className="font-mono text-[10px] text-rose-700 dark:text-rose-400">REVERTED</span>
                         ) : (
                           <button
                             type="button"
                             onClick={() => void handleUndo(tx.id)}
-                            className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-400 hover:border-rose-500/40 hover:text-rose-300 cursor-pointer"
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:border-rose-500/40 hover:text-rose-700 dark:text-rose-300 cursor-pointer"
                           >
                             <RotateCcw className="h-3 w-3" />
                             Undo

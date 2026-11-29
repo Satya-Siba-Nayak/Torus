@@ -136,10 +136,10 @@ export default function SalesOrdersPage() {
     <div className="space-y-6 pb-16">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             Sales Orders &amp; Quotations
           </h1>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             Create quotations, confirm orders to deduct FEFO stock, and generate GST invoices
           </p>
         </div>
@@ -154,7 +154,7 @@ export default function SalesOrdersPage() {
             setLines([{ sku_id: skus[0].id, qty: 2 }]);
             setModalOpen(true);
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer self-start sm:self-auto"
+          className="inline-flex items-center gap-1.5 rounded-lg torus-btn-primary px-3 py-1.5 text-xs font-semibold  cursor-pointer self-start sm:self-auto"
         >
           <Plus className="h-3.5 w-3.5" />
           New Quotation
@@ -162,28 +162,28 @@ export default function SalesOrdersPage() {
       </div>
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-white/[0.07] bg-[#121216] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
+      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]">
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Order Volume</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Order Volume</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-[var(--text-primary)] tabular-nums">
             ₹{Math.round(stats.value).toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Quotations</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-amber-300 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Quotations</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
             {stats.quotes}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Confirmed Orders</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-sky-300 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Confirmed Orders</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-sky-700 dark:text-sky-300 tabular-nums">
             {stats.confirmed}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-zinc-500">Invoiced</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-emerald-400 tabular-nums">
+          <div className="text-[11px] text-[var(--text-muted)]">Invoiced</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
             {stats.invoiced}
           </div>
         </div>
@@ -192,7 +192,7 @@ export default function SalesOrdersPage() {
       {/* Filter & Search Bar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1">
             {[
               { id: 'all', label: `All (${orders.length})` },
               { id: 'quotation', label: `Quotations (${stats.quotes})` },
@@ -204,7 +204,7 @@ export default function SalesOrdersPage() {
                 type="button"
                 onClick={() => setFilter(t.id as OrderFilter)}
                 className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                  filter === t.id ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  filter === t.id ? 'bg-[var(--bg-active-nav)] text-[var(--text-primary)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {t.label}
@@ -215,7 +215,7 @@ export default function SalesOrdersPage() {
           <select
             value={customerFilter}
             onChange={(e) => setCustomerFilter(e.target.value)}
-            className="rounded-lg border border-white/[0.07] bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
+            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] focus:outline-none cursor-pointer"
           >
             <option value="all">All Customers</option>
             {customerOptions.map((c) => (
@@ -228,7 +228,7 @@ export default function SalesOrdersPage() {
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as OrderSort)}
-            className="rounded-lg border border-white/[0.07] bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
+            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] focus:outline-none cursor-pointer"
           >
             <option value="newest">Sort: Newest</option>
             <option value="highest">Sort: Highest Value</option>
@@ -237,23 +237,109 @@ export default function SalesOrdersPage() {
         </div>
 
         <div className="relative sm:w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search order #, customer, SKU..."
-            className="w-full rounded-lg border border-white/[0.07] bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
+            className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
           />
         </div>
       </div>
 
-      {/* Orders Table */}
-      <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
-        <div className="overflow-x-auto">
+      {/* Orders Table / Mobile Cards */}
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+        {/* Mobile Stacked Cards */}
+        <div className="md:hidden divide-y divide-[var(--border-hairline)]">
+          {filtered.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-[var(--text-muted)]">
+              No matching sales orders found. Create a new quotation or adjust your filters.
+            </div>
+          ) : (
+            filtered.map((ord) => (
+              <div key={ord.id} className="p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-mono font-semibold text-[var(--text-primary)]">{ord.order_number}</div>
+                    <div className="text-[11px] font-medium text-[var(--text-secondary)] mt-0.5">{ord.customer_name}</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">{ord.created_at}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
+                      ₹{ord.total_amount.toLocaleString('en-IN')}
+                    </div>
+                    <span
+                      className={`mt-0.5 inline-flex items-center gap-1.5 text-[11px] capitalize ${
+                        ord.status === 'invoiced'
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : ord.status === 'confirmed'
+                            ? 'text-sky-700 dark:text-sky-300'
+                            : 'text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          ord.status === 'invoiced'
+                            ? 'bg-emerald-400'
+                            : ord.status === 'confirmed'
+                              ? 'bg-sky-400'
+                              : 'bg-amber-400'
+                        }`}
+                      />
+                      {ord.status}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-white/[0.025] px-2.5 py-2 space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                  {ord.items.map((it, i) => (
+                    <div key={i}>
+                      {it.qty} {it.unit} × {it.sku_name}
+                    </div>
+                  ))}
+                  <div className="pt-1 mt-1 border-t border-[var(--border-hairline)] font-mono text-[10px] text-[var(--text-muted)]">
+                    Taxable ₹{ord.subtotal.toLocaleString('en-IN')} + ₹{ord.tax_amount} GST
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end">
+                  {ord.status === 'quotation' && (
+                    <button
+                      type="button"
+                      disabled={busyId === ord.id}
+                      onClick={() => void handleConfirm(ord.id)}
+                      className="inline-flex items-center gap-1 rounded-md torus-btn-primary px-3 py-1.5 text-[11px] font-semibold  cursor-pointer disabled:opacity-40"
+                    >
+                      <Check className="h-3 w-3" />
+                      Confirm Order
+                    </button>
+                  )}
+                  {ord.status === 'confirmed' && (
+                    <button
+                      type="button"
+                      disabled={busyId === ord.id}
+                      onClick={() => void handleInvoice(ord.id)}
+                      className="inline-flex items-center gap-1 rounded-md bg-emerald-500 px-3 py-1.5 text-[11px] font-semibold text-zinc-950 hover:bg-emerald-400 cursor-pointer disabled:opacity-40"
+                    >
+                      <FileText className="h-3 w-3" />
+                      Create Invoice
+                    </button>
+                  )}
+                  {ord.status === 'invoiced' && (
+                    <span className="font-mono text-[10px] text-[var(--text-muted)]">Billed</span>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">
+              <tr className="border-b border-[var(--border-hairline)] text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-muted)]">
                 <th className="py-3 pl-4 pr-3">Order #</th>
                 <th className="py-3 px-3">Customer &amp; Items</th>
                 <th className="py-3 px-3 text-right">Subtotal / GST</th>
@@ -262,23 +348,23 @@ export default function SalesOrdersPage() {
                 <th className="py-3 pl-3 pr-4 text-right">Workflow</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05]">
+            <tbody className="divide-y divide-[var(--border-hairline)]">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-zinc-500">
+                  <td colSpan={6} className="py-10 text-center text-xs text-[var(--text-muted)]">
                     No matching sales orders found. Create a new quotation or adjust your filters.
                   </td>
                 </tr>
               ) : (
                 filtered.map((ord) => (
-                <tr key={ord.id} className="hover:bg-white/[0.02]">
-                  <td className="py-3 pl-4 pr-3 font-mono font-medium text-zinc-100 align-top">
+                <tr key={ord.id} className="hover:opacity-90/[0.02]">
+                  <td className="py-3 pl-4 pr-3 font-mono font-medium text-[var(--text-primary)] align-top">
                     {ord.order_number}
-                    <div className="text-[10px] text-zinc-500 font-normal">{ord.created_at}</div>
+                    <div className="text-[10px] text-[var(--text-muted)] font-normal">{ord.created_at}</div>
                   </td>
                   <td className="py-3 px-3 align-top">
-                    <div className="font-medium text-zinc-200">{ord.customer_name}</div>
-                    <div className="mt-1 space-y-0.5 text-[11px] text-zinc-400">
+                    <div className="font-medium text-[var(--text-primary)]">{ord.customer_name}</div>
+                    <div className="mt-1 space-y-0.5 text-[11px] text-[var(--text-secondary)]">
                       {ord.items.map((it, i) => (
                         <div key={i}>
                           {it.qty} {it.unit} × {it.sku_name}
@@ -286,21 +372,21 @@ export default function SalesOrdersPage() {
                       ))}
                     </div>
                   </td>
-                  <td className="py-3 px-3 text-right font-mono text-zinc-400 tabular-nums align-top">
+                  <td className="py-3 px-3 text-right font-mono text-[var(--text-secondary)] tabular-nums align-top">
                     <div>₹{ord.subtotal.toLocaleString('en-IN')}</div>
-                    <div className="text-[10px] text-zinc-500">+₹{ord.tax_amount} GST</div>
+                    <div className="text-[10px] text-[var(--text-muted)]">+₹{ord.tax_amount} GST</div>
                   </td>
-                  <td className="py-3 px-3 text-right font-mono font-semibold text-zinc-100 tabular-nums align-top">
+                  <td className="py-3 px-3 text-right font-mono font-semibold text-[var(--text-primary)] tabular-nums align-top">
                     ₹{ord.total_amount.toLocaleString('en-IN')}
                   </td>
                   <td className="py-3 px-3 align-top">
                     <span
                       className={`inline-flex items-center gap-1.5 text-[11px] capitalize ${
                         ord.status === 'invoiced'
-                          ? 'text-emerald-400'
+                          ? 'text-emerald-700 dark:text-emerald-400'
                           : ord.status === 'confirmed'
-                            ? 'text-sky-300'
-                            : 'text-amber-300'
+                            ? 'text-sky-700 dark:text-sky-300'
+                            : 'text-amber-700 dark:text-amber-300'
                       }`}
                     >
                       <span
@@ -321,7 +407,7 @@ export default function SalesOrdersPage() {
                         type="button"
                         disabled={busyId === ord.id}
                         onClick={() => void handleConfirm(ord.id)}
-                        className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-40"
+                        className="inline-flex items-center gap-1 rounded-md torus-btn-primary px-2.5 py-1 text-[11px] font-semibold  cursor-pointer disabled:opacity-40"
                       >
                         <Check className="h-3 w-3" />
                         Confirm Order
@@ -339,7 +425,7 @@ export default function SalesOrdersPage() {
                       </button>
                     )}
                     {ord.status === 'invoiced' && (
-                      <span className="font-mono text-[10px] text-zinc-500">Billed</span>
+                      <span className="font-mono text-[10px] text-[var(--text-muted)]">Billed</span>
                     )}
                   </td>
                 </tr>
@@ -353,24 +439,24 @@ export default function SalesOrdersPage() {
       {/* New Quotation Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px] overflow-y-auto">
-          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl border border-white/[0.09] bg-[#121216] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-zinc-100">New Quotation / Sales Order</h2>
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">New Quotation / Sales Order</h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-md p-1 text-zinc-400 hover:bg-white/[0.06] cursor-pointer"
+                className="rounded-md p-1 text-[var(--text-secondary)] hover:opacity-90/[0.06] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleCreate} className="p-5 space-y-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-300 mb-1">Customer</label>
+                <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">Customer</label>
                 <select
                   value={customerId}
                   onChange={(e) => setCustomerId(e.target.value)}
-                  className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
                 >
                   <option value="">Walk-in Customer</option>
                   {customers.map((c) => (
@@ -383,11 +469,11 @@ export default function SalesOrdersPage() {
 
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-zinc-300">Order Lines</label>
+                  <label className="text-xs font-medium text-[var(--text-secondary)]">Order Lines</label>
                   <button
                     type="button"
                     onClick={() => setLines((p) => [...p, { sku_id: skus[0]?.id ?? 1, qty: 1 }])}
-                    className="text-[11px] text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    className="text-[11px] text-emerald-700 dark:text-emerald-400 hover:text-emerald-700 dark:text-emerald-300 cursor-pointer"
                   >
                     + Add Line
                   </button>
@@ -401,7 +487,7 @@ export default function SalesOrdersPage() {
                           p.map((x, i) => (i === idx ? { ...x, sku_id: Number(e.target.value) } : x))
                         )
                       }
-                      className="flex-1 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-100"
+                      className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-2 text-xs text-[var(--text-primary)]"
                     >
                       {skus.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -418,13 +504,13 @@ export default function SalesOrdersPage() {
                           p.map((x, i) => (i === idx ? { ...x, qty: Math.max(1, Number(e.target.value)) } : x))
                         )
                       }
-                      className="w-20 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-2.5 py-2 font-mono text-xs text-zinc-100"
+                      className="w-20 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-2 font-mono text-xs text-[var(--text-primary)]"
                     />
                     {lines.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setLines((p) => p.filter((_, i) => i !== idx))}
-                        className="p-1.5 text-zinc-500 hover:text-rose-400 cursor-pointer"
+                        className="p-1.5 text-[var(--text-muted)] hover:text-rose-700 dark:text-rose-400 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -433,11 +519,11 @@ export default function SalesOrdersPage() {
                 ))}
               </div>
 
-              <div className="rounded-lg border border-white/[0.06] bg-[#0B0B0E] p-3 flex justify-between text-xs font-mono tabular-nums">
-                <span className="text-zinc-400">
+              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] p-3 flex justify-between text-xs font-mono tabular-nums">
+                <span className="text-[var(--text-secondary)]">
                   Taxable ₹{draftTotals.subtotal} + GST (Incl.) ₹{draftTotals.tax}
                 </span>
-                <span className="font-semibold text-zinc-100">Total ₹{draftTotals.total}</span>
+                <span className="font-semibold text-[var(--text-primary)]">Total ₹{draftTotals.total}</span>
               </div>
 
               <input
@@ -445,21 +531,21 @@ export default function SalesOrdersPage() {
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Delivery notes (optional)"
-                className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder-zinc-600"
               />
 
-              <div className="flex justify-end gap-2 pt-2 border-t border-white/[0.06]">
+              <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-zinc-300 cursor-pointer"
+                  className="rounded-lg border border-[var(--border-hairline)] px-3 py-1.5 text-xs text-[var(--text-secondary)] cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
-                  className="rounded-lg bg-zinc-100 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
+                  className="rounded-lg torus-btn-primary px-3.5 py-1.5 text-xs font-semibold  cursor-pointer disabled:opacity-50"
                 >
                   {creating ? 'Saving...' : 'Create Quotation'}
                 </button>

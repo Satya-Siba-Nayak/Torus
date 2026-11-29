@@ -189,48 +189,65 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
   router.post('/api/sales/orders/:id/invoice', async (c) => {
     const db = await ctx.getDb(c);
     const id = Number(c.req.param('id'));
-    const order = await db.get<Record<string, unknown>>('SELECT * FROM sales_orders WHERE id = ?', [id]);
-    if (!order) return c.json({ error: 'Sales order not found' }, 404);
+    const outcome = await db.runInTransaction(async () => {
+      const order = await db.get<Record<string, unknown>>('SELECT * FROM sales_orders WHERE id = ?', [id]);
+      if (!order) return { status: 404 as const };
 
-    const existingInvoice = await db.get<{ id: number; invoice_number: string }>(
-      'SELECT id, invoice_number FROM invoices WHERE sales_order_id = ?',
-      [id]
-    );
-    if (existingInvoice) {
+      const existingInvoice = await db.get<{ id: number; invoice_number: string }>(
+        'SELECT id, invoice_number FROM invoices WHERE sales_order_id = ?',
+        [id]
+      );
+      if (existingInvoice) {
+        return {
+          status: 409 as const,
+          id: Number(existingInvoice.id),
+          invoice_number: String(existingInvoice.invoice_number),
+        };
+      }
+
+      const invNo = `INV-2026-${Math.floor(100 + Math.random() * 899)}`;
+      const subtotal = roundMoney(Number(order.subtotal));
+      const halfTax = roundMoney(Number(order.tax_amount) / 2);
+      const total = roundMoney(Number(order.total_amount));
+
+      const res = await db.run(
+        `INSERT INTO invoices (invoice_number, sales_order_id, customer_id, customer_name, status, items_json, subtotal, cgst_amount, sgst_amount, total_amount, amount_paid, due_date)
+         VALUES (?, ?, ?, ?, 'posted', ?, ?, ?, ?, ?, 0, ?)`,
+        [
+          invNo,
+          id,
+          order.customer_id !== null && order.customer_id !== undefined ? Number(order.customer_id) : null,
+          String(order.customer_name),
+          String(order.items_json),
+          subtotal,
+          halfTax,
+          halfTax,
+          total,
+          addDaysIso(7),
+        ]
+      );
+
+      await db.run("UPDATE sales_orders SET status = 'invoiced' WHERE id = ?", [id]);
+      return { status: 200 as const, id: res.lastInsertRowid, invoice_number: invNo };
+    });
+
+    if (outcome.status === 404) return c.json({ error: 'Sales order not found' }, 404);
+    if (outcome.status === 409) {
       return c.json(
         {
           error: 'An invoice already exists for this sales order.',
-          id: Number(existingInvoice.id),
-          invoice_number: String(existingInvoice.invoice_number),
+          id: outcome.id,
+          invoice_number: outcome.invoice_number,
         },
         409
       );
     }
-
-    const invNo = `INV-2026-${Math.floor(100 + Math.random() * 899)}`;
-    const subtotal = roundMoney(Number(order.subtotal));
-    const halfTax = roundMoney(Number(order.tax_amount) / 2);
-    const total = roundMoney(Number(order.total_amount));
-
-    const res = await db.run(
-      `INSERT INTO invoices (invoice_number, sales_order_id, customer_id, customer_name, status, items_json, subtotal, cgst_amount, sgst_amount, total_amount, amount_paid, due_date)
-       VALUES (?, ?, ?, ?, 'posted', ?, ?, ?, ?, ?, 0, ?)`,
-      [
-        invNo,
-        id,
-        order.customer_id !== null && order.customer_id !== undefined ? Number(order.customer_id) : null,
-        String(order.customer_name),
-        String(order.items_json),
-        subtotal,
-        halfTax,
-        halfTax,
-        total,
-        addDaysIso(7),
-      ]
-    );
-
-    await db.run("UPDATE sales_orders SET status = 'invoiced' WHERE id = ?", [id]);
-    return c.json({ ok: true, id: res.lastInsertRowid, invoice_number: invNo, summary: `Created GST Invoice ${invNo}` });
+    return c.json({
+      ok: true,
+      id: outcome.id,
+      invoice_number: outcome.invoice_number,
+      summary: `Created GST Invoice ${outcome.invoice_number}`,
+    });
   });
 
   router.post('/api/invoices', async (c) => {

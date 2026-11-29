@@ -218,10 +218,10 @@ export default function BillScannerPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             Universal Camera &amp; Bill Scanner (OCR)
           </h1>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             Snap supplier bills, product labels, expiry dates, or notes — add directly to FEFO
             inventory or send to Torus Assistant
           </p>
@@ -256,7 +256,7 @@ export default function BillScannerPage() {
             type="button"
             disabled={parsing}
             onClick={() => uploadRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3.5 py-2.5 sm:py-2 text-xs font-semibold text-zinc-950 hover:bg-white transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg torus-btn-primary px-3.5 py-2.5 sm:py-2 text-xs font-semibold  transition-colors cursor-pointer disabled:opacity-50"
           >
             <Upload className="h-3.5 w-3.5" />
             Upload Image
@@ -276,24 +276,24 @@ export default function BillScannerPage() {
               onClick={() => void handleSample(sb)}
               className={`flex items-center gap-4 rounded-xl border p-3.5 text-left transition-colors cursor-pointer ${
                 active
-                  ? 'border-white/[0.2] bg-[#17171D]'
-                  : 'border-white/[0.07] bg-[#121216] hover:border-white/[0.14]'
+                  ? 'border-white/[0.2] bg-[var(--bg-elevated)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
               }`}
             >
               <img
                 src={sb.image_url}
                 alt={sb.title}
-                className="h-20 w-16 shrink-0 rounded-md border border-white/[0.08] object-cover bg-[#0B0B0E]"
+                className="h-20 w-16 shrink-0 rounded-md border border-[var(--border-hairline)] object-cover bg-[var(--bg-input)]"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-zinc-100 truncate">{sb.title}</span>
-                  <span className="font-mono text-[10px] text-zinc-500 shrink-0">
+                  <span className="text-xs font-semibold text-[var(--text-primary)] truncate">{sb.title}</span>
+                  <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">
                     {sb.invoice_no}
                   </span>
                 </div>
-                <p className="mt-1 text-[11px] text-zinc-400 line-clamp-2">{sb.description}</p>
-                <div className="mt-2 font-mono text-[10px] text-emerald-400">
+                <p className="mt-1 text-[11px] text-[var(--text-secondary)] line-clamp-2">{sb.description}</p>
+                <div className="mt-2 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
                   Run Sample OCR →
                 </div>
               </div>
@@ -303,8 +303,8 @@ export default function BillScannerPage() {
       </div>
 
       {parsing && (
-        <div className="flex items-center justify-center gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] py-12 text-xs text-zinc-200">
-          <Loader2 className="h-4 w-4 animate-spin text-emerald-400" />
+        <div className="flex items-center justify-center gap-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] py-12 text-xs text-[var(--text-primary)]">
+          <Loader2 className="h-4 w-4 animate-spin text-emerald-700 dark:text-emerald-400" />
           Reading image with Vision OCR — extracting products, prices &amp; expiry dates...
         </div>
       )}
@@ -321,26 +321,26 @@ export default function BillScannerPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-4 space-y-4">
             {previewImg && (
-              <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-3">
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.06] font-mono text-[10px] text-zinc-400">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-[var(--border-hairline)] font-mono text-[10px] text-[var(--text-secondary)]">
                   <span>{parsed.invoice_no}</span>
-                  <span className="text-emerald-400">{parsed.ocr_engine || parsed.source_mode}</span>
+                  <span className="text-emerald-700 dark:text-emerald-400">{parsed.ocr_engine || parsed.source_mode}</span>
                 </div>
                 <img
                   src={previewImg}
                   alt="Scanned Document"
-                  className="w-full rounded-lg border border-white/[0.06] max-h-[380px] object-contain bg-[#0A0A0C]"
+                  className="w-full rounded-lg border border-[var(--border-hairline)] max-h-[380px] object-contain bg-[var(--bg-canvas)]"
                 />
               </div>
             )}
 
             {parsed.raw_text && (
-              <div className="rounded-xl border border-white/[0.07] bg-[#121216] p-3 space-y-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-200">
-                  <FileText className="h-3.5 w-3.5 text-zinc-400" />
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-primary)]">
+                  <FileText className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
                   Extracted Text
                 </div>
-                <pre className="whitespace-pre-wrap rounded-lg border border-white/[0.06] bg-[#0B0B0E] p-2.5 font-mono text-[10px] leading-relaxed text-zinc-300 max-h-48 overflow-y-auto">
+                <pre className="whitespace-pre-wrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] p-2.5 font-mono text-[10px] leading-relaxed text-[var(--text-secondary)] max-h-48 overflow-y-auto">
                   {parsed.raw_text}
                 </pre>
               </div>
@@ -349,9 +349,9 @@ export default function BillScannerPage() {
 
           <div className="lg:col-span-8 space-y-4">
             {/* Send to Assistant Bar (All-Purpose OCR!) */}
-            <div className="rounded-xl border border-emerald-500/25 bg-[#121216] p-4 space-y-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-100">
-                <Sparkles className="h-4 w-4 text-emerald-400" />
+            <div className="rounded-xl border border-emerald-500/25 bg-[var(--bg-surface)] p-4 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <Sparkles className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
                 Send Scanned Info to Torus Assistant (Bill, Create Customer, Check Stock, Anything)
               </div>
               <div className="flex flex-col sm:flex-row gap-2">
@@ -360,13 +360,13 @@ export default function BillScannerPage() {
                   value={assistantTask}
                   onChange={(e) => setAssistantTask(e.target.value)}
                   placeholder="Tell Torus what to do with this scan..."
-                  className="flex-1 rounded-lg border border-white/[0.1] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500/40"
+                  className="flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-emerald-500/40"
                 />
                 <button
                   type="button"
                   disabled={sendingAi}
                   onClick={() => void handleSendToAssistant()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-100 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50 shrink-0"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg torus-btn-primary px-4 py-2 text-xs font-semibold  cursor-pointer disabled:opacity-50 shrink-0"
                 >
                   {sendingAi ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -379,11 +379,11 @@ export default function BillScannerPage() {
             </div>
 
             {/* Inventory Commit Staging */}
-            <div className="rounded-xl border border-white/[0.07] bg-[#121216] overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-white/[0.06]">
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border-b border-[var(--border-hairline)]">
                 <div>
-                  <h2 className="text-sm font-semibold text-zinc-100">{parsed.supplier_name}</h2>
-                  <p className="font-mono text-[11px] text-zinc-500 tabular-nums">
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)]">{parsed.supplier_name}</h2>
+                  <p className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
                     {parsed.invoice_no} · {items.length} items · ₹
                     {items.reduce((s, i) => s + i.line_total, 0).toLocaleString('en-IN')}
                   </p>
@@ -403,7 +403,7 @@ export default function BillScannerPage() {
                 </button>
               </div>
 
-              <div className="divide-y divide-white/[0.05]">
+              <div className="divide-y divide-[var(--border-hairline)]">
                 {items.map((item, idx) => (
                   <div key={item.temp_id || idx} className="p-4 space-y-2.5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -424,7 +424,7 @@ export default function BillScannerPage() {
                               base_unit: found?.base_unit ?? item.base_unit,
                             });
                           }}
-                          className="rounded-md border border-white/[0.08] bg-[#0B0B0E] px-2.5 py-1.5 text-xs font-medium text-zinc-100 max-w-full"
+                          className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] max-w-full"
                         >
                           <option value="">
                             + Create New Product: {item.new_product_name || item.matched_sku_name}
@@ -435,36 +435,36 @@ export default function BillScannerPage() {
                             </option>
                           ))}
                         </select>
-                        <div className="mt-1 font-mono text-[10px] text-zinc-500 truncate">
+                        <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)] truncate">
                           OCR: {item.raw_text}
                         </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="flex items-center gap-1">
-                          <span className="text-[10px] text-zinc-500">Qty</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">Qty</span>
                           <input
                             type="number"
                             min="0.1"
                             step="any"
                             value={item.qty}
                             onChange={(e) => updateItem(idx, { qty: Number(e.target.value) })}
-                            className="w-16 rounded-md border border-white/[0.08] bg-[#0B0B0E] px-2 py-1 font-mono text-xs text-zinc-100"
+                            className="w-16 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2 py-1 font-mono text-xs text-[var(--text-primary)]"
                           />
                         </div>
                         <div className="flex items-center gap-1">
-                          <span className="text-[10px] text-zinc-500">₹</span>
+                          <span className="text-[10px] text-[var(--text-muted)]">₹</span>
                           <input
                             type="number"
                             min="0"
                             step="any"
                             value={item.unit_cost}
                             onChange={(e) => updateItem(idx, { unit_cost: Number(e.target.value) })}
-                            className="w-20 rounded-md border border-white/[0.08] bg-[#0B0B0E] px-2 py-1 font-mono text-xs text-zinc-100"
+                            className="w-20 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2 py-1 font-mono text-xs text-[var(--text-primary)]"
                           />
                         </div>
                         <div className="flex items-center gap-1">
-                          <Calendar className="h-3 w-3 text-emerald-400" />
+                          <Calendar className="h-3 w-3 text-emerald-700 dark:text-emerald-400" />
                           <input
                             type="date"
                             value={item.expiry_date || ''}
@@ -474,7 +474,7 @@ export default function BillScannerPage() {
                                 expiry_source: 'printed',
                               })
                             }
-                            className="rounded-md border border-white/[0.08] bg-[#0B0B0E] px-2 py-1 font-mono text-xs text-zinc-100"
+                            className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2 py-1 font-mono text-xs text-[var(--text-primary)]"
                           />
                         </div>
                       </div>
@@ -485,7 +485,7 @@ export default function BillScannerPage() {
                         {item.amber_flags.map((flag, fIdx) => (
                           <span
                             key={fIdx}
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-300"
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-700 dark:text-amber-300"
                           >
                             <AlertTriangle className="h-3 w-3" />
                             {flag}

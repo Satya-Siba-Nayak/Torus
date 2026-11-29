@@ -403,46 +403,62 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
         ? 'ORDER BY expiry_date DESC, received_at DESC, id DESC'
         : 'ORDER BY expiry_date ASC, received_at ASC, id ASC';
 
-      const batches = await db.all<RawBatchRow>(
-        `SELECT * FROM inventory_batches WHERE sku_id = ? AND qty_remaining > 0 ${orderClause}`,
-        [targetSku.id]
-      );
-
-      const available = roundQty(batches.reduce((sum, b) => sum + Number(b.qty_remaining), 0));
+      const MAX_RETRIES = 5;
+      let available = 0;
       let remaining = qtyNeeded;
       const deductions: BatchDeduction[] = [];
       const sqliteDiff: SqliteDiffEntry[] = [];
       const strategy: 'FEFO' | 'NEWEST_OVERRIDE' = prefer_newest_batch ? 'NEWEST_OVERRIDE' : 'FEFO';
 
-      for (const batch of batches) {
-        if (remaining <= 0) break;
-        const batchAvail = roundQty(Number(batch.qty_remaining));
-        const take = roundQty(Math.min(batchAvail, remaining));
-        const nextRemaining = roundQty(batchAvail - take);
+      for (let attempt = 0; attempt < MAX_RETRIES && remaining > 0; attempt++) {
+        const batches = await db.all<RawBatchRow>(
+          `SELECT * FROM inventory_batches WHERE sku_id = ? AND qty_remaining > 0 ${orderClause}`,
+          [targetSku.id]
+        );
+        if (attempt === 0) {
+          available = roundQty(batches.reduce((sum, b) => sum + Number(b.qty_remaining), 0));
+        }
+        if (batches.length === 0) break;
 
-        await db.run('UPDATE inventory_batches SET qty_remaining = ? WHERE id = ?', [
-          nextRemaining,
-          batch.id,
-        ]);
+        let hadContention = false;
+        for (const batch of batches) {
+          if (remaining <= 0) break;
+          const batchAvail = roundQty(Number(batch.qty_remaining));
+          if (batchAvail <= 0) continue;
+          const take = roundQty(Math.min(batchAvail, remaining));
+          if (take <= 0) continue;
 
-        sqliteDiff.push({
-          table: 'inventory_batches',
-          action: 'UPDATE',
-          rowKey: `id=${batch.id} (${batch.batch_code})`,
-          before: { qty_remaining: batchAvail, expiry_date: batch.expiry_date },
-          after: { qty_remaining: nextRemaining, expiry_date: batch.expiry_date },
-        });
+          const updateRes = await db.run(
+            'UPDATE inventory_batches SET qty_remaining = ROUND(qty_remaining - ?, 4) WHERE id = ? AND qty_remaining >= ?',
+            [take, batch.id, take]
+          );
+          if (updateRes.changes !== 1) {
+            hadContention = true;
+            break;
+          }
 
-        deductions.push({
-          batch_id: batch.id,
-          batch_code: batch.batch_code,
-          sku_id: targetSku.id,
-          qty_deducted: take,
-          expiry_date: batch.expiry_date,
-          strategy,
-        });
+          const nextRemaining = roundQty(batchAvail - take);
+          sqliteDiff.push({
+            table: 'inventory_batches',
+            action: 'UPDATE',
+            rowKey: `id=${batch.id} (${batch.batch_code})`,
+            before: { qty_remaining: batchAvail, expiry_date: batch.expiry_date },
+            after: { qty_remaining: nextRemaining, expiry_date: batch.expiry_date },
+          });
 
-        remaining = roundQty(remaining - take);
+          deductions.push({
+            batch_id: batch.id,
+            batch_code: batch.batch_code,
+            sku_id: targetSku.id,
+            qty_deducted: take,
+            expiry_date: batch.expiry_date,
+            strategy,
+          });
+
+          remaining = roundQty(remaining - take);
+        }
+
+        if (!hadContention) break;
       }
 
       const prevLastSold = targetSku.last_sold_at;
@@ -485,6 +501,11 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
           },
         });
       }
+      const remainingRow = await db.get<{ total: number }>(
+        'SELECT COALESCE(SUM(qty_remaining), 0) AS total FROM inventory_batches WHERE sku_id = ? AND qty_remaining > 0',
+        [targetSku.id]
+      );
+      const remainingAfter = roundQty(Math.max(0, Number(remainingRow?.total ?? 0)));
       const lineTotal = roundMoney(actualDeducted * targetSku.selling_price);
 
       return {
@@ -503,7 +524,7 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
                 actual_deducted: actualDeducted,
                 shortfall: remaining,
                 available_before: available,
-                remaining_after: roundQty(Math.max(0, available - actualDeducted)),
+                remaining_after: remainingAfter,
                 base_unit: targetSku.base_unit,
                 unit_price: targetSku.selling_price,
                 line_total: lineTotal,

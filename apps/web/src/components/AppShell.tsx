@@ -601,10 +601,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
-              For hackathon judging and instant testing without app-store friction, Torus OS
-              currently installs as a <strong className="text-[var(--text-primary)]">PWA</strong>.
-              In production, it is designed to ship as a full native mobile app with deeper offline
-              POS &amp; hardware integration.
+              Install Torus OS on your phone or desktop as a fast{' '}
+              <strong className="text-[var(--text-primary)]">Progressive Web App (PWA)</strong> for
+              one-tap home-screen launch, full-screen POS billing, and smooth camera &amp; voice
+              workflows.
             </div>
 
             {installPrompt ? (

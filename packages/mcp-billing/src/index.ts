@@ -145,63 +145,67 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
           ? roundMoney(Number(override_total))
           : roundMoney(lineItems.reduce((sum, item) => sum + Number(item.line_total ?? 0), 0));
 
-      let resolvedCustomer: KhataCustomer | null = null;
-      if (customer_id) {
-        const row = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
-          customer_id,
-        ]);
-        if (row) resolvedCustomer = parseCustomer(row);
-      } else if (customer_name) {
-        const rows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
-        resolvedCustomer = matchCustomer(customer_name, rows.map(parseCustomer));
-      }
-
       const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
 
-      if (tx_type === 'sale_khata' && resolvedCustomer) {
-        const prevBalance = resolvedCustomer.khata_balance;
-        const nextBalance = roundMoney(prevBalance + totalAmount);
-        await db.run(
-          'UPDATE khata_customers SET khata_balance = ?, last_transaction_at = ? WHERE id = ?',
-          [nextBalance, nowIso, resolvedCustomer.id]
+      const { txId, finalCustomer } = await db.runInTransaction(async () => {
+        let resolvedCustomer: KhataCustomer | null = null;
+        if (customer_id) {
+          const row = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
+            customer_id,
+          ]);
+          if (row) resolvedCustomer = parseCustomer(row);
+        } else if (customer_name) {
+          const rows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
+          resolvedCustomer = matchCustomer(customer_name, rows.map(parseCustomer));
+        }
+
+        if (tx_type === 'sale_khata' && resolvedCustomer) {
+          const prevBalance = resolvedCustomer.khata_balance;
+          const nextBalance = roundMoney(prevBalance + totalAmount);
+          await db.run(
+            'UPDATE khata_customers SET khata_balance = ?, last_transaction_at = ? WHERE id = ?',
+            [nextBalance, nowIso, resolvedCustomer.id]
+          );
+          sqliteDiff.push({
+            table: 'khata_customers',
+            action: 'UPDATE',
+            rowKey: `id=${resolvedCustomer.id} (${resolvedCustomer.name})`,
+            before: { khata_balance: prevBalance },
+            after: { khata_balance: nextBalance },
+          });
+          resolvedCustomer = { ...resolvedCustomer, khata_balance: nextBalance };
+        }
+
+        const res = await db.run(
+          `INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+          [
+            tx_type,
+            resolvedCustomer?.id ?? null,
+            totalAmount,
+            transcript ?? null,
+            summary,
+            JSON.stringify(lineItems),
+            JSON.stringify(flags),
+            nowIso,
+          ]
         );
+
         sqliteDiff.push({
-          table: 'khata_customers',
-          action: 'UPDATE',
-          rowKey: `id=${resolvedCustomer.id} (${resolvedCustomer.name})`,
-          before: { khata_balance: prevBalance },
-          after: { khata_balance: nextBalance },
+          table: 'transactions',
+          action: 'INSERT',
+          rowKey: `id=${res.lastInsertRowid}`,
+          before: null,
+          after: {
+            id: res.lastInsertRowid,
+            tx_type,
+            customer: resolvedCustomer?.name ?? 'Walk-in',
+            total_amount: totalAmount,
+            summary,
+          },
         });
-        resolvedCustomer = { ...resolvedCustomer, khata_balance: nextBalance };
-      }
 
-      const res = await db.run(
-        `INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-        [
-          tx_type,
-          resolvedCustomer?.id ?? null,
-          totalAmount,
-          transcript ?? null,
-          summary,
-          JSON.stringify(lineItems),
-          JSON.stringify(flags),
-          nowIso,
-        ]
-      );
-
-      sqliteDiff.push({
-        table: 'transactions',
-        action: 'INSERT',
-        rowKey: `id=${res.lastInsertRowid}`,
-        before: null,
-        after: {
-          id: res.lastInsertRowid,
-          tx_type,
-          customer: resolvedCustomer?.name ?? 'Walk-in',
-          total_amount: totalAmount,
-          summary,
-        },
+        return { txId: res.lastInsertRowid, finalCustomer: resolvedCustomer };
       });
 
       return {
@@ -209,14 +213,14 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
           {
             type: 'text',
             text: JSON.stringify({
-              summary: `Recorded ${tx_type} #${res.lastInsertRowid} for ₹${totalAmount}${resolvedCustomer ? ` (${resolvedCustomer.name})` : ''}`,
+              summary: `Recorded ${tx_type} #${txId} for ₹${totalAmount}${finalCustomer ? ` (${finalCustomer.name})` : ''}`,
               sqliteDiff,
               data: {
                 transaction: {
-                  id: res.lastInsertRowid,
+                  id: txId,
                   tx_type,
-                  customer_id: resolvedCustomer?.id ?? null,
-                  customer_name: resolvedCustomer?.name ?? null,
+                  customer_id: finalCustomer?.id ?? null,
+                  customer_name: finalCustomer?.name ?? null,
                   total_amount: totalAmount,
                   transcript: transcript ?? null,
                   summary,
@@ -225,7 +229,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
                   undone: false,
                   created_at: nowIso,
                 },
-                customer_updated: resolvedCustomer,
+                customer_updated: finalCustomer,
               },
             }),
           },
@@ -245,9 +249,76 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
     },
     async ({ customer_query, amount, payment_method, transcript }) => {
       await db.ensureSeeded();
-      const rows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
-      const customer = matchCustomer(customer_query, rows.map(parseCustomer));
-      if (!customer) {
+      const outcome = await db.runInTransaction(async () => {
+        const rows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
+        const customer = matchCustomer(customer_query, rows.map(parseCustomer));
+        if (!customer) {
+          return { found: false as const };
+        }
+
+        const sqliteDiff: SqliteDiffEntry[] = [];
+        const prevBal = customer.khata_balance;
+        const appliedToBalance = roundMoney(Math.max(0, Math.min(prevBal, amount)));
+        const nextBal = roundMoney(Math.max(0, prevBal - amount));
+        const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
+
+        await db.run(
+          'UPDATE khata_customers SET khata_balance = ?, last_transaction_at = ? WHERE id = ?',
+          [nextBal, nowIso, customer.id]
+        );
+        sqliteDiff.push({
+          table: 'khata_customers',
+          action: 'UPDATE',
+          rowKey: `id=${customer.id} (${customer.name})`,
+          before: { khata_balance: prevBal },
+          after: { khata_balance: nextBal },
+        });
+
+        const viaPart = payment_method ? ` (via ${payment_method})` : '';
+        const summary = `Received ₹${amount} Khata payment${viaPart} from ${customer.name} (new balance ₹${nextBal})`;
+        const res = await db.run(
+          `INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at)
+           VALUES ('khata_payment', ?, ?, ?, ?, '[]', ?, 0, ?)`,
+          [
+            customer.id,
+            roundMoney(amount),
+            transcript ?? null,
+            summary,
+            JSON.stringify({ applied_to_balance: appliedToBalance }),
+            nowIso,
+          ]
+        );
+
+        sqliteDiff.push({
+          table: 'transactions',
+          action: 'INSERT',
+          rowKey: `id=${res.lastInsertRowid}`,
+          before: null,
+          after: {
+            tx_type: 'khata_payment',
+            customer: customer.name,
+            amount,
+            ...(payment_method ? { payment_method } : {}),
+          },
+        });
+
+        return {
+          found: true as const,
+          summary,
+          sqliteDiff,
+          data: {
+            transaction_id: res.lastInsertRowid,
+            customer: { ...customer, khata_balance: nextBal },
+            amount_paid: roundMoney(amount),
+            applied_to_balance: appliedToBalance,
+            payment_method: payment_method ?? null,
+            previous_balance: prevBal,
+            new_balance: nextBal,
+          },
+        };
+      });
+
+      if (!outcome.found) {
         return {
           isError: true,
           content: [
@@ -259,68 +330,14 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         };
       }
 
-      const sqliteDiff: SqliteDiffEntry[] = [];
-      const prevBal = customer.khata_balance;
-      const appliedToBalance = roundMoney(Math.max(0, Math.min(prevBal, amount)));
-      const nextBal = roundMoney(Math.max(0, prevBal - amount));
-      const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
-
-      await db.run(
-        'UPDATE khata_customers SET khata_balance = ?, last_transaction_at = ? WHERE id = ?',
-        [nextBal, nowIso, customer.id]
-      );
-      sqliteDiff.push({
-        table: 'khata_customers',
-        action: 'UPDATE',
-        rowKey: `id=${customer.id} (${customer.name})`,
-        before: { khata_balance: prevBal },
-        after: { khata_balance: nextBal },
-      });
-
-      const viaPart = payment_method ? ` (via ${payment_method})` : '';
-      const summary = `Received ₹${amount} Khata payment${viaPart} from ${customer.name} (new balance ₹${nextBal})`;
-      const res = await db.run(
-        `INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at)
-         VALUES ('khata_payment', ?, ?, ?, ?, '[]', ?, 0, ?)`,
-        [
-          customer.id,
-          roundMoney(amount),
-          transcript ?? null,
-          summary,
-          JSON.stringify({ applied_to_balance: appliedToBalance }),
-          nowIso,
-        ]
-      );
-
-      sqliteDiff.push({
-        table: 'transactions',
-        action: 'INSERT',
-        rowKey: `id=${res.lastInsertRowid}`,
-        before: null,
-        after: {
-          tx_type: 'khata_payment',
-          customer: customer.name,
-          amount,
-          ...(payment_method ? { payment_method } : {}),
-        },
-      });
-
       return {
         content: [
           {
             type: 'text',
             text: JSON.stringify({
-              summary,
-              sqliteDiff,
-              data: {
-                transaction_id: res.lastInsertRowid,
-                customer: { ...customer, khata_balance: nextBal },
-                amount_paid: roundMoney(amount),
-                applied_to_balance: appliedToBalance,
-                payment_method: payment_method ?? null,
-                previous_balance: prevBal,
-                new_balance: nextBal,
-              },
+              summary: outcome.summary,
+              sqliteDiff: outcome.sqliteDiff,
+              data: outcome.data,
             }),
           },
         ],
@@ -336,159 +353,150 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
     },
     async ({ transaction_id }) => {
       await db.ensureSeeded();
-      const tx = transaction_id
-        ? await db.get<RawTxRow>(
-            `SELECT t.*, c.name AS customer_name
-             FROM transactions t
-             LEFT JOIN khata_customers c ON c.id = t.customer_id
-             WHERE t.id = ?`,
-            [transaction_id]
-          )
-        : await db.get<RawTxRow>(
-            `SELECT t.*, c.name AS customer_name
-             FROM transactions t
-             LEFT JOIN khata_customers c ON c.id = t.customer_id
-             WHERE t.undone = 0 AND t.tx_type IN ('sale_cash', 'sale_upi', 'sale_khata', 'khata_payment')
-             ORDER BY t.id DESC
-             LIMIT 1`
-          );
-
-      if (!tx) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                summary: 'No active transaction available to undo.',
-                sqliteDiff: [],
-                data: { undone: false, reason: 'No active transaction found' },
-              }),
-            },
-          ],
-        };
-      }
-
-      const claimRes = await db.run(
-        'UPDATE transactions SET undone = 1 WHERE id = ? AND undone = 0',
-        [tx.id]
-      );
-      if (claimRes.changes !== 1) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                summary: `Transaction #${tx.id} was already reverted.`,
-                sqliteDiff: [],
-                data: { undone: false, reason: 'Transaction was already reverted.' },
-              }),
-            },
-          ],
-        };
-      }
-
-      const sqliteDiff: SqliteDiffEntry[] = [
-        {
-          table: 'transactions',
-          action: 'UPDATE',
-          rowKey: `id=${tx.id}`,
-          before: { undone: 0, summary: tx.summary },
-          after: { undone: 1, summary: tx.summary },
-        },
-      ];
-      let items: TransactionLineItem[] = [];
-      try {
-        items = JSON.parse(tx.items_json);
-      } catch {
-        items = [];
-      }
-
-      // Restore deducted batches
-      const restoredBatches: BatchDeduction[] = [];
-      for (const item of items) {
-        if (item.batch_deductions && Array.isArray(item.batch_deductions)) {
-          for (const ded of item.batch_deductions) {
-            const batchRow = await db.get<{ id: number; batch_code: string; qty_remaining: number }>(
-              'SELECT id, batch_code, qty_remaining FROM inventory_batches WHERE id = ?',
-              [ded.batch_id]
+      const result = await db.runInTransaction(async () => {
+        const tx = transaction_id
+          ? await db.get<RawTxRow>(
+              `SELECT t.*, c.name AS customer_name
+               FROM transactions t
+               LEFT JOIN khata_customers c ON c.id = t.customer_id
+               WHERE t.id = ?`,
+              [transaction_id]
+            )
+          : await db.get<RawTxRow>(
+              `SELECT t.*, c.name AS customer_name
+               FROM transactions t
+               LEFT JOIN khata_customers c ON c.id = t.customer_id
+               WHERE t.undone = 0 AND t.tx_type IN ('sale_cash', 'sale_upi', 'sale_khata', 'khata_payment')
+               ORDER BY t.id DESC
+               LIMIT 1`
             );
-            if (batchRow) {
-              const beforeQty = roundQty(Number(batchRow.qty_remaining));
-              const afterQty = roundQty(beforeQty + Number(ded.qty_deducted));
-              await db.run('UPDATE inventory_batches SET qty_remaining = ? WHERE id = ?', [
-                afterQty,
-                batchRow.id,
-              ]);
-              sqliteDiff.push({
-                table: 'inventory_batches',
-                action: 'UPDATE',
-                rowKey: `id=${batchRow.id} (${batchRow.batch_code})`,
-                before: { qty_remaining: beforeQty },
-                after: { qty_remaining: afterQty },
-              });
-              restoredBatches.push(ded);
-            }
-          }
-        }
-      }
 
-      // Revert Khata balance if credit sale or khata payment
-      if (tx.customer_id && (tx.tx_type === 'sale_khata' || tx.tx_type === 'khata_payment')) {
-        const cust = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
-          tx.customer_id,
-        ]);
-        if (cust) {
-          const prevBal = roundMoney(Number(cust.khata_balance));
-          let revertAmount = Number(tx.total_amount);
-          if (tx.tx_type === 'khata_payment') {
-            try {
-              const meta = JSON.parse(tx.confidence_flags_json || '[]') as unknown;
-              if (
-                meta &&
-                typeof meta === 'object' &&
-                !Array.isArray(meta) &&
-                typeof (meta as Record<string, unknown>).applied_to_balance === 'number' &&
-                Number.isFinite((meta as Record<string, unknown>).applied_to_balance)
-              ) {
-                revertAmount = roundMoney(
-                  Math.max(0, Number((meta as Record<string, unknown>).applied_to_balance))
+        if (!tx) {
+          return {
+            summary: 'No active transaction available to undo.',
+            sqliteDiff: [] as SqliteDiffEntry[],
+            data: { undone: false, reason: 'No active transaction found' },
+          };
+        }
+
+        const claimRes = await db.run(
+          'UPDATE transactions SET undone = 1 WHERE id = ? AND undone = 0',
+          [tx.id]
+        );
+        if (claimRes.changes !== 1) {
+          return {
+            summary: `Transaction #${tx.id} was already reverted.`,
+            sqliteDiff: [] as SqliteDiffEntry[],
+            data: { undone: false, reason: 'Transaction was already reverted.' },
+          };
+        }
+
+        const sqliteDiff: SqliteDiffEntry[] = [
+          {
+            table: 'transactions',
+            action: 'UPDATE',
+            rowKey: `id=${tx.id}`,
+            before: { undone: 0, summary: tx.summary },
+            after: { undone: 1, summary: tx.summary },
+          },
+        ];
+        let items: TransactionLineItem[] = [];
+        try {
+          items = JSON.parse(tx.items_json);
+        } catch {
+          items = [];
+        }
+
+        // Restore deducted batches
+        const restoredBatches: BatchDeduction[] = [];
+        for (const item of items) {
+          if (item.batch_deductions && Array.isArray(item.batch_deductions)) {
+            for (const ded of item.batch_deductions) {
+              const batchRow = await db.get<{ id: number; batch_code: string; qty_remaining: number }>(
+                'SELECT id, batch_code, qty_remaining FROM inventory_batches WHERE id = ?',
+                [ded.batch_id]
+              );
+              if (batchRow) {
+                const beforeQty = roundQty(Number(batchRow.qty_remaining));
+                const restoreQty = roundQty(Number(ded.qty_deducted));
+                const afterQty = roundQty(beforeQty + restoreQty);
+                await db.run(
+                  'UPDATE inventory_batches SET qty_remaining = ROUND(qty_remaining + ?, 4) WHERE id = ?',
+                  [restoreQty, batchRow.id]
                 );
+                sqliteDiff.push({
+                  table: 'inventory_batches',
+                  action: 'UPDATE',
+                  rowKey: `id=${batchRow.id} (${batchRow.batch_code})`,
+                  before: { qty_remaining: beforeQty },
+                  after: { qty_remaining: afterQty },
+                });
+                restoredBatches.push(ded);
               }
-            } catch {
-              // Fall back to total_amount for legacy rows
             }
           }
-          const delta = tx.tx_type === 'sale_khata' ? -Number(tx.total_amount) : revertAmount;
-          const nextBal = roundMoney(Math.max(0, prevBal + delta));
-          await db.run('UPDATE khata_customers SET khata_balance = ? WHERE id = ?', [
-            nextBal,
-            cust.id,
-          ]);
-          sqliteDiff.push({
-            table: 'khata_customers',
-            action: 'UPDATE',
-            rowKey: `id=${cust.id} (${cust.name})`,
-            before: { khata_balance: prevBal },
-            after: { khata_balance: nextBal },
-          });
         }
-      }
+
+        // Revert Khata balance if credit sale or khata payment
+        if (tx.customer_id && (tx.tx_type === 'sale_khata' || tx.tx_type === 'khata_payment')) {
+          const cust = await db.get<RawCustomerRow>('SELECT * FROM khata_customers WHERE id = ?', [
+            tx.customer_id,
+          ]);
+          if (cust) {
+            const prevBal = roundMoney(Number(cust.khata_balance));
+            let revertAmount = Number(tx.total_amount);
+            if (tx.tx_type === 'khata_payment') {
+              try {
+                const meta = JSON.parse(tx.confidence_flags_json || '[]') as unknown;
+                if (
+                  meta &&
+                  typeof meta === 'object' &&
+                  !Array.isArray(meta) &&
+                  typeof (meta as Record<string, unknown>).applied_to_balance === 'number' &&
+                  Number.isFinite((meta as Record<string, unknown>).applied_to_balance)
+                ) {
+                  revertAmount = roundMoney(
+                    Math.max(0, Number((meta as Record<string, unknown>).applied_to_balance))
+                  );
+                }
+              } catch {
+                // Fall back to total_amount for legacy rows
+              }
+            }
+            const delta = tx.tx_type === 'sale_khata' ? -Number(tx.total_amount) : revertAmount;
+            const nextBal = roundMoney(Math.max(0, prevBal + delta));
+            await db.run('UPDATE khata_customers SET khata_balance = ? WHERE id = ?', [
+              nextBal,
+              cust.id,
+            ]);
+            sqliteDiff.push({
+              table: 'khata_customers',
+              action: 'UPDATE',
+              rowKey: `id=${cust.id} (${cust.name})`,
+              before: { khata_balance: prevBal },
+              after: { khata_balance: nextBal },
+            });
+          }
+        }
+
+        return {
+          summary: `Rolled back transaction #${tx.id} (${tx.summary}) — restored ${restoredBatches.length} batch deduction(s)`,
+          sqliteDiff,
+          data: {
+            undone: true,
+            transaction_id: tx.id,
+            reverted_summary: tx.summary,
+            reverted_amount: Number(tx.total_amount),
+            restored_batches: restoredBatches,
+          },
+        };
+      });
 
       return {
         content: [
           {
             type: 'text',
-            text: JSON.stringify({
-              summary: `Rolled back transaction #${tx.id} (${tx.summary}) — restored ${restoredBatches.length} batch deduction(s)`,
-              sqliteDiff,
-              data: {
-                undone: true,
-                transaction_id: tx.id,
-                reverted_summary: tx.summary,
-                reverted_amount: Number(tx.total_amount),
-                restored_batches: restoredBatches,
-              },
-            }),
+            text: JSON.stringify(result),
           },
         ],
       };

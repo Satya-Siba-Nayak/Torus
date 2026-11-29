@@ -148,6 +148,37 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [restockGroups, setRestockGroups] = useState<RestockOrderGroup[]>([]);
+  const messagesHydratedRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem('torus_chat_messages_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as unknown;
+        if (Array.isArray(parsed)) {
+          setMessages(parsed.slice(-40) as ChatMessage[]);
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    } finally {
+      messagesHydratedRef.current = true;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !messagesHydratedRef.current) return;
+    try {
+      if (messages.length === 0) {
+        window.localStorage.removeItem('torus_chat_messages_v1');
+      } else {
+        window.localStorage.setItem('torus_chat_messages_v1', JSON.stringify(messages.slice(-40)));
+      }
+    } catch {
+      // ignore quota errors
+    }
+  }, [messages]);
 
   const [traces, setTraces] = useState<McpTraceEvent[]>([]);
   const [sseConnected, setSseConnected] = useState(false);

@@ -19,6 +19,7 @@ import { useShop, type SettingsTab } from '@/components/ShopProvider';
 import { loadStoredKeys, syncAiSettings } from '@/lib/api';
 import { useLocalUserName } from '@/lib/user-prefs';
 import {
+  VOICE_LANGUAGE_OPTIONS,
   VOICE_SHORTCUT_PRESETS,
   buildShortcutFromKeyEvent,
   formatKeyCodeLabel,
@@ -623,6 +624,35 @@ export function SettingsModal({
                 Tip: Unmodified keys like <span className="font-mono">Space</span> automatically
                 pause while you are typing inside a text field.
               </p>
+            </div>
+
+            {/* Voice Recognition Language (Mobile & Desktop) */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3.5 py-3">
+              <div>
+                <div className="text-xs font-semibold text-[var(--text-primary)]">
+                  Voice Recognition Language
+                </div>
+                <div className="text-[11px] text-[var(--text-muted)]">
+                  Language used for browser speech-to-text (default: Hindi / Hinglish)
+                </div>
+              </div>
+              <select
+                value={voicePrefs.speechLang}
+                onChange={(e) => {
+                  const nextLang = e.target.value;
+                  setVoicePrefs({ ...voicePrefs, speechLang: nextLang });
+                  const label =
+                    VOICE_LANGUAGE_OPTIONS.find((l) => l.code === nextLang)?.label || nextLang;
+                  showToast(`Voice language set to ${label}`);
+                }}
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] cursor-pointer"
+              >
+                {VOICE_LANGUAGE_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Max Talking Duration (5 min default) */}

@@ -2216,3 +2216,486 @@ test('Live Bill OCR returns 502 when configured AI keys fail, while preserving s
     db.close();
   }
 });
+
+test('Concurrent deduct_stock_fefo and negative adjust never oversell or leave negative stock', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  try {
+    // 1. Create a SKU with exactly 5 units in a single batch
+    const skuRes = await app.request('/api/inventory/skus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Race Guard Butter 100g',
+        category: 'Dairy',
+        base_unit: 'pack',
+        selling_price: 60,
+        opening_qty: 5,
+        supplier_id: 1,
+      }),
+    });
+    assert.equal(skuRes.status, 200);
+    const sku = await skuRes.json();
+
+    // Launch 4 concurrent deduct_stock_fefo calls each asking for 3 units (12 requested vs 5 available)
+    const concurrentDeducts = await Promise.all(
+      Array.from({ length: 4 }, () =>
+        app.request('/api/system/invoke-mcp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            server: 'inventory_mcp',
+            tool: 'deduct_stock_fefo',
+            args: { sku_id: sku.sku_id, quantity: 3 },
+          }),
+        })
+      )
+    );
+    for (const res of concurrentDeducts) {
+      assert.equal(res.status, 200);
+    }
+    const deductPayloads = await Promise.all(concurrentDeducts.map((r) => r.json()));
+    const totalDeducted = deductPayloads.reduce(
+      (sum, p) => sum + Number(p.data.actual_deducted),
+      0
+    );
+    assert.equal(totalDeducted, 5, 'Total deducted across concurrent callers must equal available stock');
+
+    const batchesAfterDeduct = await db.all(
+      'SELECT qty_remaining FROM inventory_batches WHERE sku_id = ?',
+      [sku.sku_id]
+    );
+    for (const b of batchesAfterDeduct) {
+      assert.ok(Number(b.qty_remaining) >= 0, 'Batch qty_remaining must never be negative');
+    }
+    const remainingTotal = batchesAfterDeduct.reduce((s, b) => s + Number(b.qty_remaining), 0);
+    assert.equal(remainingTotal, 0);
+
+    // 2. Concurrent negative /api/inventory/adjust calls racing for 4 units
+    const addRes = await app.request('/api/inventory/adjust', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sku_id: sku.sku_id,
+        qty_delta: 4,
+        move_type: 'receipt',
+        reason: 'Restock for concurrency test',
+      }),
+    });
+    assert.equal(addRes.status, 200);
+
+    const concurrentAdjusts = await Promise.all(
+      Array.from({ length: 3 }, () =>
+        app.request('/api/inventory/adjust', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sku_id: sku.sku_id,
+            qty_delta: -3,
+            move_type: 'scrap',
+            reason: 'Concurrent scrap race',
+          }),
+        })
+      )
+    );
+    for (const res of concurrentAdjusts) {
+      assert.equal(res.status, 200);
+    }
+    const adjustPayloads = await Promise.all(concurrentAdjusts.map((r) => r.json()));
+    const totalRemoved = adjustPayloads.reduce(
+      (sum, p) => sum + Math.abs(Number(p.applied_delta)),
+      0
+    );
+    assert.equal(totalRemoved, 4, 'Concurrent negative adjustments must not exceed available stock');
+
+    const batchesAfterAdjust = await db.all(
+      'SELECT qty_remaining FROM inventory_batches WHERE sku_id = ?',
+      [sku.sku_id]
+    );
+    for (const b of batchesAfterAdjust) {
+      assert.ok(Number(b.qty_remaining) >= 0);
+    }
+    assert.equal(
+      batchesAfterAdjust.reduce((s, b) => s + Number(b.qty_remaining), 0),
+      0
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test('SqliteAdapter.runInTransaction rolls back on error, supports nested savepoints, and batch() is atomic', async () => {
+  const db = new SqliteAdapter(':memory:');
+  await db.ensureSeeded();
+
+  try {
+    const beforeCount = Number((await db.get('SELECT COUNT(*) as cnt FROM khata_customers')).cnt);
+
+    // 1. Error inside runInTransaction rolls back all preceding writes
+    await assert.rejects(
+      () =>
+        db.runInTransaction(async () => {
+          await db.run(
+            `INSERT INTO khata_customers (name, aliases, phone, address, khata_balance, credit_limit)
+             VALUES ('Tx Rollback Ghost', '["ghost"]', '+910000000001', 'Nowhere', 500, 1000)`
+          );
+          throw new Error('Boom mid-transaction');
+        }),
+      /Boom mid-transaction/
+    );
+    const afterRollbackCount = Number(
+      (await db.get('SELECT COUNT(*) as cnt FROM khata_customers')).cnt
+    );
+    assert.equal(afterRollbackCount, beforeCount);
+
+    // 2. Nested runInTransaction uses savepoints cleanly without "cannot start a transaction within a transaction"
+    await db.runInTransaction(async () => {
+      await db.run(
+        `INSERT INTO khata_customers (name, aliases, phone, address, khata_balance, credit_limit)
+         VALUES ('Outer Survivor', '["outer"]', '+910000000002', 'Lane 1', 100, 2000)`
+      );
+      await assert.rejects(
+        () =>
+          db.runInTransaction(async () => {
+            await db.run(
+              `INSERT INTO khata_customers (name, aliases, phone, address, khata_balance, credit_limit)
+               VALUES ('Inner Rolled Back', '["inner"]', '+910000000003', 'Lane 2', 200, 2000)`
+            );
+            throw new Error('Inner savepoint failure');
+          }),
+        /Inner savepoint failure/
+      );
+    });
+    const outerRow = await db.get('SELECT * FROM khata_customers WHERE name = ?', ['Outer Survivor']);
+    const innerRow = await db.get('SELECT * FROM khata_customers WHERE name = ?', ['Inner Rolled Back']);
+    assert.ok(outerRow, 'Outer transaction row must commit');
+    assert.equal(innerRow, null, 'Inner failed savepoint row must roll back');
+
+    // 3. SqliteAdapter.batch executes atomically and rolls back all statements on failure
+    const batchResults = await db.batch([
+      {
+        sql: `INSERT INTO khata_customers (name, aliases, phone, address, khata_balance, credit_limit)
+              VALUES (?, '["b1"]', '+910000000004', 'Lane 3', 50, 1000)`,
+        params: ['Batch Customer 1'],
+      },
+      {
+        sql: 'UPDATE khata_customers SET khata_balance = khata_balance + ? WHERE name = ?',
+        params: [25, 'Batch Customer 1'],
+      },
+    ]);
+    assert.equal(batchResults.length, 2);
+    assert.equal(batchResults[0].changes, 1);
+    assert.equal(batchResults[1].changes, 1);
+    const batchCust = await db.get('SELECT khata_balance FROM khata_customers WHERE name = ?', [
+      'Batch Customer 1',
+    ]);
+    assert.equal(Number(batchCust.khata_balance), 75);
+
+    await assert.rejects(() =>
+      db.batch([
+        {
+          sql: 'UPDATE khata_customers SET khata_balance = 999 WHERE name = ?',
+          params: ['Batch Customer 1'],
+        },
+        {
+          sql: 'INSERT INTO non_existent_table_xyz (a) VALUES (?)',
+          params: [1],
+        },
+      ])
+    );
+    const batchCustAfterFail = await db.get(
+      'SELECT khata_balance FROM khata_customers WHERE name = ?',
+      ['Batch Customer 1']
+    );
+    assert.equal(Number(batchCustAfterFail.khata_balance), 75);
+  } finally {
+    db.close();
+  }
+});
+
+test('D1Adapter.batch executes statements atomically via D1 binding batch() and runInTransaction delegates cleanly', async () => {
+  const rawDb = new DatabaseSync(':memory:');
+  rawDb.exec('CREATE TABLE ledger_probe (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT, amount REAL);');
+
+  let batchCallCount = 0;
+  let lastBatchLength = 0;
+
+  function makeStmt(sql, params = []) {
+    return {
+      bind(...values) {
+        return makeStmt(sql, values);
+      },
+      async all() {
+        return { results: rawDb.prepare(sql).all(...params) };
+      },
+      async first() {
+        return rawDb.prepare(sql).get(...params) ?? null;
+      },
+      async run() {
+        const res = rawDb.prepare(sql).run(...params);
+        return {
+          meta: {
+            changes: Number(res.changes ?? 0),
+            last_row_id: Number(res.lastInsertRowid ?? 0),
+          },
+        };
+      },
+    };
+  }
+
+  const fakeD1 = {
+    prepare(query) {
+      return makeStmt(query);
+    },
+    async batch(statements) {
+      batchCallCount++;
+      lastBatchLength = statements.length;
+      rawDb.exec('BEGIN IMMEDIATE');
+      try {
+        const out = [];
+        for (const s of statements) {
+          out.push(await s.run());
+        }
+        rawDb.exec('COMMIT');
+        return out;
+      } catch (err) {
+        rawDb.exec('ROLLBACK');
+        throw err;
+      }
+    },
+    async exec(query) {
+      rawDb.exec(query);
+    },
+  };
+
+  try {
+    const d1Adapter = new D1Adapter(fakeD1);
+    const results = await d1Adapter.batch([
+      { sql: 'INSERT INTO ledger_probe (label, amount) VALUES (?, ?)', params: ['credit', 120] },
+      { sql: 'INSERT INTO ledger_probe (label, amount) VALUES (?, ?)', params: ['payment', -40] },
+    ]);
+
+    assert.equal(batchCallCount, 1, 'D1Adapter.batch must invoke d1.batch() once');
+    assert.equal(lastBatchLength, 2);
+    assert.equal(results.length, 2);
+    assert.equal(results[0].changes, 1);
+    assert.equal(results[0].lastInsertRowid, 1);
+    assert.equal(results[1].changes, 1);
+    assert.equal(results[1].lastInsertRowid, 2);
+
+    // Failed statement inside D1 batch rolls back the entire batch
+    await assert.rejects(() =>
+      d1Adapter.batch([
+        { sql: 'INSERT INTO ledger_probe (label, amount) VALUES (?, ?)', params: ['orphan', 999] },
+        { sql: 'INSERT INTO missing_table (x) VALUES (?)', params: [1] },
+      ])
+    );
+    const rows = await d1Adapter.all('SELECT * FROM ledger_probe ORDER BY id ASC');
+    assert.equal(rows.length, 2);
+
+    // runInTransaction on D1 executes callback directly without issuing SQL BEGIN
+    const sum = await d1Adapter.runInTransaction(async () => {
+      const row = await d1Adapter.get('SELECT SUM(amount) as total FROM ledger_probe');
+      return Number(row.total);
+    });
+    assert.equal(sum, 80);
+  } finally {
+    rawDb.close();
+  }
+});
+
+test('Multi-step create_bill_entry, record_khata_payment, and undo_last_transaction stay atomic on mid-step failures', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  try {
+    const custRes = await app.request('/api/crm/customers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Atomicity Check Customer',
+        phone: '+919811122233',
+        opening_balance: 200,
+        credit_limit: 5000,
+      }),
+    });
+    assert.equal(custRes.status, 200);
+    const customer = (await custRes.json()).customer;
+
+    const origRun = db.run.bind(db);
+
+    // 1. Failure during create_bill_entry's INSERT INTO transactions must roll back Khata balance update
+    let failBillInsert = true;
+    db.run = async (sql, params = []) => {
+      if (failBillInsert && sql.includes('INSERT INTO transactions')) {
+        failBillInsert = false;
+        throw new Error('Injected bill insert failure');
+      }
+      return origRun(sql, params);
+    };
+
+    const failedBillRes = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'billing_khata_mcp',
+        tool: 'create_bill_entry',
+        args: {
+          tx_type: 'sale_khata',
+          customer_id: customer.id,
+          summary: 'Atomic Khata sale test',
+          items: [],
+          override_total: 150,
+        },
+      }),
+    });
+    assert.ok(failedBillRes.status >= 400);
+    db.run = origRun;
+
+    const balAfterFailedBill = Number(
+      (await db.get('SELECT khata_balance FROM khata_customers WHERE id = ?', [customer.id]))
+        .khata_balance
+    );
+    assert.equal(balAfterFailedBill, 200, 'Khata balance must roll back when bill insert fails');
+
+    // Retry create_bill_entry cleanly -> balance becomes 350
+    const okBillRes = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'billing_khata_mcp',
+        tool: 'create_bill_entry',
+        args: {
+          tx_type: 'sale_khata',
+          customer_id: customer.id,
+          summary: 'Atomic Khata sale test',
+          items: [],
+          override_total: 150,
+        },
+      }),
+    });
+    assert.equal(okBillRes.status, 200);
+    const okBillJson = await okBillRes.json();
+    const saleTxId = okBillJson.data.transaction.id;
+    assert.equal(
+      Number(
+        (await db.get('SELECT khata_balance FROM khata_customers WHERE id = ?', [customer.id]))
+          .khata_balance
+      ),
+      350
+    );
+
+    // 2. Failure during record_khata_payment's INSERT INTO transactions must roll back Khata deduction
+    let failPayInsert = true;
+    db.run = async (sql, params = []) => {
+      if (failPayInsert && sql.includes('INSERT INTO transactions')) {
+        failPayInsert = false;
+        throw new Error('Injected payment insert failure');
+      }
+      return origRun(sql, params);
+    };
+
+    const failedPayRes = await app.request('/api/crm/payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customer_name: 'Atomicity Check Customer',
+        amount: 100,
+        payment_method: 'UPI',
+      }),
+    });
+    assert.ok(failedPayRes.status >= 400);
+    db.run = origRun;
+
+    assert.equal(
+      Number(
+        (await db.get('SELECT khata_balance FROM khata_customers WHERE id = ?', [customer.id]))
+          .khata_balance
+      ),
+      350,
+      'Khata balance must roll back when payment transaction insert fails'
+    );
+
+    // Retry payment -> balance becomes 250
+    const okPayRes = await app.request('/api/crm/payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customer_name: 'Atomicity Check Customer',
+        amount: 100,
+        payment_method: 'UPI',
+      }),
+    });
+    assert.equal(okPayRes.status, 200);
+    const payTxId = (await okPayRes.json()).data.transaction_id;
+    assert.equal(
+      Number(
+        (await db.get('SELECT khata_balance FROM khata_customers WHERE id = ?', [customer.id]))
+          .khata_balance
+      ),
+      250
+    );
+
+    // 3. Failure during undo_last_transaction's Khata revert must roll back undone=1 so retry succeeds
+    let failUndoKhata = true;
+    db.run = async (sql, params = []) => {
+      if (failUndoKhata && sql.includes('UPDATE khata_customers SET khata_balance')) {
+        failUndoKhata = false;
+        throw new Error('Injected undo Khata failure');
+      }
+      return origRun(sql, params);
+    };
+
+    const failedUndoRes = await app.request('/api/transactions/undo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transactionId: payTxId }),
+    });
+    assert.ok(failedUndoRes.status >= 400);
+    db.run = origRun;
+
+    const txStillActive = await db.get('SELECT undone FROM transactions WHERE id = ?', [payTxId]);
+    assert.equal(Number(txStillActive.undone), 0, 'undone=1 must roll back on mid-undo failure');
+    assert.equal(
+      Number(
+        (await db.get('SELECT khata_balance FROM khata_customers WHERE id = ?', [customer.id]))
+          .khata_balance
+      ),
+      250
+    );
+
+    // Retry undo of payment and then undo of sale -> balance returns cleanly to 200
+    const retryUndoPay = await app.request('/api/transactions/undo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transactionId: payTxId }),
+    });
+    assert.equal(retryUndoPay.status, 200);
+    assert.equal((await retryUndoPay.json()).data.undone, true);
+    assert.equal(
+      Number(
+        (await db.get('SELECT khata_balance FROM khata_customers WHERE id = ?', [customer.id]))
+          .khata_balance
+      ),
+      350
+    );
+
+    const undoSale = await app.request('/api/transactions/undo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transactionId: saleTxId }),
+    });
+    assert.equal(undoSale.status, 200);
+    assert.equal((await undoSale.json()).data.undone, true);
+    assert.equal(
+      Number(
+        (await db.get('SELECT khata_balance FROM khata_customers WHERE id = ?', [customer.id]))
+          .khata_balance
+      ),
+      200
+    );
+  } finally {
+    db.close();
+  }
+});

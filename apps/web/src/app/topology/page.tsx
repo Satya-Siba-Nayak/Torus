@@ -69,17 +69,17 @@ const WORKSPACE_CONTAINERS = [
 const MCP_ACCENTS: Record<McpServerName, { dot: string; tag: string; border: string }> = {
   inventory_mcp: {
     dot: 'bg-sky-400',
-    tag: 'text-sky-300 border-sky-500/30 bg-sky-500/10',
+    tag: 'text-sky-700 dark:text-sky-300 border-sky-500/30 bg-sky-500/10',
     border: 'border-sky-500/30',
   },
   billing_khata_mcp: {
     dot: 'bg-violet-400',
-    tag: 'text-violet-300 border-violet-500/30 bg-violet-500/10',
+    tag: 'text-violet-700 dark:text-violet-300 border-violet-500/30 bg-violet-500/10',
     border: 'border-violet-500/30',
   },
   restock_mcp: {
     dot: 'bg-emerald-400',
-    tag: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10',
+    tag: 'text-emerald-700 dark:text-emerald-300 border-emerald-500/30 bg-emerald-500/10',
     border: 'border-emerald-500/30',
   },
 };
@@ -234,10 +234,10 @@ export default function TopologyPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
+          <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
             MCP Command Center &amp; Topology
           </h1>
-          <p className="mt-1 text-xs text-zinc-500">
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
             Inspect decoupled Streamable HTTP MCP servers, execute live JSON-RPC tools, and launch
             multi-tab ERP workspaces
           </p>
@@ -247,16 +247,16 @@ export default function TopologyPage() {
           <button
             type="button"
             onClick={() => openInNewTab('/topology')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-[#17171C] cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
           >
-            <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
+            <ExternalLink className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
             Open in New Tab
           </button>
           <button
             type="button"
             disabled={loading}
             onClick={() => void loadTopology()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-100 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-white cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg torus-btn-primary px-3 py-1.5 text-xs font-semibold  cursor-pointer disabled:opacity-50"
           >
             {loading ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -270,7 +270,7 @@ export default function TopologyPage() {
 
       {/* Layer 1: Multi-Tab ERP Workspaces */}
       <div className="space-y-2.5">
-        <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.07em] text-zinc-500">
+        <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.07em] text-[var(--text-muted)]">
           <span>Layer 1 · Multi-Tab ERP Workspaces (Auto-synced across tabs &amp; devices)</span>
           <span className="hidden sm:inline font-mono text-[10px] text-zinc-600">
             Click ↗ to open any module in its own tab
@@ -284,27 +284,27 @@ export default function TopologyPage() {
             return (
               <div
                 key={wc.name}
-                className={`rounded-xl border bg-[#121216] p-3.5 transition-all flex flex-col justify-between gap-2.5 ${
+                className={`rounded-xl border bg-[var(--bg-surface)] p-3.5 transition-all flex flex-col justify-between gap-2.5 ${
                   highlighted
                     ? 'border-white/[0.11] opacity-100'
                     : 'border-white/[0.04] opacity-35'
                 }`}
               >
                 <div className="flex items-start justify-between gap-1">
-                  <div className="text-xs font-semibold text-zinc-100 leading-tight">{wc.name}</div>
+                  <div className="text-xs font-semibold text-[var(--text-primary)] leading-tight">{wc.name}</div>
                   <button
                     type="button"
                     onClick={() => openInNewTab(wc.href)}
                     title={`Open ${wc.name} in a new browser tab`}
-                    className="rounded p-1 text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100 cursor-pointer shrink-0"
+                    className="rounded p-1 text-[var(--text-muted)] hover:opacity-90/[0.08] hover:text-[var(--text-primary)] cursor-pointer shrink-0"
                   >
                     <ExternalLink className="h-3 w-3" />
                   </button>
                 </div>
 
-                <div className="font-mono text-sm font-semibold text-zinc-200 tabular-nums">
+                <div className="font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                   {count}{' '}
-                  <span className="text-[10px] font-normal text-zinc-500">{wc.unit}</span>
+                  <span className="text-[10px] font-normal text-[var(--text-muted)]">{wc.unit}</span>
                 </div>
 
                 <div className="flex flex-wrap gap-1">
@@ -325,43 +325,43 @@ export default function TopologyPage() {
       </div>
 
       {/* Connector Arrow */}
-      <div className="flex items-center justify-center gap-2 text-[11px] font-mono text-zinc-500">
+      <div className="flex items-center justify-center gap-2 text-[11px] font-mono text-[var(--text-muted)]">
         <ArrowDown className="h-3.5 w-3.5" />
         <span>HTTP REST + SSE + BroadcastChannel Live Sync</span>
         <ArrowDown className="h-3.5 w-3.5" />
       </div>
 
       {/* Layer 2: Central Hono API Orchestrator */}
-      <div className="rounded-xl border border-white/[0.1] bg-[#141419] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.1] bg-[#0B0B0E] text-zinc-200">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-strong)] bg-[var(--bg-input)] text-[var(--text-primary)]">
             <Cpu className="h-5 w-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-sm font-semibold text-zinc-100">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 Torus API Orchestrator (Hono + Multi-Key AI Router)
               </h2>
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 ONLINE
               </span>
             </div>
-            <p className="mt-0.5 text-xs text-zinc-400">
-              Runtime: <span className="font-mono text-zinc-300">{topology?.runtime || '...'}</span>{' '}
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Runtime: <span className="font-mono text-[var(--text-secondary)]">{topology?.runtime || '...'}</span>{' '}
               · AI:{' '}
-              <span className="font-mono text-zinc-300">
+              <span className="font-mono text-[var(--text-secondary)]">
                 {topology?.orchestrator.llmProvider || 'Loading...'}
               </span>{' '}
               · SSE:{' '}
-              <span className={sseConnected ? 'text-emerald-400 font-mono' : 'text-zinc-500 font-mono'}>
+              <span className={sseConnected ? 'text-emerald-700 dark:text-emerald-400 font-mono' : 'text-[var(--text-muted)] font-mono'}>
                 {sseConnected ? 'connected' : 'idle'}
               </span>
             </p>
           </div>
         </div>
 
-        <div className="font-mono text-xs text-zinc-400 tabular-nums">
+        <div className="font-mono text-xs text-[var(--text-secondary)] tabular-nums">
           {traces.length} live trace(s)
         </div>
       </div>
@@ -383,24 +383,24 @@ export default function TopologyPage() {
             <div
               key={node.server}
               onClick={() => setSelectedMcp(active ? null : node.server)}
-              className={`rounded-xl border bg-[#121216] p-4 flex flex-col justify-between gap-4 cursor-pointer transition-all ${
-                active ? 'border-white/[0.25] bg-[#16161C]' : 'border-white/[0.08] hover:border-white/[0.15]'
+              className={`rounded-xl border bg-[var(--bg-surface)] p-4 flex flex-col justify-between gap-4 cursor-pointer transition-all ${
+                active ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)]' : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
               }`}
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Server className="h-4 w-4 text-zinc-400" />
+                    <Server className="h-4 w-4 text-[var(--text-secondary)]" />
                     <div>
-                      <div className="text-xs font-semibold text-zinc-100">{node.label}</div>
-                      <div className="font-mono text-[10px] text-zinc-500">{node.server}</div>
+                      <div className="text-xs font-semibold text-[var(--text-primary)]">{node.label}</div>
+                      <div className="font-mono text-[10px] text-[var(--text-muted)]">{node.server}</div>
                     </div>
                   </div>
                   <span
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px] ${
                       node.status === 'online'
-                        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
-                        : 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+                        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                        : 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
                     }`}
                   >
                     <span
@@ -412,16 +412,16 @@ export default function TopologyPage() {
                   </span>
                 </div>
 
-                <div className="rounded-lg border border-white/[0.06] bg-[#0B0B0E] px-2.5 py-2 font-mono text-[10px] text-zinc-400 space-y-1">
+                <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-2 font-mono text-[10px] text-[var(--text-secondary)] space-y-1">
                   <div className="truncate">Endpoint: {node.endpoint}</div>
                   <div>
-                    Transport: <span className="text-zinc-200">{node.transport}</span> · Calls:{' '}
-                    <span className="text-zinc-200">{serverTraces.length}</span>
+                    Transport: <span className="text-[var(--text-primary)]">{node.transport}</span> · Calls:{' '}
+                    <span className="text-[var(--text-primary)]">{serverTraces.length}</span>
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1.5">
+                  <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] mb-1.5">
                     Registered Tools ({node.tools.length}) — click to test in Playground
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -445,8 +445,8 @@ export default function TopologyPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
-                <span className="text-[11px] text-zinc-500">
+              <div className="flex items-center justify-between pt-2 border-t border-[var(--border-hairline)]">
+                <span className="text-[11px] text-[var(--text-muted)]">
                   {node.connectedWorkspaces.length} modules linked
                 </span>
                 <button
@@ -456,7 +456,7 @@ export default function TopologyPage() {
                     e.stopPropagation();
                     void handleTestMcp(node.server);
                   }}
-                  className="inline-flex items-center gap-1 rounded-md border border-white/[0.1] bg-[#18181F] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-[#22222B] cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1 rounded-md border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] cursor-pointer disabled:opacity-50"
                 >
                   {pinging === node.server ? (
                     <Loader2 className="h-3 w-3 animate-spin" />
@@ -472,15 +472,15 @@ export default function TopologyPage() {
       </div>
 
       {/* Interactive Live MCP Tool Playground */}
-      <div className="rounded-xl border border-white/[0.1] bg-[#121216] overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 border-b border-white/[0.06] bg-[#15151B]">
+      <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           <div className="flex items-center gap-2">
-            <Wrench className="h-4 w-4 text-emerald-400" />
+            <Wrench className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
             <div>
-              <h3 className="text-sm font-semibold text-zinc-100">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                 Interactive MCP Tool Playground
               </h3>
-              <p className="text-[11px] text-zinc-400">
+              <p className="text-[11px] text-[var(--text-secondary)]">
                 Invoke any registered MCP tool live over Streamable HTTP and inspect real DB diffs
               </p>
             </div>
@@ -498,8 +498,8 @@ export default function TopologyPage() {
                 }}
                 className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
                   playServer === srv
-                    ? 'bg-white/[0.12] text-zinc-100 font-semibold'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                    ? 'bg-[var(--bg-active-nav)] text-[var(--text-primary)] font-semibold'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {srv.replace('_mcp', '')}
@@ -508,7 +508,7 @@ export default function TopologyPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
+        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]">
           {/* Tool List */}
           <div className="lg:col-span-4 p-3 space-y-1.5 max-h-[360px] overflow-y-auto">
             {activeTools.map((t) => {
@@ -521,16 +521,16 @@ export default function TopologyPage() {
                   className={`w-full rounded-lg border p-2.5 text-left transition-all cursor-pointer ${
                     selected
                       ? 'border-emerald-500/45 bg-emerald-500/[0.08]'
-                      : 'border-white/[0.06] bg-[#0D0D11] hover:border-white/[0.14]'
+                      : 'border-[var(--border-hairline)] bg-[var(--bg-input)] hover:border-[var(--border-strong)]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-semibold text-zinc-100">{t.name}</span>
+                    <span className="font-mono text-xs font-semibold text-[var(--text-primary)]">{t.name}</span>
                     {selected && (
-                      <span className="font-mono text-[9px] text-emerald-400 uppercase">Selected</span>
+                      <span className="font-mono text-[9px] text-emerald-700 dark:text-emerald-400 uppercase">Selected</span>
                     )}
                   </div>
-                  <p className="mt-1 text-[11px] text-zinc-400 line-clamp-2">{t.description}</p>
+                  <p className="mt-1 text-[11px] text-[var(--text-secondary)] line-clamp-2">{t.description}</p>
                 </button>
               );
             })}
@@ -539,11 +539,11 @@ export default function TopologyPage() {
           {/* Arguments + Execute + Live JSON Output */}
           <div className="lg:col-span-8 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-mono text-xs text-zinc-200">
-                <Terminal className="h-3.5 w-3.5 text-emerald-400" />
+              <div className="flex items-center gap-2 font-mono text-xs text-[var(--text-primary)]">
+                <Terminal className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
                 <span>{playServer}</span>
-                <span className="text-zinc-500">/</span>
-                <span className="text-emerald-300 font-semibold">{playTool}</span>
+                <span className="text-[var(--text-muted)]">/</span>
+                <span className="text-emerald-700 dark:text-emerald-300 font-semibold">{playTool}</span>
               </div>
               <button
                 type="button"
@@ -561,7 +561,7 @@ export default function TopologyPage() {
             </div>
 
             <div>
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-1">
                 JSON Arguments
               </label>
               <textarea
@@ -569,7 +569,7 @@ export default function TopologyPage() {
                 value={playArgsText}
                 onChange={(e) => setPlayArgsText(e.target.value)}
                 spellCheck={false}
-                className="w-full rounded-lg border border-white/[0.08] bg-[#0A0A0D] p-3 font-mono text-xs text-zinc-100 focus:border-emerald-500/40 focus:outline-none"
+                className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] p-3 font-mono text-xs text-[var(--text-primary)] focus:border-emerald-500/40 focus:outline-none"
               />
             </div>
 
@@ -577,17 +577,17 @@ export default function TopologyPage() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-xs">
-                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-300">
                       OK · {playResult.latencyMs}ms
                     </span>
-                    <span className="text-zinc-300 truncate">{playResult.summary}</span>
+                    <span className="text-[var(--text-secondary)] truncate">{playResult.summary}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => void copyResponse()}
-                    className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2 py-1 text-[10px] text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] px-2 py-1 text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                   >
-                    {copiedJson ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                    {copiedJson ? <Check className="h-3 w-3 text-emerald-700 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
                     {copiedJson ? 'Copied' : 'Copy JSON'}
                   </button>
                 </div>
@@ -598,7 +598,7 @@ export default function TopologyPage() {
                   </div>
                 )}
 
-                <pre className="rounded-lg border border-white/[0.08] bg-[#0A0A0D] p-3 font-mono text-[11px] text-zinc-300 max-h-56 overflow-auto">
+                <pre className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] p-3 font-mono text-[11px] text-[var(--text-secondary)] max-h-56 overflow-auto">
                   {JSON.stringify(playResult.data, null, 2)}
                 </pre>
               </div>
@@ -609,25 +609,25 @@ export default function TopologyPage() {
 
       {/* Layer 4: Shared Database + Live MCP Call Stream */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-6 rounded-xl border border-white/[0.08] bg-[#121216] p-4 space-y-3">
+        <div className="lg:col-span-6 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Database className="h-4 w-4 text-zinc-400" />
-              <h3 className="text-xs font-semibold text-zinc-100">
+              <Database className="h-4 w-4 text-[var(--text-secondary)]" />
+              <h3 className="text-xs font-semibold text-[var(--text-primary)]">
                 Shared Database ({topology?.database.dialect.toUpperCase() || 'SQLITE'})
               </h3>
             </div>
-            <span className="font-mono text-[10px] text-zinc-500">db/schema.sql</span>
+            <span className="font-mono text-[10px] text-[var(--text-muted)]">db/schema.sql</span>
           </div>
 
           <div className="grid grid-cols-3 gap-2">
             {Object.entries(topology?.database.tables ?? {}).map(([tbl, cnt]) => (
               <div
                 key={tbl}
-                className="rounded-lg border border-white/[0.06] bg-[#0B0B0E] px-2.5 py-2"
+                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2.5 py-2"
               >
-                <div className="font-mono text-[10px] text-zinc-500 truncate">{tbl}</div>
-                <div className="mt-0.5 font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                <div className="font-mono text-[10px] text-[var(--text-muted)] truncate">{tbl}</div>
+                <div className="mt-0.5 font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                   {cnt}
                 </div>
               </div>
@@ -635,13 +635,13 @@ export default function TopologyPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-6 rounded-xl border border-white/[0.08] bg-[#121216] p-4 space-y-3">
+        <div className="lg:col-span-6 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-emerald-400" />
-              <h3 className="text-xs font-semibold text-zinc-100">Live MCP Traffic</h3>
+              <Activity className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+              <h3 className="text-xs font-semibold text-[var(--text-primary)]">Live MCP Traffic</h3>
             </div>
-            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-zinc-500">
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)]">
               <Code2 className="h-3 w-3" />
               Real-time SSE
             </span>
@@ -649,7 +649,7 @@ export default function TopologyPage() {
 
           <div className="space-y-1.5 max-h-48 overflow-y-auto">
             {traces.length === 0 ? (
-              <div className="py-6 text-center text-xs text-zinc-500">
+              <div className="py-6 text-center text-xs text-[var(--text-muted)]">
                 Execute any tool in the Playground above or speak to Torus to watch live JSON-RPC
                 traffic.
               </div>
@@ -657,16 +657,16 @@ export default function TopologyPage() {
               traces.slice(0, 10).map((tr) => (
                 <div
                   key={tr.id}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.05] bg-[#0B0B0E] px-3 py-2 text-[11px] font-mono"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-[11px] font-mono"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
                       className={`h-1.5 w-1.5 rounded-full shrink-0 ${MCP_ACCENTS[tr.server].dot}`}
                     />
-                    <span className="text-zinc-400 shrink-0">{tr.server}</span>
-                    <span className="text-zinc-200 truncate">{tr.tool}</span>
+                    <span className="text-[var(--text-secondary)] shrink-0">{tr.server}</span>
+                    <span className="text-[var(--text-primary)] truncate">{tr.tool}</span>
                   </div>
-                  <span className="text-emerald-400 shrink-0 tabular-nums">{tr.latencyMs}ms</span>
+                  <span className="text-emerald-700 dark:text-emerald-400 shrink-0 tabular-nums">{tr.latencyMs}ms</span>
                 </div>
               ))
             )}

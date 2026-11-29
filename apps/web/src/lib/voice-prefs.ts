@@ -18,7 +18,20 @@ export interface VoicePreferences {
   triggerMode: VoiceTriggerMode;
   shortcut: VoiceShortcutBinding;
   maxDurationSeconds: number; // default 300 (5 minutes)
+  speechLang: string; // BCP-47 tag for browser SpeechRecognition (default 'hi-IN')
 }
+
+export const VOICE_LANGUAGE_OPTIONS: { code: string; label: string }[] = [
+  { code: 'hi-IN', label: 'Hindi / Hinglish (hi-IN)' },
+  { code: 'en-IN', label: 'English — India (en-IN)' },
+  { code: 'en-US', label: 'English — US (en-US)' },
+  { code: 'mr-IN', label: 'Marathi (mr-IN)' },
+  { code: 'gu-IN', label: 'Gujarati (gu-IN)' },
+  { code: 'ta-IN', label: 'Tamil (ta-IN)' },
+  { code: 'te-IN', label: 'Telugu (te-IN)' },
+  { code: 'bn-IN', label: 'Bengali (bn-IN)' },
+  { code: 'kn-IN', label: 'Kannada (kn-IN)' },
+];
 
 export const VOICE_SHORTCUT_PRESETS: VoiceShortcutBinding[] = [
   {
@@ -77,6 +90,7 @@ export const DEFAULT_VOICE_PREFS: VoicePreferences = {
   triggerMode: 'push_to_talk',
   shortcut: VOICE_SHORTCUT_PRESETS[0], // Right Alt + Space
   maxDurationSeconds: 300,
+  speechLang: 'hi-IN',
 };
 
 const STORAGE_KEY = 'torus_voice_prefs_v2';
@@ -177,6 +191,10 @@ export function loadVoicePrefs(): VoicePreferences {
           typeof parsed.maxDurationSeconds === 'number' && parsed.maxDurationSeconds >= 15
             ? parsed.maxDurationSeconds
             : 300,
+        speechLang:
+          typeof parsed.speechLang === 'string' && parsed.speechLang.trim()
+            ? parsed.speechLang.trim()
+            : DEFAULT_VOICE_PREFS.speechLang,
       };
     }
 
@@ -205,6 +223,10 @@ export function loadVoicePrefs(): VoicePreferences {
           typeof legacy.maxDurationSeconds === 'number' && legacy.maxDurationSeconds >= 15
             ? legacy.maxDurationSeconds
             : 300,
+        speechLang:
+          typeof legacy.speechLang === 'string' && legacy.speechLang.trim()
+            ? legacy.speechLang.trim()
+            : DEFAULT_VOICE_PREFS.speechLang,
       };
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
       return migrated;
