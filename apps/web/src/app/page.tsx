@@ -2,18 +2,20 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Calendar, Database, FileScan, Plus, RotateCcw } from 'lucide-react';
+import { Database, FileScan, Plus, RotateCcw } from 'lucide-react';
 import { useShop } from '@/components/ShopProvider';
 import { BatchOrderTimeline } from '@/components/dashboard/BatchOrderTimeline';
 import { DashboardSkeleton } from '@/components/dashboard/DashboardSkeleton';
+import { DateRangePicker, addDaysIso } from '@/components/dashboard/DateRangePicker';
 import { InventoryStatusDonut } from '@/components/dashboard/InventoryStatusDonut';
 import { KpiStrip } from '@/components/dashboard/KpiStrip';
-import { SalesActivityChart } from '@/components/dashboard/SalesActivityChart';
+import { SalesActivityChart, extractIsoDay } from '@/components/dashboard/SalesActivityChart';
 import { useLocalUserName, useTimeGreeting } from '@/lib/user-prefs';
 
 export default function DashboardPage() {
   const { dashboard, loading, handleUndo, openSettings, openScanner } = useShop();
   const [rangeDays, setRangeDays] = useState<14 | 7>(14);
+  const [customStartDate, setCustomStartDate] = useState<string | null>(null);
   const [userName] = useLocalUserName();
   const greeting = useTimeGreeting(userName);
 
@@ -23,12 +25,10 @@ export default function DashboardPage() {
   const salesOrders = useMemo(() => dashboard?.salesOrders ?? [], [dashboard?.salesOrders]);
   const invoices = useMemo(() => dashboard?.invoices ?? [], [dashboard?.invoices]);
 
-  const dateRangeLabel = useMemo(() => {
-    const now = new Date();
-    const start = new Date(now.getTime() - (rangeDays - 1) * 86400000);
-    const fmt = (d: Date) => d.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-    return `${fmt(start)} – ${fmt(now)}, ${now.getFullYear()}`;
-  }, [rangeDays]);
+  const customEndDate = useMemo(
+    () => (customStartDate ? addDaysIso(customStartDate, 6) : null),
+    [customStartDate]
+  );
 
   const salesTransactions = useMemo(
     () => transactions.filter((t) => t.tx_type !== 'bill_ingest'),
@@ -56,16 +56,22 @@ export default function DashboardPage() {
         ]).size
     );
 
+    const inSelectedWindow = (ts: string | null | undefined) => {
+      if (!customStartDate || !customEndDate) return true;
+      const day = extractIsoDay(ts);
+      return day !== null && day >= customStartDate && day <= customEndDate;
+    };
+
     const activeSales = salesTransactions.filter(
-      (t) => !t.undone && t.tx_type.startsWith('sale_')
+      (t) => !t.undone && t.tx_type.startsWith('sale_') && inSelectedWindow(t.created_at)
+    );
+    const nonDraftInvoices = invoices.filter(
+      (i) => i.status !== 'draft' && inSelectedWindow(i.created_at)
     );
     const txSalesTotal = activeSales.reduce((sum, t) => sum + t.total_amount, 0);
-    const invoicedTotal = invoices
-      .filter((i) => i.status !== 'draft')
-      .reduce((sum, i) => sum + i.total_amount, 0);
+    const invoicedTotal = nonDraftInvoices.reduce((sum, i) => sum + i.total_amount, 0);
     const salesTotal = txSalesTotal > 0 ? txSalesTotal : invoicedTotal;
-    const salesCount =
-      activeSales.length > 0 ? activeSales.length : invoices.filter((i) => i.status !== 'draft').length;
+    const salesCount = activeSales.length > 0 ? activeSales.length : nonDraftInvoices.length;
 
     const totalCreditLimit = customers.reduce((s, c) => s + c.credit_limit, 0);
 
@@ -83,7 +89,7 @@ export default function DashboardPage() {
           ? Math.min(1, (dashboard?.totalKhataOutstanding ?? 0) / totalCreditLimit)
           : 0,
     };
-  }, [skus, salesTransactions, invoices, customers, dashboard?.totalKhataOutstanding]);
+  }, [skus, salesTransactions, invoices, customers, dashboard?.totalKhataOutstanding, customStartDate, customEndDate]);
 
   if (loading && !dashboard) {
     return <DashboardSkeleton />;
@@ -139,14 +145,12 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-          <button
-            type="button"
-            onClick={() => setRangeDays((d) => (d === 14 ? 7 : 14))}
-            className="torus-card inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-          >
-            <Calendar className="h-3.5 w-3.5 text-[var(--text-muted)]" />
-            <span>{dateRangeLabel}</span>
-          </button>
+          <DateRangePicker
+            startDate={customStartDate}
+            rangeDays={rangeDays}
+            onSelectStartDate={(iso) => setCustomStartDate(iso)}
+            onReset={() => setCustomStartDate(null)}
+          />
 
           <Link
             href="/bills"
@@ -187,7 +191,9 @@ export default function DashboardPage() {
           invoices={invoices}
           salesOrders={salesOrders}
           rangeDays={rangeDays}
+          customStartDate={customStartDate}
           onRangeChange={setRangeDays}
+          onClearCustomStart={() => setCustomStartDate(null)}
           onOpenDatabaseSettings={() => openSettings('database')}
         />
 

@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { BarChart3, Database, Mic } from 'lucide-react';
 import type { InvoiceRecord, SalesOrderRecord, TransactionRecord } from '@torus/shared';
+import { addDaysIso, parseLocalIsoDate, toLocalIsoDate } from './DateRangePicker';
 
 interface ActivityDayPoint {
   isoDate: string;
@@ -13,7 +14,7 @@ interface ActivityDayPoint {
   orders: number;
 }
 
-function extractIsoDay(ts: string | null | undefined): string | null {
+export function extractIsoDay(ts: string | null | undefined): string | null {
   if (!ts) return null;
   const clean = ts.trim().slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : null;
@@ -24,18 +25,24 @@ export function SalesActivityChart({
   invoices,
   salesOrders,
   rangeDays,
+  customStartDate,
   onRangeChange,
+  onClearCustomStart,
   onOpenDatabaseSettings,
 }: {
   transactions: TransactionRecord[];
   invoices: InvoiceRecord[];
   salesOrders: SalesOrderRecord[];
   rangeDays: 14 | 7;
+  customStartDate?: string | null;
   onRangeChange: (days: 14 | 7) => void;
+  onClearCustomStart?: () => void;
   onOpenDatabaseSettings?: () => void;
 }) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [cursorNotePos, setCursorNotePos] = useState<{ x: number; y: number } | null>(null);
+
+  const effectiveDays = customStartDate ? 7 : rangeDays;
 
   const activitySeries = useMemo<ActivityDayPoint[]>(() => {
     const realByDay = new Map<string, { amount: number; count: number }>();
@@ -64,9 +71,20 @@ export function SalesActivityChart({
     }
 
     const now = new Date();
-    return Array.from({ length: rangeDays }).map((_, i) => {
-      const d = new Date(now.getTime() - (rangeDays - 1 - i) * 86400000);
-      const isoDate = d.toISOString().slice(0, 10);
+    const todayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0, 0);
+
+    return Array.from({ length: effectiveDays }).map((_, i) => {
+      const isoDate = customStartDate
+        ? addDaysIso(customStartDate, i)
+        : toLocalIsoDate(
+            new Date(
+              todayNoon.getFullYear(),
+              todayNoon.getMonth(),
+              todayNoon.getDate() - (effectiveDays - 1 - i),
+              12
+            )
+          );
+      const d = parseLocalIsoDate(isoDate);
       const real = realByDay.get(isoDate);
 
       return {
@@ -81,7 +99,7 @@ export function SalesActivityChart({
         orders: real?.count ?? 0,
       };
     });
-  }, [transactions, invoices, salesOrders, rangeDays]);
+  }, [transactions, invoices, salesOrders, effectiveDays, customStartDate]);
 
   const liveDaysCount = activitySeries.filter((p) => p.orders > 0).length;
   const totalRangeRevenue = activitySeries.reduce((s, p) => s + p.salesAmount, 0);
@@ -107,7 +125,7 @@ export function SalesActivityChart({
                 }`}
               />
               {totalRangeOrders > 0
-                ? `${liveDaysCount}/${rangeDays} active days · ₹${Math.round(totalRangeRevenue).toLocaleString('en-IN')}`
+                ? `${liveDaysCount}/${effectiveDays} active days · ₹${Math.round(totalRangeRevenue).toLocaleString('en-IN')}`
                 : 'No sales recorded yet'}
             </span>
           </div>
@@ -130,11 +148,26 @@ export function SalesActivityChart({
             </div>
           )}
           <select
-            value={rangeDays}
-            onChange={(e) => onRangeChange(Number(e.target.value) as 14 | 7)}
+            value={customStartDate ? 'custom' : rangeDays}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === '14' || val === '7') {
+                onClearCustomStart?.();
+                onRangeChange(Number(val) as 14 | 7);
+              }
+            }}
             aria-label="Chart range"
             className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
           >
+            {customStartDate && (
+              <option value="custom">
+                7 days from{' '}
+                {parseLocalIsoDate(customStartDate).toLocaleDateString('en-IN', {
+                  month: 'short',
+                  day: 'numeric',
+                })}
+              </option>
+            )}
             <option value={14}>Last 14 days</option>
             <option value={7}>Last 7 days</option>
           </select>
@@ -148,7 +181,9 @@ export function SalesActivityChart({
             <BarChart3 className="h-5 w-5" />
           </div>
           <h3 className="mt-3 text-sm font-semibold text-[var(--text-primary)]">
-            No sales recorded in the last {rangeDays} days
+            {customStartDate
+              ? 'No sales recorded in this 7-day window'
+              : `No sales recorded in the last ${rangeDays} days`}
           </h3>
           <p className="mt-1 max-w-sm text-xs text-[var(--text-muted)] leading-relaxed">
             Your database is clean. Record your first sale via voice, barcode scanner, or invoice —
@@ -307,7 +342,7 @@ export function SalesActivityChart({
               const show =
                 idx === 0 ||
                 idx === activitySeries.length - 1 ||
-                idx % (rangeDays === 14 ? 3 : 2) === 0;
+                idx % (effectiveDays === 14 ? 3 : 2) === 0;
               return (
                 <span key={pt.isoDate} className={show ? 'opacity-100' : 'opacity-0 sm:opacity-60'}>
                   {show ? pt.label : '·'}
