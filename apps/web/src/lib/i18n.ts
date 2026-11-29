@@ -26,6 +26,8 @@ export interface AppShellCopy {
   themeLight: string;
   themeDark: string;
   mcpTrace: string;
+  mcpTraceShort: string;
+  mcpTopologyShort: string;
   liveSync: string;
   synced: string;
   connecting: string;
@@ -65,6 +67,8 @@ export const APP_SHELL_COPY: Record<UiLanguage, AppShellCopy> = {
     themeLight: 'Light',
     themeDark: 'Dark',
     mcpTrace: 'MCP Trace',
+    mcpTraceShort: 'Trace',
+    mcpTopologyShort: 'Topology',
     liveSync: 'Live multi-device sync',
     synced: 'Synced',
     connecting: 'Connecting',
@@ -102,6 +106,8 @@ export const APP_SHELL_COPY: Record<UiLanguage, AppShellCopy> = {
     themeLight: 'लाइट',
     themeDark: 'डार्क',
     mcpTrace: 'MCP ट्रेस',
+    mcpTraceShort: 'ट्रेस',
+    mcpTopologyShort: 'टोपोलॉजी',
     liveSync: 'लाइव मल्टी-डिवाइस सिंक',
     synced: 'सिंक हुआ',
     connecting: 'कनेक्ट हो रहा है',
@@ -139,6 +145,8 @@ export const APP_SHELL_COPY: Record<UiLanguage, AppShellCopy> = {
     themeLight: 'लाइट',
     themeDark: 'डार्क',
     mcpTrace: 'MCP ट्रेस',
+    mcpTraceShort: 'ट्रेस',
+    mcpTopologyShort: 'टोपोलॉजी',
     liveSync: 'लाइव्ह मल्टी-डिव्हाइस सिंक',
     synced: 'सिंक झाले',
     connecting: 'जोडत आहे',

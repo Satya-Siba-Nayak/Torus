@@ -246,7 +246,7 @@ export default function TopologyPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => openInNewTab('/topology')}
+            onClick={() => openInNewTab('/settings/mcp-topology')}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-elevated)] cursor-pointer"
           >
             <ExternalLink className="h-3.5 w-3.5 text-[var(--text-secondary)]" />

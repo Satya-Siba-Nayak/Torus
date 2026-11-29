@@ -188,7 +188,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: Truck,
       badge: lowStockCount || undefined,
     },
-    { href: '/topology', label: navCopy.navMcpTopology, icon: Network },
     { href: '/addons', label: navCopy.navMarketplace, icon: Store },
   ];
 
@@ -400,17 +399,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
 
-          {/* Split Pill Row 2: [Settings | MCP Trace] */}
+          {/* Split Pill Row 2: [Settings | MCP Trace | MCP Topology] */}
           <div
-            className="grid grid-cols-2 divide-x divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5"
+            className="grid grid-cols-3 divide-x divide-[var(--border-hairline)] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5"
             role="group"
-            aria-label={`${navCopy.settings} & ${navCopy.mcpTrace}`}
+            aria-label={`${navCopy.settings}, ${navCopy.mcpTrace} & ${navCopy.navMcpTopology}`}
           >
             <button
               type="button"
               onClick={() => openSettings('shop')}
+              aria-label={navCopy.settings}
               title={aiStatus.mode === 'live_ai' ? navCopy.settingsAi : navCopy.settings}
-              className="flex min-w-0 items-center justify-center gap-1.5 rounded-l-[10px] px-2 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="flex min-w-0 items-center justify-center gap-1 rounded-l-[10px] px-1.5 py-1.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <Settings className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
               <span className="truncate">
@@ -420,12 +420,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setDrawerOpen((o) => !o)}
+              aria-label={navCopy.mcpTrace}
               title={navCopy.mcpTrace}
-              className="flex min-w-0 items-center justify-center gap-1.5 rounded-r-[10px] px-2 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="flex min-w-0 items-center justify-center gap-1 px-1.5 py-1.5 text-[10.5px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
-              <span className="truncate">{navCopy.mcpTrace}</span>
-              <span className="inline-flex shrink-0 items-center gap-1 font-mono text-[10px] tabular-nums text-[var(--text-muted)]">
+              <span className="truncate">{navCopy.mcpTraceShort}</span>
+              <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[9.5px] tabular-nums text-[var(--text-muted)]">
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
                     sseConnected ? 'bg-emerald-500' : 'bg-zinc-400'
@@ -434,6 +435,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {traces.length}
               </span>
             </button>
+            <Link
+              href="/settings/mcp-topology"
+              aria-label={navCopy.navMcpTopology}
+              title={navCopy.navMcpTopology}
+              className={`flex min-w-0 items-center justify-center gap-1 rounded-r-[10px] px-1.5 py-1.5 text-[10.5px] font-medium transition-colors ${
+                isActive('/settings/mcp-topology')
+                  ? 'bg-[var(--bg-active-nav)] text-[var(--text-primary)]'
+                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Network className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+              <span className="truncate">{navCopy.mcpTopologyShort}</span>
+            </Link>
           </div>
         </div>
       ) : (
@@ -488,27 +502,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setDrawerOpen((o) => !o);
-              setMobileNavOpen(false);
-            }}
-            className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-2">
-              <Terminal className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
-              <span className="font-medium">MCP Trace</span>
-            </span>
-            <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  sseConnected ? 'bg-emerald-500' : 'bg-zinc-400'
-                }`}
-              />
-              {traces.length}
-            </span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerOpen((o) => !o);
+                setMobileNavOpen(false);
+              }}
+              className="flex flex-1 items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" strokeWidth={1.75} />
+                <span className="font-medium truncate">{navCopy.mcpTrace}</span>
+              </span>
+              <span className="flex items-center gap-1 font-mono text-[11px] tabular-nums text-[var(--text-muted)]">
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    sseConnected ? 'bg-emerald-500' : 'bg-zinc-400'
+                  }`}
+                />
+                {traces.length}
+              </span>
+            </button>
+            <Link
+              href="/settings/mcp-topology"
+              onClick={() => setMobileNavOpen(false)}
+              title={navCopy.navMcpTopology}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-2 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors shrink-0"
+            >
+              <Network className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.75} />
+              <span>{navCopy.mcpTopologyShort}</span>
+            </Link>
+          </div>
 
           <div className="flex items-center justify-between px-1 text-[10px] text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1.5">

@@ -90,4 +90,19 @@ test('MCP Trace window i18n supports English, Hindi, and Marathi with full key p
   assert.match(drawerSource, /pingMcpServer/);
   assert.match(drawerSource, /MCP_TRACE_TRANSLATIONS/);
   assert.match(drawerSource, /emptyTraceTitle/);
+  assert.match(drawerSource, /href="\/settings\/mcp-topology"/);
+
+  // Verify MCP Topology lives at /settings/mcp-topology beside MCP Trace & Settings, removed from Supply & System
+  const shellSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/components/AppShell.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(shellSource, /href:\s*'\/topology'/);
+  assert.match(shellSource, /href="\/settings\/mcp-topology"/);
+  assert.ok(
+    fs.existsSync(path.resolve(process.cwd(), 'apps/web/src/app/settings/mcp-topology/page.tsx'))
+  );
+  assert.ok(
+    !fs.existsSync(path.resolve(process.cwd(), 'apps/web/src/app/topology/page.tsx'))
+  );
 });

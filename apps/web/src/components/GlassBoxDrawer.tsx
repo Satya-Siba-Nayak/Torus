@@ -694,7 +694,7 @@ export function GlassBoxDrawer({
               </p>
               <div className="flex items-center gap-1.5">
                 <Link
-                  href="/topology"
+                  href="/settings/mcp-topology"
                   onClick={onClose}
                   className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors"
                 >
