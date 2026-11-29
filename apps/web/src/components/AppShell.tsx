@@ -49,6 +49,21 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
+function TorusWordmarkBadge({ size = 'md' }: { size?: 'sm' | 'md' }) {
+  const boxCls = size === 'sm' ? 'h-8 rounded-lg px-2.5' : 'h-9 rounded-xl px-3 py-1.5';
+  const imgCls = size === 'sm' ? 'h-4 w-auto' : 'h-5 w-auto';
+  return (
+    <div
+      className={`torus-logo-badge flex shrink-0 items-center justify-center shadow-xs transition-colors ${boxCls}`}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logos/torus-white.svg" alt="Torus" className={`torus-logo-light-theme ${imgCls}`} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/logos/torus-black.svg" alt="Torus" className={`torus-logo-dark-theme ${imgCls}`} />
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const router = useRouter();
@@ -287,26 +302,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => setMobileNavOpen(false)}
           className="flex items-center gap-2.5 min-w-0"
         >
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-solid)] shadow-xs">
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none">
-              <circle
-                cx="12"
-                cy="12"
-                r="7.2"
-                stroke="var(--accent-contrast)"
-                strokeWidth="2.6"
-              />
-              <circle cx="12" cy="12" r="2.3" fill="#10B981" />
-            </svg>
-          </div>
-          <div className="min-w-0 leading-tight">
-            <div className="text-[15px] font-bold tracking-[-0.025em] text-[var(--text-primary)] truncate">
-              {brandTitle}
-            </div>
-            <div className="text-[10px] font-medium text-[var(--text-muted)] truncate">
-              {brandSubtitle}
-            </div>
-          </div>
+          {hasCustomStoreName ? (
+            <>
+              <TorusWordmarkBadge size="sm" />
+              <div className="min-w-0 leading-tight">
+                <div className="text-[14px] font-bold tracking-[-0.025em] text-[var(--text-primary)] truncate">
+                  {brandTitle}
+                </div>
+                <div className="text-[10px] font-medium text-[var(--text-muted)] truncate">
+                  {brandSubtitle}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <TorusWordmarkBadge size="md" />
+              <span className="text-[10px] font-medium text-[var(--text-muted)] truncate">
+                {brandSubtitle}
+              </span>
+            </>
+          )}
         </Link>
         <button
           type="button"
@@ -478,14 +493,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <Menu className="h-5 w-5" />
           </button>
-          <div className="text-center leading-tight min-w-0 px-2">
-            <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
-              {brandTitle}
-            </div>
-            {hasCustomStoreName && (
-              <div className="text-[9px] font-medium text-[var(--text-muted)]">by Torus</div>
+          <Link href="/" className="flex items-center justify-center min-w-0 px-2">
+            {hasCustomStoreName ? (
+              <div className="text-center leading-tight min-w-0">
+                <div className="text-sm font-bold tracking-tight text-[var(--text-primary)] truncate">
+                  {brandTitle}
+                </div>
+                <div className="text-[9px] font-medium text-[var(--text-muted)]">by Torus</div>
+              </div>
+            ) : (
+              <TorusWordmarkBadge size="sm" />
             )}
-          </div>
+          </Link>
           <div className="flex items-center gap-1.5">
             <button
               type="button"

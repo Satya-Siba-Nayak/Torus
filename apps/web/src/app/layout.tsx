@@ -25,16 +25,19 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#F6F6F4',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#F6F6F4' },
+    { media: '(prefers-color-scheme: dark)', color: '#0A0A0C' },
+  ],
   width: 'device-width',
   initialScale: 1,
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('torus_theme_v1');var m=(t==='dark'||t==='light')?t:'light';document.documentElement.classList.remove('light','dark');document.documentElement.classList.add(m);document.documentElement.setAttribute('data-theme',m);document.documentElement.style.colorScheme=m;}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){var m='light';try{var t=localStorage.getItem('torus_theme_v1');if(t==='dark'||t==='light'){m=t;}else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){m='dark';}}catch(e){try{if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches){m='dark';}}catch(_){}}try{var r=document.documentElement;r.classList.remove('light','dark');r.classList.add(m);r.setAttribute('data-theme',m);r.style.colorScheme=m;}catch(_){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="light" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>

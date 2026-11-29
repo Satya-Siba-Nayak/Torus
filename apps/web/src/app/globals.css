@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root,
 html.light {
@@ -77,6 +78,30 @@ body {
 
 .torus-btn-primary:hover {
   opacity: 0.9;
+}
+
+.torus-logo-badge {
+  background-color: #000000;
+}
+
+.torus-logo-light-theme {
+  display: block;
+}
+
+.torus-logo-dark-theme {
+  display: none;
+}
+
+html.dark .torus-logo-badge {
+  background-color: #ffffff;
+}
+
+html.dark .torus-logo-light-theme {
+  display: none;
+}
+
+html.dark .torus-logo-dark-theme {
+  display: block;
 }
 
 .tabular-nums {

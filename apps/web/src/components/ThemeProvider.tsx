@@ -14,6 +14,27 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+function getSystemTheme(): ThemeMode {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return 'light';
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function getStoredTheme(): ThemeMode | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return stored === 'dark' || stored === 'light' ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveTheme(): ThemeMode {
+  return getStoredTheme() ?? getSystemTheme();
+}
+
 function applyThemeToDocument(mode: ThemeMode) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
@@ -27,23 +48,41 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>('light');
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-      const initial: ThemeMode = stored === 'dark' || stored === 'light' ? stored : 'light';
-      setThemeState(initial);
-      applyThemeToDocument(initial);
-    } catch {
-      applyThemeToDocument('light');
-    }
+    const applyResolved = () => {
+      const resolved = resolveTheme();
+      setThemeState(resolved);
+      applyThemeToDocument(resolved);
+    };
+
+    applyResolved();
 
     const onStorage = (e: StorageEvent) => {
-      if (e.key === THEME_STORAGE_KEY && (e.newValue === 'light' || e.newValue === 'dark')) {
-        setThemeState(e.newValue);
-        applyThemeToDocument(e.newValue);
+      if (e.key === THEME_STORAGE_KEY || e.key === null) {
+        applyResolved();
       }
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+
+    const mediaQuery =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)')
+        : null;
+
+    const onMediaChange = (e: MediaQueryListEvent) => {
+      // Only follow OS theme changes when the user has not saved an explicit override.
+      if (getStoredTheme() === null) {
+        const next: ThemeMode = e.matches ? 'dark' : 'light';
+        setThemeState(next);
+        applyThemeToDocument(next);
+      }
+    };
+
+    mediaQuery?.addEventListener('change', onMediaChange);
+
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      mediaQuery?.removeEventListener('change', onMediaChange);
+    };
   }, []);
 
   const setTheme = useCallback((next: ThemeMode) => {
