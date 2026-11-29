@@ -210,12 +210,12 @@ export function computeAiStatus(settings: ResolvedAiSettings): AiModeStatus {
     sttProvider: hasSarvamKey ? 'Sarvam Dictate (Custom Vocab)' : 'Browser Web Speech API',
     ttsProvider: hasSarvamKey ? 'Sarvam Bulbul v4 Flash' : 'Browser SpeechSynthesis',
     ocrProvider:
-      hasGeminiKey && hasSarvamKey
-        ? 'Gemini Vision + Sarvam Extract'
-        : hasGeminiKey
-          ? 'Gemini Vision Multimodal'
-          : hasSarvamKey
-            ? 'Sarvam Extract OCR'
+      hasSarvamKey && hasGeminiKey
+        ? 'Sarvam Vision 2.1 OCR + Gemini Fallback'
+        : hasSarvamKey
+          ? 'Sarvam Vision 2.1 OCR'
+          : hasGeminiKey
+            ? 'Gemini Vision Multimodal'
             : 'Demo Bill Parser',
     llmProvider,
   };

@@ -713,8 +713,39 @@ export async function parseSupplierBill(options: {
     return buildSampleBillResult(options.sampleId, options.skus);
   }
 
-  // 1. Live Multimodal AI: Try Gemini Vision first if key & image are provided
+  // 1. Primary Live OCR: Sarvam Vision 2.1 Document AI (best for Indian bills, handwriting & 22 Indian languages)
+  const sarvamPool = parseKeyPool(options.sarvamApiKey, options.sarvamApiKeys);
   const geminiPool = parseKeyPool(options.geminiApiKey, options.geminiApiKeys);
+  let sarvamPartialResult: OcrBillParseResult | null = null;
+
+  if (sarvamPool.length > 0 && options.imageBase64) {
+    const liveResult = await extractBillWithSarvamExtract(
+      options.imageBase64,
+      options.mimeType || 'image/jpeg',
+      options.skus,
+      sarvamPool
+    );
+    if (liveResult) {
+      const normalizedSarvam: OcrBillParseResult = {
+        ...liveResult,
+        document_type: liveResult.document_type ?? 'supplier_bill',
+        ocr_engine: liveResult.ocr_engine ?? 'Sarvam Vision 2.1 OCR',
+        raw_text:
+          liveResult.raw_text ?? liveResult.items.map((item) => item.raw_text).join('\n'),
+        assistant_suggestion:
+          liveResult.assistant_suggestion ??
+          `Commit ${liveResult.items.length} scanned items from ${liveResult.invoice_no}`,
+      };
+      // If Sarvam extracted structured items OR no Gemini fallback key exists, return Sarvam immediately
+      if (normalizedSarvam.items.length > 0 || geminiPool.length === 0) {
+        return normalizedSarvam;
+      }
+      // Keep Sarvam's raw text in case Gemini Vision fallback fails
+      sarvamPartialResult = normalizedSarvam;
+    }
+  }
+
+  // 2. Fallback Live Multimodal OCR: Gemini Vision (excels at product labels, new SKUs & structured JSON)
   if (geminiPool.length > 0 && options.imageBase64) {
     const visionResult = await extractDocumentWithGeminiVision({
       imageBase64: options.imageBase64,
@@ -724,30 +755,16 @@ export async function parseSupplierBill(options: {
       geminiApiKeys: geminiPool,
       geminiModel: options.geminiModel,
     });
-    if (visionResult) return visionResult;
+    if (visionResult) {
+      if (sarvamPartialResult?.raw_text && !visionResult.raw_text) {
+        visionResult.raw_text = sarvamPartialResult.raw_text;
+      }
+      return visionResult;
+    }
   }
 
-  // 2. Fallback Live OCR: Try Sarvam Extract if any key & image are provided
-  const sarvamPool = parseKeyPool(options.sarvamApiKey, options.sarvamApiKeys);
-  if (sarvamPool.length > 0 && options.imageBase64) {
-    const liveResult = await extractBillWithSarvamExtract(
-      options.imageBase64,
-      options.mimeType || 'image/jpeg',
-      options.skus,
-      sarvamPool
-    );
-    if (liveResult) {
-      return {
-        ...liveResult,
-        document_type: liveResult.document_type ?? 'supplier_bill',
-        ocr_engine: liveResult.ocr_engine ?? 'Sarvam Extract',
-        raw_text:
-          liveResult.raw_text ?? liveResult.items.map((item) => item.raw_text).join('\n'),
-        assistant_suggestion:
-          liveResult.assistant_suggestion ??
-          `Commit ${liveResult.items.length} scanned items from ${liveResult.invoice_no}`,
-      };
-    }
+  if (sarvamPartialResult) {
+    return sarvamPartialResult;
   }
 
   // 3. Final Demo Fallback when no live AI key succeeded

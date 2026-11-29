@@ -1043,6 +1043,119 @@ test('Gemini Vision multimodal OCR parses document_type, expiry dates, raw_text 
     assert.equal(ocrJson.parsed.items[0].matched_sku_id, 12);
     assert.equal(ocrJson.parsed.items[0].expiry_date, '2027-03-15');
     assert.equal(ocrJson.parsed.items[0].expiry_source, 'printed');
+
+    // Verify Sarvam Vision 2.1 OCR runs FIRST when both Sarvam & Gemini keys exist, and falls back to Gemini on failure
+    const ocrCallOrder = [];
+    globalThis.fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      ocrCallOrder.push(url);
+      if (url.includes('https://api.sarvam.ai/doc-ai/v1/job/parse')) {
+        return new Response(JSON.stringify({ job_id: 'job_sarvam_1', status: 'completed' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('https://api.sarvam.ai/doc-ai/v1/job/job_sarvam_1/results')) {
+        return new Response(
+          JSON.stringify({
+            markdown: 'Amul Taaza Toned Milk 500ml | 12 pouches @ ₹25 | EXP: 2027-01-15',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Gemini should not be called when Sarvam Vision succeeds: ${url}`);
+    };
+
+    const sarvamFirstRes = await app.request('/api/bill/ocr', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-sarvam-key': 'sarvam-vision-key',
+        'x-gemini-key': 'gem-backup-key',
+      },
+      body: JSON.stringify({
+        imageBase64: 'ZmFrZS1pbWFnZQ==',
+        mimeType: 'image/jpeg',
+        filename: 'wholesale-bill.jpg',
+      }),
+    });
+    assert.equal(sarvamFirstRes.status, 200);
+    const sarvamFirstJson = await sarvamFirstRes.json();
+    assert.equal(sarvamFirstJson.parsed.source_mode, 'sarvam_extract');
+    assert.equal(sarvamFirstJson.parsed.ocr_engine, 'Sarvam Vision 2.1 OCR');
+    assert.equal(sarvamFirstJson.parsed.items[0].qty, 12);
+    assert.equal(sarvamFirstJson.parsed.items[0].unit_cost, 25);
+    assert.equal(sarvamFirstJson.parsed.items[0].expiry_date, '2027-01-15');
+    assert.equal(sarvamFirstJson.parsed.items[0].expiry_source, 'printed');
+    assert.ok(ocrCallOrder.every((u) => u.includes('api.sarvam.ai')));
+
+    // Now simulate Sarvam Vision failure -> automatic fallback to Gemini Vision
+    const fallbackUrls = [];
+    globalThis.fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      fallbackUrls.push(url);
+      if (url.includes('api.sarvam.ai')) {
+        return new Response('service unavailable', { status: 503 });
+      }
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        document_type: 'product_label',
+                        raw_text: 'Maggi 70g EXP 2027-04-01',
+                        supplier_name: 'Nestle',
+                        invoice_no: 'FB-1',
+                        invoice_date: '2026-11-29',
+                        assistant_suggestion: 'Add 5 Maggi',
+                        items: [
+                          {
+                            raw_text: 'Maggi 5 pack',
+                            matched_sku_id: 12,
+                            matched_sku_name: 'Maggi 2-Minute Masala Noodles 70g',
+                            qty: 5,
+                            unit: 'pack',
+                            unit_cost: 12,
+                            expiry_date: '2027-04-01',
+                            expiry_source: 'printed',
+                            confidence: 0.94,
+                            amber_flags: [],
+                          },
+                        ],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const fallbackRes = await app.request('/api/bill/ocr', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-sarvam-key': 'sarvam-down-key',
+        'x-gemini-key': 'gem-fallback-key',
+      },
+      body: JSON.stringify({
+        imageBase64: 'ZmFrZS1pbWFnZQ==',
+        mimeType: 'image/jpeg',
+      }),
+    });
+    assert.equal(fallbackRes.status, 200);
+    const fallbackJson = await fallbackRes.json();
+    assert.equal(fallbackJson.parsed.source_mode, 'gemini_vision');
+    assert.ok(fallbackUrls.some((u) => u.includes('api.sarvam.ai')));
+    assert.ok(fallbackUrls.some((u) => u.includes('generativelanguage.googleapis.com')));
   } finally {
     globalThis.fetch = origFetch;
     db.close();

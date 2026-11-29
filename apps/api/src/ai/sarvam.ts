@@ -213,8 +213,213 @@ export async function synthesizeWithBulbulV4Flash(
   };
 }
 
+function extractTextFromSarvamPayload(payload: unknown): string {
+  if (!payload) return '';
+  if (typeof payload === 'string') return payload.trim();
+  if (typeof payload !== 'object') return '';
+  const obj = payload as Record<string, unknown>;
+  for (const field of ['markdown', 'md', 'text', 'content', 'extracted_text', 'html']) {
+    const v = obj[field];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  if (Array.isArray(obj.pages)) {
+    const joined = obj.pages
+      .map((p) => extractTextFromSarvamPayload(p))
+      .filter(Boolean)
+      .join('\n');
+    if (joined) return joined;
+  }
+  if (Array.isArray(obj.results)) {
+    const joined = obj.results
+      .map((r) => extractTextFromSarvamPayload(r))
+      .filter(Boolean)
+      .join('\n');
+    if (joined) return joined;
+  }
+  if (obj.data) {
+    return extractTextFromSarvamPayload(obj.data);
+  }
+  return '';
+}
+
+function extractPrintedExpiryIso(line: string): string | null {
+  const isoMatch = line.match(/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  }
+  const dmyMatch = line.match(
+    /(?:exp(?:iry)?|bb|best\s*before|use\s*by)?[:\s-]*\b(\d{1,2})[-/.](\d{1,2})[-/.](20\d{2}|\d{2})\b/i
+  );
+  if (dmyMatch) {
+    const d = Number(dmyMatch[1]);
+    const mo = Number(dmyMatch[2]);
+    let y = Number(dmyMatch[3]);
+    if (y < 100) y += 2000;
+    if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) {
+      return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+  const myMatch = line.match(/(?:exp(?:iry)?|bb|best\s*before)[:\s-]*(\d{1,2})[-/.](20\d{2})\b/i);
+  if (myMatch) {
+    const mo = Number(myMatch[1]);
+    const y = Number(myMatch[2]);
+    if (mo >= 1 && mo <= 12) {
+      const lastDay = new Date(Date.UTC(y, mo, 0));
+      return lastDay.toISOString().slice(0, 10);
+    }
+  }
+  return null;
+}
+
+async function runSarvamDocAiParse(
+  bytes: Uint8Array,
+  mimeType: string,
+  key: string
+): Promise<{ text: string | null; retryNextKey: boolean }> {
+  const cleanMime = (mimeType || 'image/jpeg').split(';')[0].trim().toLowerCase();
+  const ext = cleanMime.includes('png')
+    ? 'png'
+    : cleanMime.includes('webp')
+      ? 'webp'
+      : cleanMime.includes('pdf')
+        ? 'pdf'
+        : 'jpg';
+  const blob = new Blob([bytes as unknown as BlobPart], { type: cleanMime });
+
+  // 1. Modern Sarvam Document AI API (/doc-ai/v1/job/parse -> poll status -> fetch results)
+  const submitController = new AbortController();
+  const submitTimer = setTimeout(() => submitController.abort(), 9000);
+  try {
+    const form = new FormData();
+    form.append('file', blob, `document.${ext}`);
+    form.append('language', 'hi-IN');
+    form.append('output_format', 'md');
+
+    const submitRes = await fetch('https://api.sarvam.ai/doc-ai/v1/job/parse', {
+      method: 'POST',
+      headers: { 'api-subscription-key': key },
+      signal: submitController.signal,
+      body: form,
+    });
+
+    if (submitRes.ok) {
+      const submitJson = (await submitRes.json().catch(() => ({}))) as {
+        job_id?: string;
+        status?: string;
+        markdown?: string;
+        text?: string;
+      };
+      const immediateText = extractTextFromSarvamPayload(submitJson);
+      if (immediateText) {
+        return { text: immediateText, retryNextKey: false };
+      }
+
+      const jobId = submitJson.job_id;
+      if (jobId) {
+        const deadline = Date.now() + 9000;
+        let terminalStatus = (submitJson.status || '').toLowerCase();
+
+        while (
+          Date.now() < deadline &&
+          terminalStatus !== 'completed' &&
+          terminalStatus !== 'partially_completed' &&
+          terminalStatus !== 'failed' &&
+          terminalStatus !== 'rejected'
+        ) {
+          await new Promise((r) => setTimeout(r, 550));
+          const stController = new AbortController();
+          const stTimer = setTimeout(() => stController.abort(), 3000);
+          try {
+            const stRes = await fetch(
+              `https://api.sarvam.ai/doc-ai/v1/job/${encodeURIComponent(jobId)}/status`,
+              {
+                method: 'GET',
+                headers: { 'api-subscription-key': key },
+                signal: stController.signal,
+              }
+            );
+            if (!stRes.ok) break;
+            const stJson = (await stRes.json().catch(() => ({}))) as { status?: string };
+            terminalStatus = (stJson.status || '').toLowerCase();
+          } finally {
+            clearTimeout(stTimer);
+          }
+        }
+
+        if (terminalStatus === 'completed' || terminalStatus === 'partially_completed') {
+          const resController = new AbortController();
+          const resTimer = setTimeout(() => resController.abort(), 4000);
+          try {
+            const outRes = await fetch(
+              `https://api.sarvam.ai/doc-ai/v1/job/${encodeURIComponent(jobId)}/results`,
+              {
+                method: 'GET',
+                headers: { 'api-subscription-key': key },
+                signal: resController.signal,
+              }
+            );
+            if (outRes.ok) {
+              const contentType = outRes.headers.get('content-type') || '';
+              if (contentType.includes('application/json')) {
+                const json = await outRes.json().catch(() => null);
+                const extracted = extractTextFromSarvamPayload(json);
+                if (extracted) return { text: extracted, retryNextKey: false };
+              } else {
+                const txt = (await outRes.text()).trim();
+                if (txt) return { text: txt, retryNextKey: false };
+              }
+            }
+          } finally {
+            clearTimeout(resTimer);
+          }
+        }
+      }
+    } else if (isRetryableHttpStatus(submitRes.status)) {
+      return { text: null, retryNextKey: true };
+    } else if (submitRes.status !== 404 && submitRes.status !== 405) {
+      return { text: null, retryNextKey: false };
+    }
+  } catch {
+    // Fall through to legacy endpoint attempt or next key
+  } finally {
+    clearTimeout(submitTimer);
+  }
+
+  // 2. Legacy synchronous parse endpoint fallback (/parse/parsepdf) for older subscription tiers
+  const legacyController = new AbortController();
+  const legacyTimer = setTimeout(() => legacyController.abort(), 8000);
+  try {
+    const legacyForm = new FormData();
+    legacyForm.append('file', blob, `supplier-bill.${ext}`);
+    legacyForm.append('output_format', 'json');
+
+    const legacyRes = await fetch('https://api.sarvam.ai/parse/parsepdf', {
+      method: 'POST',
+      headers: { 'api-subscription-key': key },
+      signal: legacyController.signal,
+      body: legacyForm,
+    });
+    if (!legacyRes.ok) {
+      return { text: null, retryNextKey: isRetryableHttpStatus(legacyRes.status) };
+    }
+    const contentType = legacyRes.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const json = await legacyRes.json().catch(() => null);
+      return { text: extractTextFromSarvamPayload(json) || null, retryNextKey: false };
+    }
+    const raw = (await legacyRes.text()).trim();
+    return { text: raw || null, retryNextKey: false };
+  } catch {
+    return { text: null, retryNextKey: true };
+  } finally {
+    clearTimeout(legacyTimer);
+  }
+}
+
 /**
- * Sarvam Extract OCR adapter for wholesale supplier bill photos with rotated key failover.
+ * Sarvam Vision 2.1 Document AI OCR adapter (22 Indian languages + English, handwritten & tables)
+ * with rotated multi-key failover.
  */
 export async function extractBillWithSarvamExtract(
   imageBase64: string,
@@ -225,95 +430,91 @@ export async function extractBillWithSarvamExtract(
   const rotated = getRotatedKeyOrder(parseKeyPool(apiKeyOrKeys));
   if (rotated.length === 0) return null;
 
-  const bytes = Uint8Array.from(atob(imageBase64), (c) => c.charCodeAt(0));
+  const cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] || '' : imageBase64;
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(cleanBase64), (c) => c.charCodeAt(0));
+  } catch {
+    return null;
+  }
 
   for (const { key } of rotated) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    try {
-      const blob = new Blob([bytes], { type: mimeType || 'image/jpeg' });
-      const form = new FormData();
-      form.append('file', blob, 'supplier-bill.jpg');
-      form.append('output_format', 'json');
-
-      const res = await fetch('https://api.sarvam.ai/parse/parsepdf', {
-        method: 'POST',
-        headers: {
-          'api-subscription-key': key,
-        },
-        signal: controller.signal,
-        body: form,
-      });
-
-      if (!res.ok) {
-        if (isRetryableHttpStatus(res.status)) {
-          continue;
-        }
-        return null;
-      }
-
-      const rawText = await res.text();
-      const lines = rawText
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter((l) => l.length > 3);
-
-      const parsedItems: OcrBillLineItem[] = [];
-      for (const line of lines) {
-        const lower = line.toLowerCase();
-        const matched = skus.find(
-          (s) =>
-            lower.includes(s.name.toLowerCase().split(' ')[0]) ||
-            s.hinglish_aliases.some((a) => a.length >= 4 && lower.includes(a.toLowerCase()))
-        );
-        if (!matched) continue;
-        const qtyMatch = line.match(/\b(\d+(?:\.\d+)?)\s*(pcs|pack|pouch|kg|bag|loaf|crate|peti|box)?\b/i);
-        const qty = qtyMatch ? Number(qtyMatch[1]) : matched.reorder_qty;
-        const shelfDays =
-          matched.default_shelf_life_days || CATEGORY_SHELF_LIFE_DEFAULTS[matched.category] || 180;
-        parsedItems.push({
-          temp_id: `ocr_${matched.id}_${parsedItems.length}`,
-          raw_text: line,
-          matched_sku_id: matched.id,
-          matched_sku_name: matched.name,
-          qty,
-          unit: matched.base_unit,
-          converted_base_qty: qty,
-          base_unit: matched.base_unit,
-          unit_cost: matched.cost_price,
-          line_total: roundMoney(qty * matched.cost_price),
-          expiry_date: addDaysIso(shelfDays),
-          expiry_source: 'default_shelf_life',
-          amber_flags: [
-            `Expiry date not printed on bill — auto-set +${shelfDays}d shelf-life rule`,
-          ],
-          confidence: 0.84,
-        });
-      }
-
-      if (parsedItems.length === 0) return null;
-
-      return {
-        bill_id: `sarvam_${Date.now()}`,
-        supplier_id: parsedItems[0]
-          ? skus.find((s) => s.id === parsedItems[0].matched_sku_id)?.supplier_id ?? 1
-          : 1,
-        supplier_name: 'Sarvam Extract Parsed Supplier',
-        invoice_no: `INV-${Math.floor(10000 + Math.random() * 89999)}`,
-        invoice_date: new Date().toISOString().slice(0, 10),
-        source_mode: 'sarvam_extract',
-        raw_text: rawText.trim(),
-        document_type: 'supplier_bill',
-        ocr_engine: 'Sarvam Extract',
-        assistant_suggestion: `Commit ${parsedItems.length} parsed bill items to stock`,
-        items: parsedItems,
-        total_amount: roundMoney(parsedItems.reduce((s, i) => s + i.line_total, 0)),
-      };
-    } catch {
-      continue;
-    } finally {
-      clearTimeout(timer);
+    const { text: rawText, retryNextKey } = await runSarvamDocAiParse(bytes, mimeType, key);
+    if (!rawText) {
+      if (retryNextKey) continue;
+      return null;
     }
+
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^[|*\-\s]+|[|\s]+$/g, '').trim())
+      .filter((l) => l.length > 2);
+
+    const globalExpiry = extractPrintedExpiryIso(rawText);
+    const parsedItems: OcrBillLineItem[] = [];
+
+    for (const line of lines) {
+      const lower = line.toLowerCase();
+      const matched = skus.find(
+        (s) =>
+          lower.includes(s.name.toLowerCase().split(' ')[0]) ||
+          s.hinglish_aliases.some((a) => a.length >= 4 && lower.includes(a.toLowerCase()))
+      );
+      if (!matched) continue;
+
+      const qtyMatch = line.match(
+        /\b(\d+(?:\.\d+)?)\s*(pcs|pc|pack|packs|pkt|pouch|pouches|kg|g|l|ltr|bag|bags|loaf|loaves|crate|peti|box|tray)?\b/i
+      );
+      const qty = qtyMatch && Number(qtyMatch[1]) > 0 ? Number(qtyMatch[1]) : matched.reorder_qty;
+
+      const priceMatch = line.match(/(?:@|₹|rs\.?|mrp)\s*(\d+(?:\.\d+)?)/i);
+      const unitCost =
+        priceMatch && Number(priceMatch[1]) > 0 ? Number(priceMatch[1]) : matched.cost_price;
+
+      const lineExpiry = extractPrintedExpiryIso(line) || globalExpiry;
+      const shelfDays =
+        matched.default_shelf_life_days || CATEGORY_SHELF_LIFE_DEFAULTS[matched.category] || 180;
+
+      parsedItems.push({
+        temp_id: `sarvam_${matched.id}_${parsedItems.length}`,
+        raw_text: line,
+        matched_sku_id: matched.id,
+        matched_sku_name: matched.name,
+        qty,
+        unit: matched.base_unit,
+        converted_base_qty: qty,
+        base_unit: matched.base_unit,
+        unit_cost: roundMoney(unitCost),
+        line_total: roundMoney(qty * unitCost),
+        expiry_date: lineExpiry || addDaysIso(shelfDays),
+        expiry_source: lineExpiry ? 'printed' : 'default_shelf_life',
+        amber_flags: lineExpiry
+          ? []
+          : [`Expiry date not printed on bill — auto-set +${shelfDays}d shelf-life rule`],
+        confidence: 0.91,
+      });
+    }
+
+    return {
+      bill_id: `sarvam_${Date.now()}`,
+      supplier_id: parsedItems[0]
+        ? skus.find((s) => s.id === parsedItems[0].matched_sku_id)?.supplier_id ?? 1
+        : 1,
+      supplier_name:
+        parsedItems.length > 0 ? 'Sarvam Vision Parsed Bill' : 'Sarvam Vision Document Scan',
+      invoice_no: `SRVM-${Math.floor(10000 + Math.random() * 89999)}`,
+      invoice_date: new Date().toISOString().slice(0, 10),
+      source_mode: 'sarvam_extract',
+      raw_text: rawText.trim(),
+      document_type: parsedItems.length > 0 ? 'supplier_bill' : 'general_note',
+      ocr_engine: 'Sarvam Vision 2.1 OCR',
+      assistant_suggestion:
+        parsedItems.length > 0
+          ? `Add ${parsedItems.length} scanned items (${parsedItems.map((i) => `${i.qty} ${i.unit} ${i.matched_sku_name}`).join(', ')}) to inventory`
+          : `Read this scanned document and help me process it`,
+      items: parsedItems,
+      total_amount: roundMoney(parsedItems.reduce((s, i) => s + i.line_total, 0)),
+    };
   }
 
   return null;
