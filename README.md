@@ -1,69 +1,151 @@
-# Torus OS — Voice-First Indian Shop OS & Inventory Intelligence
+# Torus OS — Voice-First Retail Operations & Inventory Intelligence
 
-A production-clean, dual-target (**Docker Compose** + **Cloudflare Workers Free**) monorepo for Indian retail & Kirana stores featuring a dark high-contrast minimalist fintech PWA, a Hono TypeScript orchestrator, and **three truly decoupled Streamable HTTP MCP servers** (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) sharing one SQLite/D1 schema (`db/schema.sql`, `db/seed.sql`).
+Torus OS is a production-ready, dual-target (**Cloudflare Workers Free + D1** and **Docker Compose + SQLite WAL**) retail operations platform. It pairs a high-contrast installable PWA with a modular Hono TypeScript orchestrator and **three decoupled Streamable HTTP MCP servers** (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) backed by a unified SQL schema ([db/schema.sql](db/schema.sql), [db/seed.sql](db/seed.sql)).
 
-## Quick Start (Zero Keys Required)
+---
 
-### Option 1: Docker Compose (Port 3000, Zero `.env` Required)
+## Core Capabilities
+
+- **Multilingual Voice & Conversational Operations**: Understands and replies naturally in English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam, Punjabi, and mixed-script speech. Supports mid-sentence quantity/unit corrections, colloquial retail pack/weight normalization (`paav`, `darjan`, `patta`, `peti`), and one-command atomic rollback.
+- **Three Decoupled Streamable HTTP MCP Servers**: Real `@modelcontextprotocol/sdk` servers (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) connected over Streamable HTTP with an in-process Worker dispatcher and standalone Docker containers.
+- **FEFO Batch Inventory & Perishables Intelligence**: First-Expired-First-Out deduction by default with explicit fresh-batch override when requested, plus automated Daily Store Briefings surfacing tomorrow-expiring batches, low-stock SKUs, and 30-day stagnant inventory.
+- **India CBIC GST 2.0 MRP-Inclusive Invoicing & A4 PDF Bills**: Category-aware HSN and GST slab extraction (`0%`, `5%`, `18%`, `40%`) directly from retail MRP with exact CGST + SGST breakdown, custom store profile/GSTIN persistence, and printable tax invoices.
+- **QR & Barcode POS Auto-Billing**: Scan EAN-13 or SKU codes to deduct FEFO inventory, record Cash/UPI/Credit transactions, and issue paid or posted GST invoices in one flow.
+- **CRM, Sales Orders & Supplier Restock**: End-to-end customer ledger management, pipeline deal tracking, quotation → confirmed order → invoice workflow, supplier-grouped WhatsApp restock drafts, and supplier bill OCR batch ingestion.
+- **Marketplace Operations Add-ons & Live Traceability**: Cold-chain refrigerator sensor monitoring, staff attendance punch board, camera zone alert snapshots, and a real-time SSE Glass Box MCP trace drawer.
+- **Installable PWA & Zero-Key Demo Mode**: Runs out of the box with zero API keys via Web Speech API and the built-in deterministic parser while still executing all three MCP servers and database transactions.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  PWA["Next.js 15 Static PWA (apps/web)"] -->|"HTTPS /api/* & SSE"| GW["Hono API Orchestrator (apps/api)"]
+  GW -->|"Multi-Key Failover Ladder"| AI["Gemini / OpenRouter / Groq / Sarvam 105B"]
+  GW -->|"Streamable HTTP"| INV["inventory_mcp (/mcp/inventory)"]
+  GW -->|"Streamable HTTP"| BILL["billing_khata_mcp (/mcp/billing)"]
+  GW -->|"Streamable HTTP"| RST["restock_mcp (/mcp/restock)"]
+  INV --> DB[("SQLite WAL / Cloudflare D1")]
+  BILL --> DB
+  RST --> DB
+```
+
+### Repository Structure
+
+```text
+Torus/
+├── db/
+│   ├── schema.sql                # Unified SQLite WAL + Cloudflare D1 schema
+│   └── seed.sql                  # 20 seeded retail SKUs, multi-batch perishables, dead stock, suppliers, CRM ledger
+├── packages/
+│   ├── shared/                   # Domain types, GST 2.0 rules, Indian unit normalizer, telemetry contracts
+│   ├── db/                       # DbAdapter abstraction: SqliteAdapter (Node 24 WAL) & D1Adapter (Workers D1)
+│   ├── mcp-inventory/            # Streamable HTTP MCP server (/mcp/inventory)
+│   ├── mcp-billing/              # Streamable HTTP MCP server (/mcp/billing)
+│   └── mcp-restock/              # Streamable HTTP MCP server (/mcp/restock)
+├── apps/
+│   ├── api/
+│   │   └── src/
+│   │       ├── ai/
+│   │       │   ├── key-pool.ts   # Dynamic 1..N key parser, random rotation & safe failure redaction
+│   │       │   ├── llm.ts        # Multilingual tool-calling ladder + Sarvam 105B failover + telemetry
+│   │       │   ├── sarvam.ts     # Sarvam Dictate STT, Bulbul v4 Flash TTS & Extract OCR with key rotation
+│   │       │   ├── bill-ocr.ts   # Supplier invoice parser & bundled sample bills
+│   │       │   └── hinglish-parser.ts # Zero-key deterministic fallback command parser
+│   │       ├── routes/           # Modular Hono sub-routers (context, mcp, voice, inventory, crm, sales-invoicing, addons, system)
+│   │       ├── addons/           # Store ops (fridges, staff) & camera alert modules
+│   │       ├── app.ts            # Thin Hono composer with security headers & sanitized error handling
+│   │       ├── worker.ts         # Reusable module-scope Cloudflare Workers entrypoint
+│   │       └── server.ts         # Node 24 gateway entrypoint
+│   └── web/                      # Next.js 15 App Router static PWA
+├── tests/
+│   └── e2e.test.mjs              # End-to-end MCP workflow, key-pool rotation & failover test suite
+├── docker-compose.yml            # 4-container zero-key stack exposing port 3000
+├── Dockerfile                    # Multi-stage Node 24 build
+└── wrangler.jsonc                # Cloudflare Workers Free + D1 + ASSETS (run_worker_first: ["/api/*", "/mcp/*"])
+```
+
+---
+
+## Multi-Key AI Failover & Rotation Setup
+
+Torus OS supports **dynamic `1..N` key pools** per provider (`0`, `1`, `2`, `3`, or `N` keys). Keys can be provided as comma-separated or newline-separated strings in environment secrets or per-request headers.
+
+### Provider Escalation Ladder
+
+1. **Google Gemini Free Tier** (`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`) — rotates across all keys in `GEMINI_API_KEYS` before escalating.
+2. **OpenRouter Free Pool** (`openrouter/free`, `nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `google/gemma-4-31b-it:free`) — rotates across all keys in `OPENROUTER_API_KEYS`.
+3. **Groq Pool** (`llama-3.3-70b-versatile`) — rotates across all keys in `GROQ_API_KEYS`.
+4. **Sarvam 105B Worst-Case Paid Fallback** (`sarvam-105b` → `sarvam-105b-conversations`) — **invoked only when Gemini, OpenRouter, and Groq are all unconfigured or fail**, rotating across `SARVAM_API_KEYS`.
+5. **Built-in Deterministic Engine** (`torus-fast`) — guarantees instant zero-downtime operation even if every upstream provider is unreachable.
+
+Every `/api/voice/command` response includes a structured `modelTelemetry` payload (`providerUsed`, `modelUsed`, `keySlot`, `didFailover`, `failoverSummary`, and per-attempt `attempts` with latency and status) without ever exposing raw API keys.
+
+### Configuring Server Secrets
+
+**Cloudflare Workers (`wrangler secret put`)**:
+
+```bash
+# Single key or comma-separated pool (e.g., key1,key2,key3)
+npx wrangler secret put GEMINI_API_KEYS
+npx wrangler secret put OPENROUTER_API_KEYS
+npx wrangler secret put GROQ_API_KEYS
+npx wrangler secret put SARVAM_API_KEYS
+```
+
+Singular secrets (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `SARVAM_API_KEY`) are also automatically merged into each provider's pool if present.
+
+**Docker / Node.js (`.env`)**:
+
+Populate `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS`, `GROQ_API_KEYS`, and `SARVAM_API_KEYS` in `.env` (see [.env.example](.env.example)), or leave them blank to run in Zero-Key Demo Mode.
+
+---
+
+## Dual-Target Deployment
+
+### Target 1: Cloudflare Workers Free + D1
+
+Static SPA assets are served directly at the edge via `ASSETS`, while `run_worker_first: ["/api/*", "/mcp/*"]` in [wrangler.jsonc](wrangler.jsonc) routes only API and MCP traffic through the reusable module-scope Worker router in [apps/api/src/worker.ts](apps/api/src/worker.ts).
+
+```bash
+# 1. Create a D1 database and update database_id in wrangler.jsonc
+npx wrangler d1 create torus-db
+
+# 2. Initialize schema and seed data on remote D1
+npx wrangler d1 execute torus-db --remote --file=./db/schema.sql
+npx wrangler d1 execute torus-db --remote --file=./db/seed.sql
+
+# 3. Build static web export and deploy
+npm run cf:deploy
+```
+
+### Target 2: Docker Compose (4 Decoupled Containers)
 
 ```bash
 docker compose up --build
 ```
 
-Open **http://localhost:3000** — spins up 4 decoupled containers sharing a SQLite WAL database (`/data/shop.db`) pre-seeded with 20 Indian Kirana SKUs:
+Open **http://localhost:3000** to access the unified gateway and PWA alongside three independent MCP service containers sharing a SQLite WAL volume (`/data/shop.db`):
+
 - `mcp-inventory` → `http://mcp-inventory:4001/mcp/inventory` (proxied at `/mcp/inventory`)
 - `mcp-billing` → `http://mcp-billing:4002/mcp/billing` (proxied at `/mcp/billing`)
 - `mcp-restock` → `http://mcp-restock:4003/mcp/restock` (proxied at `/mcp/restock`)
-- `gateway` → `http://localhost:3000` (API orchestrator + Next.js static PWA + SSE Glass Box trace)
+- `gateway` → `http://localhost:3000` (API orchestrator + Next.js static PWA + SSE trace stream)
 
-### Option 2: Cloudflare Workers Free (`wrangler deploy`)
+---
 
-Built with ultra-light **TypeScript/Hono + `@modelcontextprotocol/sdk`** (well within Cloudflare Workers Free's 10 ms CPU / 128 MB isolate memory cap) serving the static Next.js SPA via `ASSETS` (`run_worker_first: true`) and backed by **Cloudflare D1** using the exact same `db/schema.sql` and `db/seed.sql`:
+## Local Development & Verification
 
 ```bash
-# 1. Create a D1 database and paste its database_id into wrangler.jsonc
-npx wrangler d1 create torus-kirana-db
+# Install workspace dependencies
+npm install
 
-# 2. Initialize schema & seed data
-npx wrangler d1 execute torus-kirana-db --remote --file=./db/schema.sql
-npx wrangler d1 execute torus-kirana-db --remote --file=./db/seed.sql
+# Run API gateway + Next.js dev server concurrently
+npm run dev
 
-# 3. Build static SPA and deploy
-npm run cf:deploy
+# Build all backend workspaces, typecheck, and run the E2E suite
+npm run build:backend
+npm --workspace=@torus/api run typecheck
+npm test
 ```
-
-## Architecture
-
-```
-Torus/
-├── db/
-│   ├── schema.sql                # Shared SQLite WAL + Cloudflare D1 schema
-│   └── seed.sql                  # 20 Kirana SKUs, multi-batch perishables, dead stock, suppliers, Khata
-├── packages/
-│   ├── shared/                   # Domain types, Hinglish/Indian unit normalizer (paav/darjan/patta/peti)
-│   ├── db/                       # Thin DbAdapter: SqliteAdapter (Node 24 WAL) & D1Adapter (Workers D1)
-│   ├── mcp-inventory/            # Decoupled Streamable HTTP MCP server (/mcp/inventory)
-│   ├── mcp-billing/              # Decoupled Streamable HTTP MCP server (/mcp/billing)
-│   └── mcp-restock/              # Decoupled Streamable HTTP MCP server (/mcp/restock)
-├── apps/
-│   ├── api/                      # Hono orchestrator, SSE Glass Box trace bus, AI adapters, Docker & Worker entrypoints
-│   └── web/                      # Next.js 15 App Router static PWA (Tailwind dark fintech UI + 2 sample bills)
-├── docker-compose.yml            # 4-container zero-key stack exposing port 3000
-├── Dockerfile                    # Multi-stage Node 24 build
-└── wrangler.jsonc                # Cloudflare Workers Free + D1 + ASSETS config
-```
-
-## Dual-Mode AI Pipeline
-
-- **Zero-Key Demo Mode (Default)**: Browser Web Speech API (`hi-IN`), 4 clickable Hinglish preset chips, 2 bundled wholesale bill images, Browser SpeechSynthesis TTS, and a deterministic Hinglish intent-and-unit parser — still invokes all 3 real MCP servers over Streamable HTTP and mutates SQLite!
-- **Live AI Mode (Optional Keys via `.env` or in-UI Settings modal)**:
-  - **Sarvam AI**: `Sarvam Dictate` STT (with live custom vocabulary injected from SQLite SKUs & Khata customers), `Bulbul v4 Flash` TTS for Morning Galla Briefings, and `Sarvam Extract` for supplier bill photo OCR.
-  - **LLM Orchestrator**: `gemini-3.8-flash` tool-calling orchestrator with automatic **Groq** fallback.
-
-## Core Workflows
-
-1. **Messy Hinglish Voice Billing & FEFO Deduction**: Supports colloquial units (`paav`, `darjan`, `patta`, `peti`), mid-sentence self-corrections (`"teen nahi do"`), automatic FEFO batch deduction with spoken newest-batch override (`"aaj wala doodh"`), 1-second confirmation card with amber review highlights, and spoken `"Last entry undo kar do"` atomic rollback.
-2. **Supplier Bill Camera / Upload OCR**: Upload a photo or click one of the 2 bundled wholesale bills to parse dated batches with default shelf-life rules and amber flags before committing via `inventory_mcp`.
-3. **Morning Galla Briefing (`"Aaj kya dhyan rakhna hai?"`)**: Surfaces batches expiring tomorrow, low-stock items, and 30-day dead stock with TTS audio playback.
-4. **1-Command WhatsApp Restock**: Generates supplier-grouped Hinglish WhatsApp orders with copy & `wa.me` launch links via `restock_mcp`.
-5. **Glass Box MCP Trace Drawer**: Real-time SSE drawer showing every MCP server invoked, tool name, JSON arguments, SQLite before/after diffs, and latency in milliseconds, plus one-click **Reset Demo Data**.

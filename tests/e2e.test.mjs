@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SqliteAdapter } from '../packages/db/dist/sqlite.js';
 import { createApp } from '../apps/api/dist/app.js';
+import { getRotatedKeyOrder, parseKeyPool } from '../apps/api/dist/ai/key-pool.js';
+import { buildSystemPrompt } from '../apps/api/dist/ai/llm.js';
 
 function createTestHarness() {
   const db = new SqliteAdapter(':memory:');
@@ -16,12 +18,17 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   const { db, app } = createTestHarness();
   await db.ensureSeeded();
 
-  // 1. Verify 20 seeded SKUs, multi-batch perishables, dead stock, and Khata customers
+  // 1. Verify 20 seeded SKUs, multi-batch perishables, dead stock, Khata customers, and security headers
   const dashRes = await app.request('/api/dashboard');
   assert.equal(dashRes.status, 200);
+  assert.equal(dashRes.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(dashRes.headers.get('x-frame-options'), 'DENY');
+  assert.equal(dashRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
   const dash = await dashRes.json();
   assert.equal(dash.skus.length, 20);
   assert.equal(dash.ai.mode, 'zero_key_demo');
+  assert.deepEqual(dash.ai.keyPoolCounts, { gemini: 0, openrouter: 0, groq: 0, sarvam: 0 });
+  assert.equal(dash.ai.managedByServer, false);
 
   const amulBefore = dash.skus.find((s) => s.sku_code === 'MLK-AMUL-500');
   assert.equal(amulBefore.batches.length, 2);
@@ -41,6 +48,11 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   assert.equal(voiceRes.status, 200);
   const voiceJson = await voiceRes.json();
   assert.equal(voiceJson.intent, 'sale');
+  assert.equal(voiceJson.modelTelemetry.providerUsed, 'torus-fast');
+  assert.equal(voiceJson.modelTelemetry.modelUsed, 'deterministic-parser');
+  assert.equal(voiceJson.modelTelemetry.didFailover, false);
+  assert.equal(voiceJson.modelTelemetry.attempts.length, 1);
+  assert.equal(voiceJson.modelTelemetry.attempts[0].status, 'ok');
   assert.ok(voiceJson.confirmationCard.selfCorrectionApplied.includes('teen'));
   assert.equal(voiceJson.transaction.total_amount, 2 * 28 + 12 * 7); // ₹56 + ₹84 = ₹140
   assert.ok(
@@ -385,4 +397,246 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   assert.equal(resetRes.status, 200);
 
   db.close();
+});
+
+test('parseKeyPool & getRotatedKeyOrder support 0..N keys without leaking secrets', () => {
+  assert.deepEqual(parseKeyPool(undefined, '', ['  ']), []);
+  assert.deepEqual(parseKeyPool('single-key'), ['single-key']);
+  assert.deepEqual(
+    parseKeyPool('k1, k2\nk3\r\nk2 , k4'),
+    ['k1', 'k2', 'k3', 'k4']
+  );
+  assert.deepEqual(
+    parseKeyPool(['alpha', 'beta, gamma'], 'gamma\ndelta'),
+    ['alpha', 'beta', 'gamma', 'delta']
+  );
+
+  assert.deepEqual(getRotatedKeyOrder([]), []);
+
+  const single = getRotatedKeyOrder(['only-secret-key']);
+  assert.deepEqual(single, [{ key: 'only-secret-key', slotLabel: 'Server Key' }]);
+
+  const singleCustom = getRotatedKeyOrder(['only-secret-key'], { singleLabel: 'Custom Key' });
+  assert.deepEqual(singleCustom, [{ key: 'only-secret-key', slotLabel: 'Custom Key' }]);
+
+  const rotated3 = getRotatedKeyOrder(['secret-1', 'secret-2', 'secret-3'], { startIndex: 1 });
+  assert.deepEqual(rotated3, [
+    { key: 'secret-2', slotLabel: 'Key #2/3' },
+    { key: 'secret-3', slotLabel: 'Key #3/3' },
+    { key: 'secret-1', slotLabel: 'Key #1/3' },
+  ]);
+
+  const rotated5 = getRotatedKeyOrder(['s1', 's2', 's3', 's4', 's5'], { startIndex: 3 });
+  assert.deepEqual(
+    rotated5.map((x) => x.slotLabel),
+    ['Key #4/5', 'Key #5/5', 'Key #1/5', 'Key #2/5', 'Key #3/5']
+  );
+  for (const slot of rotated5) {
+    assert.ok(!slot.slotLabel.includes(slot.key));
+  }
+});
+
+test('buildSystemPrompt includes multilingual guidance and optional userName', () => {
+  const promptWithUser = buildSystemPrompt([], [], 'Aarav');
+  assert.ok(promptWithUser.includes('Aarav'));
+  for (const lang of ['English', 'Hindi', 'Marathi', 'Tamil', 'Telugu', 'Bengali', 'Gujarati', 'Kannada']) {
+    assert.ok(promptWithUser.includes(lang), `Prompt should mention ${lang}`);
+  }
+  assert.ok(promptWithUser.includes('never restrict responses to Hinglish'));
+
+  const promptAnon = buildSystemPrompt([], []);
+  assert.ok(!promptAnon.includes('You are speaking with'));
+});
+
+test('Live AI multi-key failover rotates Gemini pool and reserves Sarvam 105B for worst-case fallback', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  const origFetch = globalThis.fetch;
+  const origRandom = Math.random;
+
+  try {
+    Math.random = () => 0;
+
+    // Case A: Gemini Key #1 hits 429 -> rotates to Gemini Key #2 on gemini-3.8-flash; Sarvam is never called.
+    const calledUrlsA = [];
+    let capturedSystemPrompt = '';
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calledUrlsA.push(url);
+      if (url.includes('generativelanguage.googleapis.com')) {
+        const body = JSON.parse(String(init?.body || '{}'));
+        capturedSystemPrompt = body.systemInstruction?.parts?.[0]?.text || '';
+        if (url.includes('gem-secret-alpha')) {
+          return new Response(JSON.stringify({ error: { message: 'rate limited' } }), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        name: 'execute_sale',
+                        args: {
+                          payment_mode: 'sale_cash',
+                          items: [{ sku_query: 'Amul Taaza Toned Milk 500ml', quantity: 1 }],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected upstream URL in Case A: ${url}`);
+    };
+
+    const resA = await app.request('/api/voice/command', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gemini-key': 'gem-secret-alpha, gem-secret-beta',
+        'x-sarvam-key': 'sarvam-unused-secret',
+        'x-user-name': 'Ananya',
+      },
+      body: JSON.stringify({ transcript: '1 Amul doodh cash' }),
+    });
+    assert.equal(resA.status, 200);
+    const jsonA = await resA.json();
+    assert.equal(jsonA.mode, 'live_ai');
+    assert.equal(jsonA.intent, 'sale');
+    assert.ok(capturedSystemPrompt.includes('Ananya'));
+    assert.equal(jsonA.modelTelemetry.providerUsed, 'gemini');
+    assert.equal(jsonA.modelTelemetry.modelUsed, 'gemini-3.8-flash');
+    assert.equal(jsonA.modelTelemetry.keySlot, 'Key #2/2');
+    assert.equal(jsonA.modelTelemetry.didFailover, true);
+    assert.equal(jsonA.modelTelemetry.attempts.length, 2);
+    assert.equal(jsonA.modelTelemetry.attempts[0].status, 'failed');
+    assert.equal(jsonA.modelTelemetry.attempts[0].keySlot, 'Key #1/2');
+    assert.equal(jsonA.modelTelemetry.attempts[1].status, 'ok');
+    assert.equal(jsonA.modelTelemetry.attempts[1].keySlot, 'Key #2/2');
+    assert.ok(!calledUrlsA.some((u) => u.includes('sarvam.ai')));
+    const serializedA = JSON.stringify(jsonA);
+    assert.ok(!serializedA.includes('gem-secret-alpha'));
+    assert.ok(!serializedA.includes('gem-secret-beta'));
+    assert.ok(!serializedA.includes('sarvam-unused-secret'));
+
+    // Case B: Gemini, OpenRouter, and Groq all fail -> escalates to Sarvam 105B key pool.
+    const sarvamHeadersSeen = [];
+    globalThis.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('generativelanguage.googleapis.com')) {
+        return new Response('rate limit', { status: 429 });
+      }
+      if (url.includes('openrouter.ai')) {
+        return new Response('unavailable', { status: 503 });
+      }
+      if (url.includes('api.groq.com')) {
+        return new Response('rate limit', { status: 429 });
+      }
+      if (url.includes('https://api.sarvam.ai/v1/chat/completions')) {
+        const headers = new Headers(init?.headers);
+        const subKey = headers.get('api-subscription-key') || '';
+        sarvamHeadersSeen.push(subKey);
+        if (subKey === 'sarvam-pool-1') {
+          return new Response('rate limit', { status: 429 });
+        }
+        return new Response(
+          JSON.stringify({
+            model: 'sarvam-105b',
+            choices: [
+              {
+                message: {
+                  content: 'Hello Ananya, all store stock levels look healthy today.',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      throw new Error(`Unexpected upstream URL in Case B: ${url}`);
+    };
+
+    const resB = await app.request('/api/voice/command', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gemini-key': 'gem-fail-key',
+        'x-openrouter-key': 'or-fail-key',
+        'x-groq-key': 'groq-fail-key',
+        'x-sarvam-key': 'sarvam-pool-1, sarvam-pool-2',
+        'x-user-name': 'Ananya',
+      },
+      body: JSON.stringify({ transcript: 'How is store stock looking today?' }),
+    });
+    assert.equal(resB.status, 200);
+    const jsonB = await resB.json();
+    assert.equal(jsonB.mode, 'live_ai');
+    assert.equal(jsonB.intent, 'chat');
+    assert.deepEqual(sarvamHeadersSeen, ['sarvam-pool-1', 'sarvam-pool-2']);
+    assert.equal(jsonB.modelTelemetry.providerUsed, 'sarvam');
+    assert.equal(jsonB.modelTelemetry.modelUsed, 'sarvam-105b');
+    assert.equal(jsonB.modelTelemetry.keySlot, 'Key #2/2');
+    assert.equal(jsonB.modelTelemetry.didFailover, true);
+    assert.ok(jsonB.modelTelemetry.attempts.some((a) => a.provider === 'gemini' && a.status === 'failed'));
+    assert.ok(jsonB.modelTelemetry.attempts.some((a) => a.provider === 'openrouter' && a.status === 'failed'));
+    assert.ok(jsonB.modelTelemetry.attempts.some((a) => a.provider === 'groq' && a.status === 'failed'));
+    assert.ok(jsonB.modelTelemetry.attempts.some((a) => a.provider === 'sarvam' && a.status === 'ok'));
+    const serializedB = JSON.stringify(jsonB);
+    for (const secret of ['gem-fail-key', 'or-fail-key', 'groq-fail-key', 'sarvam-pool-1', 'sarvam-pool-2']) {
+      assert.ok(!serializedB.includes(secret), `Response leaked secret ${secret}`);
+    }
+  } finally {
+    globalThis.fetch = origFetch;
+    Math.random = origRandom;
+    db.close();
+  }
+});
+
+test('Module-scope reusable Hono app isolates per-request DB & envSettings bindings', async () => {
+  const dbA = new SqliteAdapter(':memory:');
+  const dbB = new SqliteAdapter(':memory:');
+  await dbA.ensureSeeded();
+  await dbB.ensureSeeded();
+
+  const reusableApp = createApp({
+    getDb: (c) => c.env.db,
+    getEnvSettings: (c) => c.env.envSettings,
+    mcpConfig: { useInProcessWorkerDispatch: true },
+  });
+
+  const resA = await reusableApp.fetch(new Request('http://local/api/health'), {
+    db: dbA,
+    envSettings: {
+      geminiApiKeys: ['k1', 'k2', 'k3'],
+      hideKeySettings: true,
+    },
+  });
+  assert.equal(resA.status, 200);
+  const bodyA = await resA.json();
+  assert.equal(bodyA.ai.mode, 'live_ai');
+  assert.equal(bodyA.ai.managedByServer, true);
+  assert.deepEqual(bodyA.ai.keyPoolCounts, { gemini: 3, openrouter: 0, groq: 0, sarvam: 0 });
+
+  const resB = await reusableApp.fetch(new Request('http://local/api/health'), {
+    db: dbB,
+    envSettings: {},
+  });
+  assert.equal(resB.status, 200);
+  const bodyB = await resB.json();
+  assert.equal(bodyB.ai.mode, 'zero_key_demo');
+  assert.equal(bodyB.ai.managedByServer, false);
+  assert.deepEqual(bodyB.ai.keyPoolCounts, { gemini: 0, openrouter: 0, groq: 0, sarvam: 0 });
+
+  dbA.close();
+  dbB.close();
 });

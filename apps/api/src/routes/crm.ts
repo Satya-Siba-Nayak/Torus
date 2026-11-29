@@ -1,0 +1,174 @@
+import { Hono } from 'hono';
+import { addDaysIso, roundMoney, type CrmDeal, type KhataCustomer } from '@torus/shared';
+import type { AppBindings, AppRouteContext } from './context.js';
+
+const DEAL_PROBABILITY_BY_STAGE: Record<CrmDeal['stage'], number> = {
+  new: 25,
+  qualified: 50,
+  proposal: 75,
+  won: 100,
+};
+
+export function createCrmRoutes(ctx: AppRouteContext) {
+  const router = new Hono<{ Bindings: AppBindings }>();
+
+  router.post('/api/crm/payment', async (c) => {
+    const db = await ctx.getDb(c);
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `crm_pay_${Date.now()}`;
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      customer_name?: string;
+      amount?: number;
+      note?: string;
+    };
+    const customerName = String(body.customer_name || '').trim();
+    const amount = Number(body.amount || 0);
+    if (!customerName || amount <= 0) {
+      return c.json({ error: 'Valid customer_name and positive amount required.' }, 400);
+    }
+
+    const res = await mcp.callTool(
+      'billing_khata_mcp',
+      'record_khata_payment',
+      {
+        customer_query: customerName,
+        amount,
+        transcript: body.note || `CRM Payment: ₹${amount} received from ${customerName}`,
+      },
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, data: res.data, summary: res.summary, trace: res.trace });
+  });
+
+  router.post('/api/crm/customers', async (c) => {
+    const db = await ctx.getDb(c);
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `crm_add_${Date.now()}`;
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      phone?: string;
+      email?: string;
+      address?: string;
+      gstin?: string;
+      credit_limit?: number;
+      opening_balance?: number;
+    };
+    const name = String(body.name || '').trim();
+    if (!name) {
+      return c.json({ error: 'Customer name is required.' }, 400);
+    }
+
+    const res = await mcp.callTool<{ customer: KhataCustomer; already_existed: boolean }>(
+      'billing_khata_mcp',
+      'create_customer',
+      {
+        name,
+        phone: String(body.phone || '').trim() || undefined,
+        email: String(body.email || '').trim() || undefined,
+        address: String(body.address || '').trim() || undefined,
+        gstin: String(body.gstin || '').trim().toUpperCase() || undefined,
+        credit_limit: body.credit_limit !== undefined ? Number(body.credit_limit) : 3000,
+        opening_balance: body.opening_balance !== undefined ? Number(body.opening_balance) : 0,
+      },
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, customer: res.data.customer, trace: res.trace });
+  });
+
+  router.patch('/api/crm/customers/:id', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    if (!id) return c.json({ error: 'Invalid customer id' }, 400);
+
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `crm_upd_${Date.now()}`;
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      phone?: string;
+      email?: string;
+      address?: string;
+      gstin?: string;
+      credit_limit?: number;
+    };
+    const res = await mcp.callTool<{ customer: KhataCustomer }>(
+      'billing_khata_mcp',
+      'update_customer',
+      {
+        customer_id: id,
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.phone !== undefined ? { phone: body.phone } : {}),
+        ...(body.email !== undefined ? { email: body.email } : {}),
+        ...(body.address !== undefined ? { address: body.address } : {}),
+        ...(body.gstin !== undefined ? { gstin: body.gstin } : {}),
+        ...(body.credit_limit !== undefined ? { credit_limit: Number(body.credit_limit) } : {}),
+      },
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, customer: res.data.customer, summary: res.summary, trace: res.trace });
+  });
+
+  router.delete('/api/crm/customers/:id', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    if (!id) return c.json({ error: 'Invalid customer id' }, 400);
+
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `crm_del_${Date.now()}`;
+    const res = await mcp.callTool<{ deleted: boolean; customer_id: number; name: string }>(
+      'billing_khata_mcp',
+      'delete_customer',
+      { customer_id: id },
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, ...res.data, summary: res.summary, trace: res.trace });
+  });
+
+  router.post('/api/crm/deals', async (c) => {
+    const db = await ctx.getDb(c);
+    const body = (await c.req.json().catch(() => ({}))) as Partial<CrmDeal>;
+    const title = String(body.title || '').trim();
+    const customerName = String(body.customer_name || 'Walk-in Lead').trim();
+    if (!title) return c.json({ error: 'Deal title is required.' }, 400);
+
+    const stage = body.stage || 'new';
+    const res = await db.run(
+      `INSERT INTO crm_deals (title, customer_id, customer_name, stage, expected_revenue, probability, priority, expected_close_date, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        title,
+        body.customer_id ?? null,
+        customerName,
+        stage,
+        roundMoney(Number(body.expected_revenue || 0)),
+        Number(body.probability ?? DEAL_PROBABILITY_BY_STAGE[stage] ?? 25),
+        body.priority || 'medium',
+        body.expected_close_date || addDaysIso(7),
+        body.notes || null,
+      ]
+    );
+    return c.json({ ok: true, id: res.lastInsertRowid });
+  });
+
+  router.patch('/api/crm/deals/:id', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    const body = (await c.req.json().catch(() => ({}))) as { stage?: CrmDeal['stage'] };
+    const stage = body.stage;
+    if (!stage || !['new', 'qualified', 'proposal', 'won'].includes(stage)) {
+      return c.json({ error: 'Invalid stage' }, 400);
+    }
+    await db.run('UPDATE crm_deals SET stage = ?, probability = ? WHERE id = ?', [
+      stage,
+      DEAL_PROBABILITY_BY_STAGE[stage],
+      id,
+    ]);
+    return c.json({ ok: true, id, stage });
+  });
+
+  return router;
+}

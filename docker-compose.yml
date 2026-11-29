@@ -64,9 +64,13 @@ services:
       BILLING_MCP_URL: http://mcp-billing:4002/mcp/billing
       RESTOCK_MCP_URL: http://mcp-restock:4003/mcp/restock
       SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_API_KEYS: ${SARVAM_API_KEYS:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_API_KEYS: ${GEMINI_API_KEYS:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_API_KEYS: ${GROQ_API_KEYS:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_API_KEYS: ${OPENROUTER_API_KEYS:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
       GROQ_MODEL: ${GROQ_MODEL:-llama-3.3-70b-versatile}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openrouter/free}

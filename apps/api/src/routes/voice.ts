@@ -1,0 +1,775 @@
+import { Hono } from 'hono';
+import {
+  extractInclusiveGst,
+  resolveGstForProduct,
+  type BatchDeduction,
+  type ConfidenceFlag,
+  type KhataCustomer,
+  type McpTraceEvent,
+  type RestockOrderGroup,
+  type SkuRecord,
+  type TransactionLineItem,
+  type TransactionRecord,
+  type VoiceCommandResponse,
+} from '@torus/shared';
+import { parseSupplierBill } from '../ai/bill-ocr.js';
+import { parseHinglishCommand } from '../ai/hinglish-parser.js';
+import { buildModelTelemetry, orchestrateLlmPlan } from '../ai/llm.js';
+import { synthesizeWithBulbulV4Flash, transcribeWithSarvamDictate } from '../ai/sarvam.js';
+import {
+  buildMorningBriefing,
+  computeAiStatus,
+  mapInvoiceRow,
+  mapSalesOrderRow,
+  type AppBindings,
+  type AppRouteContext,
+} from './context.js';
+
+export function createVoiceRoutes(ctx: AppRouteContext) {
+  const router = new Hono<{ Bindings: AppBindings }>();
+
+  router.post('/api/voice/command', async (c) => {
+    const db = await ctx.getDb(c);
+    const settings = ctx.getSettings(c);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = ctx.getMcp(db);
+    const traceId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const traces: McpTraceEvent[] = [];
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      transcript?: string;
+      audioBase64?: string;
+      mimeType?: string;
+      userName?: string;
+    };
+
+    const [invCatalog, khataCatalog] = await Promise.all([
+      mcp.callTool<{ skus: SkuRecord[] }>('inventory_mcp', 'list_inventory', {}, { traceId, mode: aiStatus.mode }),
+      mcp.callTool<{ customers: KhataCustomer[] }>(
+        'billing_khata_mcp',
+        'get_khata_ledger',
+        {},
+        { traceId, mode: aiStatus.mode }
+      ),
+    ]);
+    traces.push(invCatalog.trace, khataCatalog.trace);
+
+    const skus = invCatalog.data.skus ?? [];
+    const customers = khataCatalog.data.customers ?? [];
+
+    let transcript = (body.transcript || '').trim();
+    let sttPrefix: string | null = null;
+
+    if (!transcript && body.audioBase64 && settings.sarvamKeys.length > 0) {
+      const vocab = [
+        ...skus.map((s) => s.name),
+        ...skus.flatMap((s) => s.hinglish_aliases),
+        ...customers.map((cu) => cu.name),
+      ];
+      try {
+        const stt = await transcribeWithSarvamDictate(
+          body.audioBase64,
+          body.mimeType || 'audio/webm',
+          vocab,
+          settings.sarvamKeys
+        );
+        transcript = stt.transcript;
+        sttPrefix = `Sarvam Dictate (${stt.vocabularyInjectedCount} vocab)`;
+      } catch (err) {
+        return c.json(
+          { error: err instanceof Error ? err.message : 'Sarvam STT transcription failed' },
+          502
+        );
+      }
+    }
+
+    if (!transcript) {
+      return c.json({ error: 'No voice transcript or audio provided.' }, 400);
+    }
+
+    const effectiveUserName = settings.userName || body.userName?.trim() || undefined;
+    const { plan: llmPlan, attempts } = await orchestrateLlmPlan({
+      transcript,
+      skus,
+      customers,
+      geminiKeys: settings.geminiKeys,
+      openrouterKeys: settings.openrouterKeys,
+      groqKeys: settings.groqKeys,
+      sarvamKeys: settings.sarvamKeys,
+      geminiKeySource: settings.geminiKeySource,
+      openrouterKeySource: settings.openrouterKeySource,
+      groqKeySource: settings.groqKeySource,
+      sarvamKeySource: settings.sarvamKeySource,
+      geminiModel: settings.geminiModel,
+      openrouterModel: settings.openrouterModel,
+      groqModel: settings.groqModel,
+      preferredProvider: settings.preferredProvider,
+      userName: effectiveUserName,
+    });
+
+    const detStart = performance.now();
+    const deterministic = parseHinglishCommand(transcript, skus, customers);
+    const detLatencyMs = Math.max(1, Math.round(performance.now() - detStart));
+
+    const overrideToDeterministicCustomer =
+      llmPlan?.intent === 'chat' && deterministic.intent === 'create_customer';
+    const effectiveIntent = overrideToDeterministicCustomer
+      ? 'create_customer'
+      : (llmPlan?.intent ?? deterministic.intent);
+    const effectivePlan = overrideToDeterministicCustomer ? null : llmPlan;
+    const modeUsed: 'live_ai' | 'zero_key_demo' = effectivePlan ? 'live_ai' : 'zero_key_demo';
+    const providerUsed = effectivePlan
+      ? sttPrefix
+        ? `${sttPrefix} + ${effectivePlan.provider}`
+        : effectivePlan.provider
+      : sttPrefix
+        ? `${sttPrefix} + Torus Fast`
+        : 'Torus Fast';
+
+    const modelTelemetry = buildModelTelemetry(effectivePlan, attempts, detLatencyMs);
+
+    const respond = (
+      payload: Omit<
+        VoiceCommandResponse,
+        'traceId' | 'mode' | 'providerUsed' | 'modelTelemetry' | 'transcript' | 'traces'
+      >
+    ) =>
+      c.json<VoiceCommandResponse>({
+        traceId,
+        mode: modeUsed,
+        providerUsed,
+        modelTelemetry,
+        transcript,
+        ...payload,
+        traces,
+      });
+
+    // --- Intent 1: Undo Last Entry ---
+    if (effectiveIntent === 'undo') {
+      const undoRes = await mcp.callTool<{
+        undone: boolean;
+        transaction_id?: number;
+        reverted_summary?: string;
+        reverted_amount?: number;
+        restored_batches?: BatchDeduction[];
+      }>('billing_khata_mcp', 'undo_last_transaction', {}, { traceId, mode: modeUsed });
+      traces.push(undoRes.trace);
+
+      return respond({
+        intent: 'undo',
+        headline: undoRes.data.undone
+          ? `Entry #${undoRes.data.transaction_id} Rolled Back`
+          : 'Nothing to Undo',
+        spokenReply: undoRes.data.undone
+          ? `Last entry undo kar diya gaya hai. ${undoRes.data.reverted_summary || ''} wapas restore ho gaya.`
+          : 'Koi bhi active entry undo karne ke liye nahi mili.',
+        confirmationCard: {
+          title: undoRes.data.undone ? 'Undo Complete — Stock & Khata Restored' : 'No Active Entry Found',
+          subtitle: undoRes.data.reverted_summary || 'All previous transactions are already reverted.',
+          totalAmount: undoRes.data.reverted_amount,
+          confidenceFlags: [],
+          canUndo: false,
+        },
+      });
+    }
+
+    // --- Intent 2: Morning Store Briefing ---
+    if (effectiveIntent === 'briefing') {
+      const { briefing, traces: bTraces } = await buildMorningBriefing(
+        mcp,
+        traceId,
+        modeUsed,
+        settings.sarvamKeys
+      );
+      traces.push(...bTraces);
+
+      return respond({
+        intent: 'briefing',
+        headline: 'Morning Galla Briefing Ready',
+        spokenReply: briefing.spoken_script,
+        briefing,
+      });
+    }
+
+    // --- Intent 3: 1-Command WhatsApp Restock ---
+    if (effectiveIntent === 'restock') {
+      const restockRes = await mcp.callTool<{ groups: RestockOrderGroup[] }>(
+        'restock_mcp',
+        'generate_whatsapp_restock_orders',
+        {},
+        { traceId, mode: modeUsed }
+      );
+      traces.push(restockRes.trace);
+      const groups = restockRes.data.groups ?? [];
+
+      return respond({
+        intent: 'restock',
+        headline: `${groups.length} Supplier WhatsApp Order(s) Ready`,
+        spokenReply:
+          groups.length > 0
+            ? `${groups.length} suppliers ke liye WhatsApp restock messages taiyaar hain: ${groups.map((g) => g.supplier_name).join(', ')}.`
+            : 'Abhi koi bhi item low stock mein nahi hai.',
+        restockGroups: groups,
+      });
+    }
+
+    // --- Intent 4: Khata Payment ---
+    if (effectiveIntent === 'khata_payment') {
+      const customerQuery = effectivePlan?.customerName || deterministic.customer?.name || '';
+      const amount = effectivePlan?.paymentAmount || deterministic.paymentAmount || 0;
+      const payRes = await mcp.callTool<{
+        transaction_id: number;
+        customer: KhataCustomer;
+        amount_paid: number;
+        new_balance: number;
+      }>(
+        'billing_khata_mcp',
+        'record_khata_payment',
+        { customer_query: customerQuery, amount, transcript },
+        { traceId, mode: modeUsed }
+      );
+      traces.push(payRes.trace);
+
+      return respond({
+        intent: 'khata_payment',
+        headline: `₹${payRes.data.amount_paid} Received from ${payRes.data.customer.name}`,
+        spokenReply: `${payRes.data.customer.name} ke khate mein ₹${payRes.data.amount_paid} jama ho gaye. Naya baaki ₹${payRes.data.new_balance} hai.`,
+        confirmationCard: {
+          title: `Khata Payment Recorded — ${payRes.data.customer.name}`,
+          subtitle: `New Khata Balance: ₹${payRes.data.new_balance}`,
+          totalAmount: payRes.data.amount_paid,
+          paymentMode: 'Khata Payment',
+          customerName: payRes.data.customer.name,
+          confidenceFlags: deterministic.confidenceFlags,
+          canUndo: true,
+          transactionId: payRes.data.transaction_id,
+        },
+      });
+    }
+
+    // --- Intent 4.2: Create New Customer via MCP ---
+    if (effectiveIntent === 'create_customer') {
+      const name = (effectivePlan?.customerName || deterministic.newCustomer?.name || '').trim();
+      const phone = effectivePlan?.customerPhone ?? deterministic.newCustomer?.phone;
+      const email = effectivePlan?.customerEmail ?? deterministic.newCustomer?.email;
+      const address = effectivePlan?.customerAddress ?? deterministic.newCustomer?.address;
+      const gstin = effectivePlan?.customerGstin ?? deterministic.newCustomer?.gstin;
+      const creditLimit =
+        effectivePlan?.customerCreditLimit ?? deterministic.newCustomer?.credit_limit;
+      const openingBalance =
+        effectivePlan?.openingBalance ?? deterministic.newCustomer?.opening_balance;
+
+      if (name) {
+        const custRes = await mcp.callTool<{
+          customer: KhataCustomer;
+          already_existed: boolean;
+        }>(
+          'billing_khata_mcp',
+          'create_customer',
+          {
+            name,
+            ...(phone ? { phone } : {}),
+            ...(email ? { email } : {}),
+            ...(address ? { address } : {}),
+            ...(gstin ? { gstin } : {}),
+            ...(creditLimit !== undefined ? { credit_limit: creditLimit } : {}),
+            ...(openingBalance !== undefined ? { opening_balance: openingBalance } : {}),
+          },
+          { traceId, mode: modeUsed }
+        );
+        traces.push(custRes.trace);
+        const created = custRes.data.customer;
+        const existed = Boolean(custRes.data.already_existed);
+
+        return respond({
+          intent: 'create_customer',
+          headline: existed
+            ? `${created.name} is Already in Your Customer List`
+            : `Added Customer: ${created.name}`,
+          spokenReply: existed
+            ? `${created.name} is already registered (balance ₹${created.khata_balance}). You can update their phone, address, or credit limit below.`
+            : `Added ${created.name} to your customer list with a ₹${created.credit_limit.toLocaleString('en-IN')} credit limit. You can fill in their phone number and address right now.`,
+          createdCustomer: created,
+          confirmationCard: {
+            title: existed ? `Existing Customer · ${created.name}` : `New Customer Added · ${created.name}`,
+            subtitle: `${created.phone || 'Phone not set'} · ${created.address || 'Address not set'} · Limit ₹${created.credit_limit.toLocaleString('en-IN')}`,
+            customerName: created.name,
+            confidenceFlags: [],
+            canUndo: false,
+          },
+        });
+      }
+    }
+
+    // --- Intent 4.4: Direct Grounded Conversational LLM Reply ---
+    if (effectiveIntent === 'chat' && effectivePlan?.directReply) {
+      return respond({
+        intent: 'chat',
+        headline: 'Torus Assistant',
+        spokenReply: effectivePlan.directReply,
+      });
+    }
+
+    // --- Intent 4.5: Natural Language Store Queries ---
+    if (effectiveIntent === 'query') {
+      const qKind = effectivePlan?.queryKind ?? deterministic.queryKind ?? 'sku_lookup';
+      const qTarget = effectivePlan?.queryTarget ?? deterministic.queryTarget;
+
+      if (qKind === 'customer_history' && qTarget) {
+        const [khataRes, txRes] = await Promise.all([
+          mcp.callTool<{
+            customers: KhataCustomer[];
+            matched_customer: KhataCustomer | null;
+            total_outstanding: number;
+          }>('billing_khata_mcp', 'get_khata_ledger', { customer_query: qTarget }, { traceId, mode: modeUsed }),
+          mcp.callTool<{ transactions: TransactionRecord[] }>(
+            'billing_khata_mcp',
+            'list_recent_transactions',
+            { limit: 30 },
+            { traceId, mode: modeUsed }
+          ),
+        ]);
+        traces.push(khataRes.trace, txRes.trace);
+
+        const matched = khataRes.data.matched_customer ?? khataRes.data.customers?.[0] ?? null;
+        const custTxs = matched
+          ? (txRes.data.transactions ?? []).filter(
+              (t) => t.customer_id === matched.id && !t.undone
+            )
+          : [];
+
+        const rawInvs = matched
+          ? await db.all<Record<string, unknown>>(
+              'SELECT * FROM invoices WHERE customer_id = ? ORDER BY id DESC',
+              [matched.id]
+            )
+          : [];
+        const rawSos = matched
+          ? await db.all<Record<string, unknown>>(
+              'SELECT * FROM sales_orders WHERE customer_id = ? ORDER BY id DESC',
+              [matched.id]
+            )
+          : [];
+
+        const custInvoices = rawInvs.map(mapInvoiceRow);
+        const custOrders = rawSos.map(mapSalesOrderRow);
+
+        const summaryParts: string[] = [];
+        for (const inv of custInvoices) {
+          const itemStr = inv.items.map((i) => `${i.qty} ${i.unit} ${i.sku_name}`).join(', ');
+          summaryParts.push(
+            `Invoice ${inv.invoice_number} (${inv.status}, ₹${inv.total_amount}): ${itemStr}`
+          );
+        }
+        for (const tx of custTxs) {
+          summaryParts.push(`${tx.summary} (₹${tx.total_amount})`);
+        }
+        for (const so of custOrders.filter((o) => o.status !== 'invoiced')) {
+          const itemStr = so.items.map((i) => `${i.qty} ${i.unit} ${i.sku_name}`).join(', ');
+          summaryParts.push(`Order ${so.order_number} (${so.status}, ₹${so.total_amount}): ${itemStr}`);
+        }
+
+        const reply = matched
+          ? `${matched.name} — Current Balance Due: ₹${matched.khata_balance.toLocaleString('en-IN')}. ${
+              summaryParts.length > 0
+                ? `Purchases & Records: ${summaryParts.join(' | ')}.`
+                : 'No itemized bills recorded yet in this session.'
+            }`
+          : `Could not find a customer matching "${qTarget}".`;
+
+        return respond({
+          intent: 'query',
+          headline: matched
+            ? `${matched.name} · ₹${matched.khata_balance.toLocaleString('en-IN')} due`
+            : 'Customer Lookup',
+          spokenReply: reply,
+          queryData: {
+            kind: 'customer_history',
+            customer: matched,
+            customers: matched ? [matched] : [],
+            transactions: custTxs,
+            invoices: custInvoices,
+            salesOrders: custOrders,
+          },
+        });
+      }
+
+      if (qKind === 'khata_lookup') {
+        const khataRes = await mcp.callTool<{
+          customers: KhataCustomer[];
+          matched_customer: KhataCustomer | null;
+          total_outstanding: number;
+        }>(
+          'billing_khata_mcp',
+          'get_khata_ledger',
+          qTarget ? { customer_query: qTarget } : {},
+          { traceId, mode: modeUsed }
+        );
+        traces.push(khataRes.trace);
+        const matched = khataRes.data.matched_customer;
+        const list = khataRes.data.customers ?? [];
+        const total = Number(khataRes.data.total_outstanding ?? 0);
+
+        const reply = matched
+          ? `${matched.name} ka current Khata balance ₹${matched.khata_balance.toLocaleString('en-IN')} hai (credit limit ₹${matched.credit_limit.toLocaleString('en-IN')}).`
+          : `Total Khata outstanding ₹${total.toLocaleString('en-IN')} hai across ${list.length} customers. Sabse zyada ${list[0]?.name || 'customer'} (₹${list[0]?.khata_balance ?? 0}) ka baaki hai.`;
+
+        return respond({
+          intent: 'query',
+          headline: matched ? `${matched.name} · ₹${matched.khata_balance}` : `Total Khata · ₹${total}`,
+          spokenReply: reply,
+          queryData: {
+            kind: 'khata_lookup',
+            customers: list,
+            totalOutstanding: total,
+          },
+        });
+      }
+
+      const lookupQuery = qTarget || transcript;
+      const skuRes = await mcp.callTool<{
+        matches: Array<{ sku: SkuRecord; score: number }>;
+      }>('inventory_mcp', 'lookup_sku', { query: lookupQuery, limit: 4 }, { traceId, mode: modeUsed });
+      traces.push(skuRes.trace);
+      const matchedSkus = (skuRes.data.matches ?? []).map((m) => m.sku);
+      const top = matchedSkus[0];
+
+      const reply = top
+        ? `${top.name}: ${top.total_stock} ${top.base_unit} stock mein hai (MRP ₹${top.selling_price}). ${
+            top.batches.length > 0
+              ? `Batches: ${top.batches.map((b) => `${b.batch_code} (${b.qty_remaining}, exp ${b.expiry_date})`).join(', ')}.`
+              : 'Filhaal out of stock hai.'
+          }`
+        : `Matching items nahi mile. Store mein total ${skus.length} SKUs tracked hain — ${skus.filter((s) => s.is_low_stock).length} low stock aur ${skus.filter((s) => s.has_expiring_tomorrow).length} kal expire ho rahe hain.`;
+
+      return respond({
+        intent: 'query',
+        headline: top ? `${top.name} · ${top.total_stock} ${top.base_unit}` : 'Inventory Snapshot',
+        spokenReply: reply,
+        queryData: {
+          kind: 'sku_lookup',
+          skus: matchedSkus.length > 0 ? matchedSkus : skus.filter((s) => s.is_low_stock).slice(0, 5),
+        },
+      });
+    }
+
+    // --- Intent 5: Voice Billing & FEFO / Override Stock Deduction ---
+    if (effectiveIntent === 'sale') {
+      const plannedItems = effectivePlan?.items?.length
+        ? effectivePlan.items.map((it) => ({
+            sku_id: undefined as number | undefined,
+            sku_query: it.sku_query,
+            quantity: it.quantity,
+            unit: it.unit,
+            prefer_newest_batch: Boolean(it.prefer_newest_batch),
+          }))
+        : deterministic.items.map((it) => ({
+            sku_id: it.sku.id,
+            sku_query: it.sku.name,
+            quantity: it.rawQty,
+            unit: it.rawUnit,
+            prefer_newest_batch: it.preferNewestBatch,
+          }));
+
+      const confidenceFlags: ConfidenceFlag[] = [...deterministic.confidenceFlags];
+      if (effectivePlan?.amberNotes?.length) {
+        for (const note of effectivePlan.amberNotes) {
+          confidenceFlags.push({
+            field: 'llm_flag',
+            label: 'AI Review Flag',
+            value: note,
+            reason: 'Flagged by live tool-calling orchestrator',
+            severity: 'amber',
+            confidence: 0.8,
+          });
+        }
+      }
+
+      const lineItems: TransactionLineItem[] = [];
+      const fefoNotes: string[] = [];
+
+      for (const item of plannedItems) {
+        const dedRes = await mcp.callTool<{
+          sku_id: number;
+          sku_name: string;
+          raw_qty: number;
+          raw_unit: string;
+          actual_deducted: number;
+          shortfall: number;
+          base_unit: string;
+          unit_price: number;
+          line_total: number;
+          strategy: 'FEFO' | 'NEWEST_OVERRIDE';
+          unit_conversion: { explanation: string; amberFlag?: string };
+          batch_deductions: BatchDeduction[];
+        }>(
+          'inventory_mcp',
+          'deduct_stock_fefo',
+          {
+            ...(item.sku_id ? { sku_id: item.sku_id } : { sku_query: item.sku_query }),
+            quantity: item.quantity,
+            unit: item.unit,
+            prefer_newest_batch: item.prefer_newest_batch,
+          },
+          { traceId, mode: modeUsed }
+        );
+        traces.push(dedRes.trace);
+
+        const d = dedRes.data;
+        if (d.unit_conversion?.amberFlag) {
+          confidenceFlags.push({
+            field: `unit_conv_${d.sku_id}`,
+            label: 'Unit Conversion Assumed',
+            value: d.unit_conversion.explanation,
+            reason: d.unit_conversion.amberFlag,
+            severity: 'amber',
+            confidence: 0.76,
+          });
+        }
+        if (d.shortfall > 0) {
+          confidenceFlags.push({
+            field: `stock_${d.sku_id}`,
+            label: 'Partial Stock Deduction',
+            value: `Short by ${d.shortfall} ${d.base_unit}`,
+            reason: `Only ${d.actual_deducted} ${d.base_unit} available in inventory`,
+            severity: 'amber',
+            confidence: 0.65,
+          });
+        }
+
+        const batchStr = d.batch_deductions
+          .map((b) => `${b.batch_code} (exp ${b.expiry_date})`)
+          .join(' + ');
+        fefoNotes.push(`${d.sku_name.split(' ').slice(0, 2).join(' ')}: ${d.strategy} → ${batchStr}`);
+
+        const skuRecord = skus.find((s) => s.id === d.sku_id);
+        const gstMeta = skuRecord
+          ? { gst_rate: skuRecord.gst_rate, hsn_code: skuRecord.hsn_code }
+          : resolveGstForProduct('Staples', d.sku_name);
+        const gstSplit = extractInclusiveGst(d.line_total, gstMeta.gst_rate);
+
+        lineItems.push({
+          sku_id: d.sku_id,
+          sku_name: d.sku_name,
+          raw_qty: d.raw_qty,
+          raw_unit: d.raw_unit,
+          qty: d.actual_deducted,
+          unit: d.base_unit,
+          unit_price: d.unit_price,
+          line_total: d.line_total,
+          hsn_code: gstMeta.hsn_code,
+          gst_rate: gstMeta.gst_rate,
+          taxable_value: gstSplit.taxableValue,
+          cgst_amount: gstSplit.cgstAmount,
+          sgst_amount: gstSplit.sgstAmount,
+          prefer_newest_batch: item.prefer_newest_batch,
+          batch_deductions: d.batch_deductions,
+        });
+      }
+
+      const paymentMode = effectivePlan?.paymentMode ?? deterministic.paymentMode;
+      const customerName = effectivePlan?.customerName ?? deterministic.customer?.name ?? null;
+      const customerId =
+        customers.find(
+          (cu) =>
+            customerName &&
+            (cu.name.toLowerCase() === customerName.toLowerCase() ||
+              cu.aliases.some((a) => a.toLowerCase() === customerName.toLowerCase()))
+        )?.id ?? deterministic.customer?.id ?? null;
+
+      const summary = `Sold ${lineItems
+        .map((li) => `${li.qty} ${li.unit} ${li.sku_name.split(' ').slice(0, 3).join(' ')}`)
+        .join(' + ')}${customerName && paymentMode === 'sale_khata' ? ` to ${customerName} (Khata)` : paymentMode === 'sale_upi' ? ' (UPI)' : ' (Cash)'}`;
+
+      const billRes = await mcp.callTool<{
+        transaction: TransactionRecord;
+        customer_updated: KhataCustomer | null;
+      }>(
+        'billing_khata_mcp',
+        'create_bill_entry',
+        {
+          tx_type: paymentMode,
+          customer_id: customerId,
+          customer_name: customerName,
+          transcript,
+          summary,
+          items: lineItems as unknown as Array<Record<string, unknown>>,
+          confidence_flags: confidenceFlags as unknown as Array<Record<string, unknown>>,
+        },
+        { traceId, mode: modeUsed }
+      );
+      traces.push(billRes.trace);
+
+      const tx = billRes.data.transaction;
+      const paymentLabel =
+        paymentMode === 'sale_khata'
+          ? `Khata — ${tx.customer_name || customerName || 'Customer'}`
+          : paymentMode === 'sale_upi'
+            ? 'UPI Paid'
+            : 'Cash Sale';
+
+      return respond({
+        intent: 'sale',
+        headline: `₹${tx.total_amount} Billed (${paymentLabel})`,
+        spokenReply: `Done! ${summary}. Total ₹${tx.total_amount}. Galat ho toh "last entry undo kar do" bolein.`,
+        transaction: tx,
+        confirmationCard: {
+          title: `₹${tx.total_amount} · ${paymentLabel}`,
+          subtitle: summary,
+          totalAmount: tx.total_amount,
+          paymentMode: paymentLabel,
+          customerName: tx.customer_name ?? customerName,
+          items: lineItems,
+          confidenceFlags,
+          canUndo: true,
+          transactionId: tx.id,
+          selfCorrectionApplied: effectivePlan?.selfCorrectionNote ?? deterministic.selfCorrectionApplied,
+          fefoNote: fefoNotes.join(' | '),
+        },
+      });
+    }
+
+    return respond({
+      intent: 'unknown',
+      headline: 'Could Not Match Command',
+      spokenReply:
+        'I did not match a specific action. You can ask about any customer history (e.g. "What did Patel Bhai buy?"), check stock ("Check Amul milk stock"), log a sale, undo the last entry, or ask for the daily briefing.',
+    });
+  });
+
+  // --- Direct Undo Endpoint ---
+  router.post('/api/transactions/undo', async (c) => {
+    const db = await ctx.getDb(c);
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `undo_${Date.now()}`;
+    const body = (await c.req.json().catch(() => ({}))) as { transactionId?: number };
+
+    const res = await mcp.callTool(
+      'billing_khata_mcp',
+      'undo_last_transaction',
+      body.transactionId ? { transaction_id: body.transactionId } : {},
+      { traceId, mode: aiStatus.mode }
+    );
+    return c.json({ ok: true, data: res.data, summary: res.summary, trace: res.trace });
+  });
+
+  // --- Morning Store Briefing ---
+  router.post('/api/briefing/morning', async (c) => {
+    const db = await ctx.getDb(c);
+    const settings = ctx.getSettings(c);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = ctx.getMcp(db);
+    const traceId = `brief_${Date.now()}`;
+
+    const result = await buildMorningBriefing(mcp, traceId, aiStatus.mode, settings.sarvamKeys);
+    return c.json(result);
+  });
+
+  // --- TTS Endpoint ---
+  router.post('/api/voice/tts', async (c) => {
+    const settings = ctx.getSettings(c);
+    const body = (await c.req.json().catch(() => ({}))) as { text?: string };
+    const text = (body.text || '').trim();
+    if (!text) return c.json({ error: 'Missing text' }, 400);
+
+    if (settings.sarvamKeys.length > 0) {
+      const tts = await synthesizeWithBulbulV4Flash(text, settings.sarvamKeys);
+      return c.json(tts);
+    }
+    return c.json({
+      audioBase64: null,
+      provider: 'browser_web_speech',
+    });
+  });
+
+  // --- Supplier Bill Camera / Upload OCR ---
+  router.post('/api/bill/ocr', async (c) => {
+    const db = await ctx.getDb(c);
+    const settings = ctx.getSettings(c);
+    const aiStatus = computeAiStatus(settings);
+    const mcp = ctx.getMcp(db);
+    const traceId = `ocr_${Date.now()}`;
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      sampleId?: string;
+      imageBase64?: string;
+      mimeType?: string;
+      filename?: string;
+    };
+
+    const inv = await mcp.callTool<{ skus: SkuRecord[] }>(
+      'inventory_mcp',
+      'list_inventory',
+      {},
+      { traceId, mode: aiStatus.mode }
+    );
+
+    const parsed = await parseSupplierBill({
+      sampleId: body.sampleId,
+      imageBase64: body.imageBase64,
+      mimeType: body.mimeType,
+      filename: body.filename,
+      skus: inv.data.skus ?? [],
+      sarvamApiKey: settings.sarvamKeys[0],
+      sarvamApiKeys: settings.sarvamKeys,
+    });
+
+    return c.json({ parsed, trace: inv.trace });
+  });
+
+  router.post('/api/bill/commit', async (c) => {
+    const db = await ctx.getDb(c);
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `ingest_${Date.now()}`;
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      supplier_id: number;
+      invoice_no: string;
+      items: Array<{
+        sku_id: number;
+        qty: number;
+        unit_cost: number;
+        expiry_date?: string;
+        notes?: string;
+      }>;
+    };
+
+    const res = await mcp.callTool(
+      'inventory_mcp',
+      'ingest_supplier_bill_batches',
+      {
+        supplier_id: Number(body.supplier_id || 1),
+        invoice_no: String(body.invoice_no || `INV-${Date.now()}`),
+        items: body.items ?? [],
+      },
+      { traceId, mode: aiStatus.mode }
+    );
+
+    return c.json({ ok: true, data: res.data, summary: res.summary, trace: res.trace });
+  });
+
+  // --- 1-Command WhatsApp Restock Generator ---
+  router.post('/api/restock/generate', async (c) => {
+    const db = await ctx.getDb(c);
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `restock_${Date.now()}`;
+
+    const body = (await c.req.json().catch(() => ({}))) as { supplier_id?: number; shop_name?: string };
+    const res = await mcp.callTool<{ groups: RestockOrderGroup[] }>(
+      'restock_mcp',
+      'generate_whatsapp_restock_orders',
+      {
+        ...(body.supplier_id ? { supplier_id: body.supplier_id } : {}),
+        ...(body.shop_name ? { shop_name: body.shop_name } : {}),
+      },
+      { traceId, mode: aiStatus.mode }
+    );
+
+    return c.json({ ok: true, groups: res.data.groups ?? [], summary: res.summary, trace: res.trace });
+  });
+
+  return router;
+}

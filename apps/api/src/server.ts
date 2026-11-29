@@ -3,6 +3,8 @@ import path from 'node:path';
 import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { SqliteAdapter } from '@torus/db/sqlite';
+import type { RuntimeAiSettings } from '@torus/shared';
+import { parseKeyPool } from './ai/key-pool.js';
 import { createApp } from './app.js';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -16,6 +18,21 @@ const billingUrl = process.env.BILLING_MCP_URL;
 const restockUrl = process.env.RESTOCK_MCP_URL;
 const hasRemoteMcp = Boolean(inventoryUrl && billingUrl && restockUrl);
 
+const sarvamApiKeys = parseKeyPool(process.env.SARVAM_API_KEYS, process.env.SARVAM_API_KEY);
+const geminiApiKeys = parseKeyPool(process.env.GEMINI_API_KEYS, process.env.GEMINI_API_KEY);
+const groqApiKeys = parseKeyPool(process.env.GROQ_API_KEYS, process.env.GROQ_API_KEY);
+const openrouterApiKeys = parseKeyPool(
+  process.env.OPENROUTER_API_KEYS,
+  process.env.OPENROUTER_API_KEY
+);
+
+const validProviders = new Set(['auto', 'gemini', 'groq', 'openrouter', 'sarvam']);
+const preferredEnv = process.env.PREFERRED_PROVIDER?.trim();
+const preferredProvider =
+  preferredEnv && validProviders.has(preferredEnv)
+    ? (preferredEnv as RuntimeAiSettings['preferredProvider'])
+    : undefined;
+
 const app = createApp({
   getDb: () => db,
   mcpConfig: {
@@ -26,13 +43,20 @@ const app = createApp({
   },
   proxyRemoteMcpEndpoints: hasRemoteMcp,
   envSettings: {
-    sarvamApiKey: process.env.SARVAM_API_KEY,
-    geminiApiKey: process.env.GEMINI_API_KEY,
-    groqApiKey: process.env.GROQ_API_KEY,
-    openrouterApiKey: process.env.OPENROUTER_API_KEY,
+    sarvamApiKey: sarvamApiKeys[0],
+    geminiApiKey: geminiApiKeys[0],
+    groqApiKey: groqApiKeys[0],
+    openrouterApiKey: openrouterApiKeys[0],
+    sarvamApiKeys,
+    geminiApiKeys,
+    groqApiKeys,
+    openrouterApiKeys,
     geminiModel: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
     groqModel: process.env.GROQ_MODEL || 'llama-3.3-70b-versatile',
     openrouterModel: process.env.OPENROUTER_MODEL || 'openrouter/free',
+    preferredProvider,
+    hideKeySettings:
+      process.env.HIDE_KEY_SETTINGS === 'true' || process.env.HIDE_KEY_SETTINGS === '1',
   },
 });
 
@@ -68,7 +92,7 @@ if (staticRoot) {
 } else {
   app.get('/', (c) =>
     c.json({
-      service: 'Torus KiranaOS API Gateway',
+      service: 'Torus OS API Gateway',
       note: 'Static frontend not built yet. Run npm run build:web or use Next.js dev server.',
     })
   );

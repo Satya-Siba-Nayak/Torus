@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   FileScan,
+  Info,
   Loader2,
   Mic,
   Phone,
@@ -20,15 +21,98 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import type { MorningBriefingPayload, RestockOrderGroup, VoiceCommandResponse } from '@torus/shared';
+import type {
+  ModelTelemetry,
+  MorningBriefingPayload,
+  RestockOrderGroup,
+  VoiceCommandResponse,
+} from '@torus/shared';
 import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
 import { useShop, type ChatMessage } from '@/components/ShopProvider';
 import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
+import { useLocalUserName, useTimeGreeting } from '@/lib/user-prefs';
 import {
   formatDurationClock,
   useGlobalVoiceShortcut,
   useVoicePrefs,
 } from '@/lib/voice-prefs';
+
+function ModelTelemetryInfoBadge({
+  telemetry,
+  providerFallback,
+}: {
+  telemetry?: ModelTelemetry;
+  providerFallback?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const modelLabel = telemetry?.modelUsed || providerFallback || 'Torus Fast';
+  const didFailover = Boolean(telemetry?.didFailover);
+
+  return (
+    <div
+      className="relative inline-flex items-center"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Inspect AI model & failover info"
+        className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] transition-colors cursor-pointer ${
+          didFailover
+            ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
+            : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
+        }`}
+      >
+        <Info className="h-3 w-3" />
+        {didFailover && <span className="font-medium">Switched</span>}
+      </button>
+
+      {open && (
+        <div className="torus-keep-dark absolute left-0 top-6 z-30 w-72 rounded-xl border p-3 shadow-2xl text-[11px] space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-white">Model Used</span>
+            <span className="font-mono text-[10px] text-emerald-300 truncate max-w-[170px]">
+              {modelLabel}
+            </span>
+          </div>
+          {telemetry?.keySlot && (
+            <div className="flex items-center justify-between text-[10px] opacity-80">
+              <span>Key Pool Slot</span>
+              <span className="font-mono">{telemetry.keySlot}</span>
+            </div>
+          )}
+          {didFailover && telemetry?.failoverSummary && (
+            <div className="rounded-lg bg-amber-500/15 border border-amber-400/30 px-2.5 py-1.5 text-[10px] text-amber-200 leading-snug">
+              <strong>Auto-Failover:</strong> {telemetry.failoverSummary}
+            </div>
+          )}
+          {telemetry?.attempts && telemetry.attempts.length > 0 && (
+            <div className="space-y-1 pt-1 border-t border-white/15">
+              <div className="text-[9px] uppercase tracking-wider opacity-65">Attempt Trace</div>
+              {telemetry.attempts.map((a, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-center justify-between gap-2 font-mono text-[10px]"
+                >
+                  <span className="truncate">
+                    <span className={a.status === 'ok' ? 'text-emerald-300' : 'text-rose-300'}>
+                      {a.status === 'ok' ? '✓' : '✕'}
+                    </span>{' '}
+                    {a.model}
+                  </span>
+                  <span className="shrink-0 opacity-75">
+                    {a.status === 'ok' ? `${a.latencyMs}ms` : a.reason || 'failed'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const SUGGESTION_PILLS = [
   {
@@ -578,24 +662,22 @@ export function TorusChatWorkspace() {
 
   type ModelOptionValue =
     | 'auto'
-    | 'or:openrouter/free'
-    | 'or:nvidia/nemotron-3.5-lightning:free'
-    | 'or:nvidia/nemotron-3-ultra-550b-a55b:free'
-    | 'or:google/gemma-4-31b-it:free'
     | 'gemini:gemini-3.8-flash'
-    | 'gemini:gemini-2.5-flash'
+    | 'or:nvidia/nemotron-3.5-lightning:free'
     | 'groq:llama-3.3-70b-versatile';
 
   const [input, setInput] = useState('');
   const [selectedModel, setSelectedModel] = useState<ModelOptionValue>('auto');
   const [listening, setListening] = useState(false);
+  const [userName] = useLocalUserName();
+  const greeting = useTimeGreeting(userName);
 
   useEffect(() => {
     const saved = loadStoredKeys();
-    if (saved.preferredProvider === 'openrouter' && saved.openrouterModel) {
-      setSelectedModel(`or:${saved.openrouterModel}` as ModelOptionValue);
-    } else if (saved.preferredProvider === 'gemini' && saved.geminiModel) {
-      setSelectedModel(`gemini:${saved.geminiModel}` as ModelOptionValue);
+    if (saved.preferredProvider === 'openrouter') {
+      setSelectedModel('or:nvidia/nemotron-3.5-lightning:free');
+    } else if (saved.preferredProvider === 'gemini') {
+      setSelectedModel('gemini:gemini-3.8-flash');
     } else if (saved.preferredProvider === 'groq') {
       setSelectedModel('groq:llama-3.3-70b-versatile');
     }
@@ -648,13 +730,6 @@ export function TorusChatWorkspace() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, busy]);
-
-  const greeting = useMemo(() => {
-    const h = new Date().getHours();
-    if (h < 12) return 'Good morning';
-    if (h < 17) return 'Good afternoon';
-    return 'Good evening';
-  }, []);
 
   const pulse = useMemo(() => {
     const skus = dashboard?.skus ?? [];
@@ -952,7 +1027,7 @@ export function TorusChatWorkspace() {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={`Message Torus or ${shortcutHint} to speak...`}
+            placeholder="Message Torus or tap mic to speak..."
             className="flex-1 bg-transparent py-2 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none min-w-0"
           />
 
@@ -962,9 +1037,9 @@ export function TorusChatWorkspace() {
             disabled={busy}
             title={`Speak (${shortcutHint})`}
             aria-label="Speak command"
-            className="relative flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-all cursor-pointer disabled:opacity-40"
+            className="relative flex h-10 sm:h-9 items-center gap-1.5 rounded-xl px-3 sm:px-2.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-all cursor-pointer disabled:opacity-40"
           >
-            <Mic className="h-4 w-4" />
+            <Mic className="h-4.5 w-4.5 sm:h-4 sm:w-4" />
             <kbd className="hidden md:inline rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
               {voicePrefs.shortcut.label}
             </kbd>
@@ -1026,45 +1101,21 @@ export function TorusChatWorkspace() {
               onChange={(e) => void handleModelChange(e.target.value as ModelOptionValue)}
               className="bg-transparent text-[11px] text-zinc-300 focus:outline-none cursor-pointer"
             >
-              <option value="auto" className="bg-[#121216]">
-                Auto
+              <option value="auto" className="bg-[#121216] text-zinc-100">
+                Auto (Smart Failover)
               </option>
-              <optgroup label="OpenRouter (Free MCP)" className="bg-[#121216] text-zinc-400">
-                <option value="or:openrouter/free" className="bg-[#121216] text-zinc-100">
-                  OpenRouter Free Auto
-                </option>
-                <option
-                  value="or:nvidia/nemotron-3.5-lightning:free"
-                  className="bg-[#121216] text-zinc-100"
-                >
-                  Nemotron 3.5 Lightning (Free)
-                </option>
-                <option
-                  value="or:nvidia/nemotron-3-ultra-550b-a55b:free"
-                  className="bg-[#121216] text-zinc-100"
-                >
-                  Nemotron 3 Ultra 550B (Free)
-                </option>
-                <option
-                  value="or:google/gemma-4-31b-it:free"
-                  className="bg-[#121216] text-zinc-100"
-                >
-                  Gemma 4 31B (Free)
-                </option>
-              </optgroup>
-              <optgroup label="Google Gemini" className="bg-[#121216] text-zinc-400">
-                <option value="gemini:gemini-3.8-flash" className="bg-[#121216] text-zinc-100">
-                  Gemini 3.8 Flash
-                </option>
-                <option value="gemini:gemini-2.5-flash" className="bg-[#121216] text-zinc-100">
-                  Gemini 2.5 Flash
-                </option>
-              </optgroup>
-              <optgroup label="Groq" className="bg-[#121216] text-zinc-400">
-                <option value="groq:llama-3.3-70b-versatile" className="bg-[#121216] text-zinc-100">
-                  Groq Llama 3.3 70B
-                </option>
-              </optgroup>
+              <option value="gemini:gemini-3.8-flash" className="bg-[#121216] text-zinc-100">
+                Gemini 3.8 Flash
+              </option>
+              <option
+                value="or:nvidia/nemotron-3.5-lightning:free"
+                className="bg-[#121216] text-zinc-100"
+              >
+                Nemotron 3.5 (OpenRouter)
+              </option>
+              <option value="groq:llama-3.3-70b-versatile" className="bg-[#121216] text-zinc-100">
+                Llama 3.3 70B (Groq)
+              </option>
             </select>
           </label>
           {hasConversation && (
@@ -1139,6 +1190,12 @@ export function TorusChatWorkspace() {
                         <span className="font-semibold text-zinc-300">Torus</span>
                         <span>·</span>
                         <span className="font-mono">{msg.timestamp}</span>
+                        {msg.response && (
+                          <ModelTelemetryInfoBadge
+                            telemetry={msg.response.modelTelemetry}
+                            providerFallback={msg.response.providerUsed}
+                          />
+                        )}
                         {msg.response?.traces && msg.response.traces.length > 0 && (
                           <button
                             type="button"

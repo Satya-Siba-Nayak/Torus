@@ -1,7 +1,24 @@
-import type { KhataCustomer, SkuRecord } from '@torus/shared';
+import type {
+  KhataCustomer,
+  ModelAttemptTrace,
+  ModelTelemetry,
+  RuntimeAiSettings,
+  SkuRecord,
+} from '@torus/shared';
+import {
+  formatHttpFailureReason,
+  getRotatedKeyOrder,
+  isAuthOrQuotaFailure,
+  isRetryableHttpStatus,
+  parseKeyPool,
+  sanitizeAttemptReason,
+} from './key-pool.js';
 
 export interface LlmPlannedAction {
   provider: string;
+  providerId?: string;
+  modelUsed?: string;
+  keySlot?: string;
   intent:
     | 'sale'
     | 'undo'
@@ -33,7 +50,35 @@ export interface LlmPlannedAction {
   amberNotes?: string[];
 }
 
-function buildSystemPrompt(skus: SkuRecord[], customers: KhataCustomer[]): string {
+export interface ProviderPlanOptions {
+  userName?: string;
+  attempts?: ModelAttemptTrace[];
+  singleKeyLabel?: string;
+  timeoutMs?: number;
+}
+
+export const GEMINI_FREE_TOOL_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+] as const;
+
+export const OPENROUTER_FREE_TOOL_MODELS = [
+  'openrouter/free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'google/gemma-4-31b-it:free',
+] as const;
+
+export const GROQ_TOOL_MODELS = ['llama-3.3-70b-versatile'] as const;
+
+export const SARVAM_LLM_MODELS = ['sarvam-105b', 'sarvam-105b-conversations'] as const;
+
+export function buildSystemPrompt(
+  skus: SkuRecord[],
+  customers: KhataCustomer[],
+  userName?: string
+): string {
   const skuList = skus
     .map(
       (s) =>
@@ -44,17 +89,22 @@ function buildSystemPrompt(skus: SkuRecord[], customers: KhataCustomer[]): strin
     .map((c) => `#${c.id} ${c.name} (due: ₹${c.khata_balance})`)
     .join(', ');
 
-  return `You are Torus, an AI retail assistant for store owners.
-Understand natural English, Hindi, or Hinglish voice/text messages.
-ALWAYS use the appropriate tool whenever the user wants to mutate or query store data:
+  const cleanUser = (userName || '').trim();
+  const userInstruction = cleanUser
+    ? `You are speaking with ${cleanUser}. Address ${cleanUser} warmly by name when natural, without being overly verbose.\n`
+    : '';
+
+  return `You are Torus, a multilingual AI retail operations assistant for store owners.
+Understand and reply naturally in ANY language the user speaks or types — English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam, Punjabi, Hinglish, or mixed-script speech. Match the user's language naturally and never restrict responses to Hinglish.
+${userInstruction}ALWAYS use the appropriate tool whenever the user wants to mutate or query store data:
 - add/create/register a new customer (create_customer — ALWAYS call this tool when the user asks to add a customer; never just reply in text!)
-- record a sale (execute_sale — handle mid-sentence corrections, Indian units paav/darjan/patta/peti, fresh-batch overrides like "aaj wala")
+- record a sale (execute_sale — handle mid-sentence corrections, Indian pack/weight units like paav/darjan/patta/peti, fresh-batch overrides like "today's batch" / "aaj wala")
 - undo last entry (undo_last_entry)
-- get morning/daily briefing (run_morning_briefing)
+- get daily/morning briefing (run_morning_briefing)
 - generate supplier restock orders (generate_whatsapp_restock)
-- record a customer payment (record_khata_payment)
+- record a customer credit repayment (record_khata_payment)
 - check stock of a product, customer balances, OR what a specific customer bought/ordered/owes (query_store_data with query_kind='sku_lookup' | 'khata_lookup' | 'customer_history')
-If the user asks a general question that doesn't require mutating data, answer concisely and helpfully using the store data below.
+If the user asks a general question that doesn't require mutating data, answer concisely and helpfully in their language using the store data below.
 Store SKUs:
 ${skuList}
 Customers: ${custList}`;
@@ -64,7 +114,7 @@ const TOOL_DECLARATIONS = [
   {
     name: 'execute_sale',
     description:
-      'Deduct inventory (FEFO or newest-batch override) and create a cash/UPI/Khata bill.',
+      'Deduct inventory (FEFO or newest-batch override) and create a cash, UPI, or credit ledger bill.',
     parameters: {
       type: 'object',
       properties: {
@@ -91,12 +141,12 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'undo_last_entry',
-    description: 'Roll back the most recent bill or Khata entry.',
+    description: 'Roll back the most recent bill or customer credit ledger entry.',
     parameters: { type: 'object', properties: {} },
   },
   {
     name: 'run_morning_briefing',
-    description: 'Run Morning Galla Briefing ("Aaj kya dhyan rakhna hai?").',
+    description: 'Run the Daily Store Briefing summarizing expiring batches, low stock, and receivables.',
     parameters: { type: 'object', properties: {} },
   },
   {
@@ -106,7 +156,7 @@ const TOOL_DECLARATIONS = [
   },
   {
     name: 'record_khata_payment',
-    description: 'Record a Khata udhaar repayment from a customer.',
+    description: 'Record a credit ledger repayment from a customer.',
     parameters: {
       type: 'object',
       properties: {
@@ -119,7 +169,7 @@ const TOOL_DECLARATIONS = [
   {
     name: 'create_customer',
     description:
-      'Add a new customer to the store CRM / Khata customer list with name and optional phone, email, address, GSTIN, credit limit, or opening balance.',
+      'Add a new customer to the store CRM / credit ledger customer list with name and optional phone, email, address, GSTIN, credit limit, or opening balance.',
     parameters: {
       type: 'object',
       properties: {
@@ -152,14 +202,21 @@ const TOOL_DECLARATIONS = [
 function mapToolCallToPlan(
   name: string,
   args: Record<string, unknown>,
-  provider: string
+  meta: { provider: string; providerId: string; modelUsed: string; keySlot: string }
 ): LlmPlannedAction | null {
-  if (name === 'undo_last_entry') return { provider, intent: 'undo' };
-  if (name === 'run_morning_briefing') return { provider, intent: 'briefing' };
-  if (name === 'generate_whatsapp_restock') return { provider, intent: 'restock' };
+  const base = {
+    provider: meta.provider,
+    providerId: meta.providerId,
+    modelUsed: meta.modelUsed,
+    keySlot: meta.keySlot,
+  };
+
+  if (name === 'undo_last_entry') return { ...base, intent: 'undo' };
+  if (name === 'run_morning_briefing') return { ...base, intent: 'briefing' };
+  if (name === 'generate_whatsapp_restock') return { ...base, intent: 'restock' };
   if (name === 'create_customer') {
     return {
-      provider,
+      ...base,
       intent: 'create_customer',
       customerName: String(args.name || '').trim(),
       customerPhone: args.phone ? String(args.phone).trim() : undefined,
@@ -174,7 +231,7 @@ function mapToolCallToPlan(
   }
   if (name === 'query_store_data') {
     return {
-      provider,
+      ...base,
       intent: 'query',
       queryKind:
         (args.query_kind as 'sku_lookup' | 'khata_lookup' | 'customer_history') || 'sku_lookup',
@@ -183,7 +240,7 @@ function mapToolCallToPlan(
   }
   if (name === 'record_khata_payment') {
     return {
-      provider,
+      ...base,
       intent: 'khata_payment',
       customerName: String(args.customer_name || ''),
       paymentAmount: Number(args.amount || 0),
@@ -191,7 +248,7 @@ function mapToolCallToPlan(
   }
   if (name === 'execute_sale') {
     return {
-      provider,
+      ...base,
       intent: 'sale',
       paymentMode: (args.payment_mode as 'sale_cash' | 'sale_upi' | 'sale_khata') || 'sale_cash',
       customerName: args.customer_name ? String(args.customer_name) : null,
@@ -210,232 +267,602 @@ function mapToolCallToPlan(
   return null;
 }
 
+function recordAttempt(
+  attempts: ModelAttemptTrace[] | undefined,
+  entry: ModelAttemptTrace
+): void {
+  if (attempts) {
+    attempts.push(entry);
+  }
+}
+
 export async function planWithGemini(
   transcript: string,
   skus: SkuRecord[],
   customers: KhataCustomer[],
-  apiKey: string,
-  model = 'gemini-3.8-flash'
+  apiKeyOrKeys: string | string[],
+  model: string = GEMINI_FREE_TOOL_MODELS[0],
+  options?: ProviderPlanOptions
 ): Promise<LlmPlannedAction | null> {
-  const candidates = Array.from(
-    new Set([model, 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))
-  );
+  const rotatedKeys = getRotatedKeyOrder(parseKeyPool(apiKeyOrKeys), {
+    singleLabel: options?.singleKeyLabel,
+  });
+  if (rotatedKeys.length === 0) return null;
 
+  const candidates = Array.from(new Set([model, ...GEMINI_FREE_TOOL_MODELS].filter(Boolean)));
+  const timeoutMs = options?.timeoutMs ?? 8000;
+  const systemPrompt = buildSystemPrompt(skus, customers, options?.userName);
+  const deadKeys = new Set<string>();
   let lastErr: Error | null = null;
 
   for (const candidateModel of candidates) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 8000);
+    for (const { key, slotLabel } of rotatedKeys) {
+      if (deadKeys.has(key)) continue;
 
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: buildSystemPrompt(skus, customers) }] },
-          contents: [{ role: 'user', parts: [{ text: transcript }] }],
-          tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
-          toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
-          generationConfig: { temperature: 0.1 },
-        }),
-      });
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent?key=${encodeURIComponent(key)}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const startedAt = performance.now();
 
-      if (!res.ok) {
-        lastErr = new Error(`Gemini (${candidateModel}) HTTP ${res.status}`);
-        // Retry next stable Flash model on 404/429/503/500
-        if ([404, 429, 500, 502, 503, 504].includes(res.status)) {
-          continue;
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: transcript }] }],
+            tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+            toolConfig: { functionCallingConfig: { mode: 'AUTO' } },
+            generationConfig: { temperature: 0.1 },
+          }),
+        });
+
+        const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+
+        if (!res.ok) {
+          const reason = formatHttpFailureReason(res.status);
+          lastErr = new Error(`Gemini (${candidateModel}) ${reason}`);
+          recordAttempt(options?.attempts, {
+            provider: 'gemini',
+            model: candidateModel,
+            keySlot: slotLabel,
+            status: 'failed',
+            reason,
+            latencyMs,
+          });
+
+          if (res.status === 404) {
+            break;
+          }
+          if (isAuthOrQuotaFailure(res.status)) {
+            deadKeys.add(key);
+            continue;
+          }
+          if (isRetryableHttpStatus(res.status)) {
+            continue;
+          }
+          throw lastErr;
         }
-        throw lastErr;
-      }
 
-      const json = (await res.json()) as {
-        candidates?: Array<{
-          content?: {
-            parts?: Array<{
-              text?: string;
-              functionCall?: { name: string; args?: Record<string, unknown> };
-            }>;
+        const json = (await res.json()) as {
+          candidates?: Array<{
+            content?: {
+              parts?: Array<{
+                text?: string;
+                functionCall?: { name: string; args?: Record<string, unknown> };
+              }>;
+            };
+          }>;
+        };
+        const parts = json.candidates?.[0]?.content?.parts ?? [];
+        const fnCall = parts.find((p) => p.functionCall)?.functionCall;
+        if (fnCall) {
+          const plan = mapToolCallToPlan(fnCall.name, fnCall.args ?? {}, {
+            provider: `gemini:${candidateModel}`,
+            providerId: 'gemini',
+            modelUsed: candidateModel,
+            keySlot: slotLabel,
+          });
+          if (plan) {
+            recordAttempt(options?.attempts, {
+              provider: 'gemini',
+              model: candidateModel,
+              keySlot: slotLabel,
+              status: 'ok',
+              latencyMs,
+            });
+            return plan;
+          }
+        }
+
+        const textReply = parts
+          .map((p) => p.text || '')
+          .join(' ')
+          .trim();
+        if (textReply) {
+          recordAttempt(options?.attempts, {
+            provider: 'gemini',
+            model: candidateModel,
+            keySlot: slotLabel,
+            status: 'ok',
+            latencyMs,
+          });
+          return {
+            provider: `gemini:${candidateModel}`,
+            providerId: 'gemini',
+            modelUsed: candidateModel,
+            keySlot: slotLabel,
+            intent: 'chat',
+            directReply: textReply,
           };
-        }>;
-      };
-      const parts = json.candidates?.[0]?.content?.parts ?? [];
-      const fnCall = parts.find((p) => p.functionCall)?.functionCall;
-      if (fnCall) {
-        return mapToolCallToPlan(fnCall.name, fnCall.args ?? {}, `gemini:${candidateModel}`);
+        }
+
+        recordAttempt(options?.attempts, {
+          provider: 'gemini',
+          model: candidateModel,
+          keySlot: slotLabel,
+          status: 'failed',
+          reason: 'Empty model response',
+          latencyMs,
+        });
+        lastErr = new Error(`Gemini (${candidateModel}) returned an empty response`);
+      } catch (err) {
+        const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+        const reason = sanitizeAttemptReason(err, timeoutMs);
+        lastErr = new Error(`Gemini (${candidateModel}) ${reason}`);
+        recordAttempt(options?.attempts, {
+          provider: 'gemini',
+          model: candidateModel,
+          keySlot: slotLabel,
+          status: 'failed',
+          reason,
+          latencyMs,
+        });
+        continue;
+      } finally {
+        clearTimeout(timer);
       }
-      const textReply = parts
-        .map((p) => p.text || '')
-        .join(' ')
-        .trim();
-      if (textReply) {
-        return { provider: `gemini:${candidateModel}`, intent: 'chat', directReply: textReply };
-      }
-      return null;
-    } catch (err) {
-      lastErr = err instanceof Error ? err : new Error(String(err));
-      continue;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
   if (lastErr) throw lastErr;
   return null;
+}
+
+interface OpenAiCompatibleConfig {
+  providerId: 'openrouter' | 'groq' | 'sarvam';
+  providerLabel: string;
+  endpoint: string;
+  candidates: string[];
+  buildHeaders: (key: string) => Record<string, string>;
+  defaultTimeoutMs: number;
+  allowBadRequestModelFallback: boolean;
+}
+
+async function planWithOpenAiCompatiblePool(
+  config: OpenAiCompatibleConfig,
+  transcript: string,
+  skus: SkuRecord[],
+  customers: KhataCustomer[],
+  apiKeyOrKeys: string | string[],
+  options?: ProviderPlanOptions
+): Promise<LlmPlannedAction | null> {
+  const rotatedKeys = getRotatedKeyOrder(parseKeyPool(apiKeyOrKeys), {
+    singleLabel: options?.singleKeyLabel,
+  });
+  if (rotatedKeys.length === 0) return null;
+
+  const timeoutMs = options?.timeoutMs ?? config.defaultTimeoutMs;
+  const systemPrompt = buildSystemPrompt(skus, customers, options?.userName);
+  const tools = TOOL_DECLARATIONS.map((t) => ({ type: 'function', function: t }));
+  const deadKeys = new Set<string>();
+  let lastErr: Error | null = null;
+
+  for (const candidateModel of config.candidates) {
+    for (const { key, slotLabel } of rotatedKeys) {
+      if (deadKeys.has(key)) continue;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const startedAt = performance.now();
+
+      try {
+        const res = await fetch(config.endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...config.buildHeaders(key),
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: candidateModel,
+            temperature: 0.1,
+            tool_choice: 'auto',
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: transcript },
+            ],
+            tools,
+          }),
+        });
+
+        const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+
+        if (!res.ok) {
+          const reason = formatHttpFailureReason(res.status);
+          lastErr = new Error(`${config.providerLabel} (${candidateModel}) ${reason}`);
+          recordAttempt(options?.attempts, {
+            provider: config.providerId,
+            model: candidateModel,
+            keySlot: slotLabel,
+            status: 'failed',
+            reason,
+            latencyMs,
+          });
+
+          if (res.status === 404 || (config.allowBadRequestModelFallback && res.status === 400)) {
+            break;
+          }
+          if (isAuthOrQuotaFailure(res.status)) {
+            deadKeys.add(key);
+            continue;
+          }
+          if (isRetryableHttpStatus(res.status)) {
+            continue;
+          }
+          throw lastErr;
+        }
+
+        const json = (await res.json()) as {
+          model?: string;
+          choices?: Array<{
+            message?: {
+              content?: string | null;
+              tool_calls?: Array<{ function?: { name: string; arguments: string } }>;
+            };
+          }>;
+        };
+
+        const msg = json.choices?.[0]?.message;
+        const call = msg?.tool_calls?.[0]?.function;
+        const actualModel = json.model || candidateModel;
+
+        if (call) {
+          let args: Record<string, unknown> = {};
+          try {
+            args = JSON.parse(call.arguments || '{}');
+          } catch {
+            args = {};
+          }
+          const plan = mapToolCallToPlan(call.name, args, {
+            provider: `${config.providerId}:${actualModel}`,
+            providerId: config.providerId,
+            modelUsed: actualModel,
+            keySlot: slotLabel,
+          });
+          if (plan) {
+            recordAttempt(options?.attempts, {
+              provider: config.providerId,
+              model: actualModel,
+              keySlot: slotLabel,
+              status: 'ok',
+              latencyMs,
+            });
+            return plan;
+          }
+        }
+
+        if (msg?.content && msg.content.trim()) {
+          recordAttempt(options?.attempts, {
+            provider: config.providerId,
+            model: actualModel,
+            keySlot: slotLabel,
+            status: 'ok',
+            latencyMs,
+          });
+          return {
+            provider: `${config.providerId}:${actualModel}`,
+            providerId: config.providerId,
+            modelUsed: actualModel,
+            keySlot: slotLabel,
+            intent: 'chat',
+            directReply: msg.content.trim(),
+          };
+        }
+
+        recordAttempt(options?.attempts, {
+          provider: config.providerId,
+          model: candidateModel,
+          keySlot: slotLabel,
+          status: 'failed',
+          reason: 'Empty model response',
+          latencyMs,
+        });
+        lastErr = new Error(`${config.providerLabel} (${candidateModel}) returned an empty response`);
+      } catch (err) {
+        const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+        const reason = sanitizeAttemptReason(err, timeoutMs);
+        lastErr = new Error(`${config.providerLabel} (${candidateModel}) ${reason}`);
+        recordAttempt(options?.attempts, {
+          provider: config.providerId,
+          model: candidateModel,
+          keySlot: slotLabel,
+          status: 'failed',
+          reason,
+          latencyMs,
+        });
+        continue;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+  }
+
+  if (lastErr) throw lastErr;
+  return null;
+}
+
+export async function planWithOpenRouter(
+  transcript: string,
+  skus: SkuRecord[],
+  customers: KhataCustomer[],
+  apiKeyOrKeys: string | string[],
+  model: string = OPENROUTER_FREE_TOOL_MODELS[0],
+  options?: ProviderPlanOptions
+): Promise<LlmPlannedAction | null> {
+  const candidates = Array.from(new Set([model, ...OPENROUTER_FREE_TOOL_MODELS].filter(Boolean)));
+  return planWithOpenAiCompatiblePool(
+    {
+      providerId: 'openrouter',
+      providerLabel: 'OpenRouter',
+      endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+      candidates,
+      buildHeaders: (key) => ({
+        Authorization: `Bearer ${key}`,
+        'HTTP-Referer': 'https://torus.workers.dev',
+        'X-Title': 'Torus',
+      }),
+      defaultTimeoutMs: 10000,
+      allowBadRequestModelFallback: true,
+    },
+    transcript,
+    skus,
+    customers,
+    apiKeyOrKeys,
+    options
+  );
 }
 
 export async function planWithGroq(
   transcript: string,
   skus: SkuRecord[],
   customers: KhataCustomer[],
-  apiKey: string,
-  model = 'llama-3.3-70b-versatile'
+  apiKeyOrKeys: string | string[],
+  model: string = GROQ_TOOL_MODELS[0],
+  options?: ProviderPlanOptions
 ): Promise<LlmPlannedAction | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        tool_choice: 'required',
-        messages: [
-          { role: 'system', content: buildSystemPrompt(skus, customers) },
-          { role: 'user', content: transcript },
-        ],
-        tools: TOOL_DECLARATIONS.map((t) => ({
-          type: 'function',
-          function: t,
-        })),
+  const candidates = Array.from(new Set([model, ...GROQ_TOOL_MODELS].filter(Boolean)));
+  return planWithOpenAiCompatiblePool(
+    {
+      providerId: 'groq',
+      providerLabel: 'Groq',
+      endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+      candidates,
+      buildHeaders: (key) => ({
+        Authorization: `Bearer ${key}`,
       }),
-    });
-
-    if (!res.ok) {
-      throw new Error(`Groq API HTTP ${res.status}`);
-    }
-
-    const json = (await res.json()) as {
-      choices?: Array<{
-        message?: {
-          tool_calls?: Array<{ function?: { name: string; arguments: string } }>;
-        };
-      }>;
-    };
-    const call = json.choices?.[0]?.message?.tool_calls?.[0]?.function;
-    if (!call) return null;
-    let args: Record<string, unknown> = {};
-    try {
-      args = JSON.parse(call.arguments || '{}');
-    } catch {
-      args = {};
-    }
-    return mapToolCallToPlan(call.name, args, `groq:${model}`);
-  } finally {
-    clearTimeout(timer);
-  }
+      defaultTimeoutMs: 8000,
+      allowBadRequestModelFallback: false,
+    },
+    transcript,
+    skus,
+    customers,
+    apiKeyOrKeys,
+    options
+  );
 }
 
-export const OPENROUTER_FREE_TOOL_MODELS = [
-  'openrouter/free',
-  'nvidia/nemotron-3.5-lightning:free',
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'google/gemma-4-31b-it:free',
-] as const;
-
-export async function planWithOpenRouter(
+/**
+ * Worst-case paid fallback: Sarvam 105B OpenAI-compatible chat completions with tool calling.
+ * Only called after Gemini, OpenRouter, and Groq have all failed or are unconfigured.
+ */
+export async function planWithSarvam105B(
   transcript: string,
   skus: SkuRecord[],
   customers: KhataCustomer[],
-  apiKey: string,
-  model = 'openrouter/free'
+  apiKeyOrKeys: string | string[],
+  model: string = SARVAM_LLM_MODELS[0],
+  options?: ProviderPlanOptions
 ): Promise<LlmPlannedAction | null> {
-  const candidates = Array.from(
-    new Set([model, ...OPENROUTER_FREE_TOOL_MODELS].filter(Boolean))
+  const candidates = Array.from(new Set([model, ...SARVAM_LLM_MODELS].filter(Boolean)));
+  return planWithOpenAiCompatiblePool(
+    {
+      providerId: 'sarvam',
+      providerLabel: 'Sarvam 105B',
+      endpoint: 'https://api.sarvam.ai/v1/chat/completions',
+      candidates,
+      buildHeaders: (key) => ({
+        'api-subscription-key': key,
+      }),
+      defaultTimeoutMs: 10000,
+      allowBadRequestModelFallback: true,
+    },
+    transcript,
+    skus,
+    customers,
+    apiKeyOrKeys,
+    options
   );
+}
 
-  let lastErr: Error | null = null;
+export interface OrchestrateLlmInput {
+  transcript: string;
+  skus: SkuRecord[];
+  customers: KhataCustomer[];
+  geminiKeys: string[];
+  openrouterKeys: string[];
+  groqKeys: string[];
+  sarvamKeys: string[];
+  geminiKeySource?: 'header' | 'server';
+  openrouterKeySource?: 'header' | 'server';
+  groqKeySource?: 'header' | 'server';
+  sarvamKeySource?: 'header' | 'server';
+  geminiModel?: string;
+  openrouterModel?: string;
+  groqModel?: string;
+  preferredProvider?: RuntimeAiSettings['preferredProvider'];
+  userName?: string;
+}
 
-  for (const candidateModel of candidates) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
-    try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          'HTTP-Referer': 'https://torus.workers.dev',
-          'X-Title': 'Torus',
-        },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: candidateModel,
-          temperature: 0.1,
-          tool_choice: 'auto',
-          messages: [
-            { role: 'system', content: buildSystemPrompt(skus, customers) },
-            { role: 'user', content: transcript },
-          ],
-          tools: TOOL_DECLARATIONS.map((t) => ({
-            type: 'function',
-            function: t,
-          })),
-        }),
-      });
+export async function orchestrateLlmPlan(
+  input: OrchestrateLlmInput
+): Promise<{ plan: LlmPlannedAction | null; attempts: ModelAttemptTrace[] }> {
+  const attempts: ModelAttemptTrace[] = [];
 
-      if (!res.ok) {
-        lastErr = new Error(`OpenRouter (${candidateModel}) HTTP ${res.status}`);
-        if ([400, 404, 429, 500, 502, 503, 504].includes(res.status)) {
-          continue;
-        }
-        throw lastErr;
+  const providerOrder: Array<'gemini' | 'openrouter' | 'groq' | 'sarvam'> =
+    input.preferredProvider === 'openrouter'
+      ? ['openrouter', 'gemini', 'groq', 'sarvam']
+      : input.preferredProvider === 'groq'
+        ? ['groq', 'gemini', 'openrouter', 'sarvam']
+        : input.preferredProvider === 'sarvam'
+          ? ['sarvam', 'gemini', 'openrouter', 'groq']
+          : ['gemini', 'openrouter', 'groq', 'sarvam'];
+
+  const labelFor = (source?: 'header' | 'server') =>
+    source === 'header' ? 'Custom Key' : 'Server Key';
+
+  for (const provider of providerOrder) {
+    if (provider === 'gemini' && input.geminiKeys.length > 0) {
+      try {
+        const plan = await planWithGemini(
+          input.transcript,
+          input.skus,
+          input.customers,
+          input.geminiKeys,
+          input.geminiModel || GEMINI_FREE_TOOL_MODELS[0],
+          {
+            userName: input.userName,
+            attempts,
+            singleKeyLabel: labelFor(input.geminiKeySource),
+          }
+        );
+        if (plan) return { plan, attempts };
+      } catch {
+        // Proceed to next provider
       }
-
-      const json = (await res.json()) as {
-        model?: string;
-        choices?: Array<{
-          message?: {
-            content?: string | null;
-            tool_calls?: Array<{ function?: { name: string; arguments: string } }>;
-          };
-        }>;
-      };
-      const msg = json.choices?.[0]?.message;
-      const call = msg?.tool_calls?.[0]?.function;
-      const actualModel = json.model || candidateModel;
-      if (call) {
-        let args: Record<string, unknown> = {};
-        try {
-          args = JSON.parse(call.arguments || '{}');
-        } catch {
-          args = {};
-        }
-        return mapToolCallToPlan(call.name, args, `openrouter:${actualModel}`);
+    } else if (provider === 'openrouter' && input.openrouterKeys.length > 0) {
+      try {
+        const plan = await planWithOpenRouter(
+          input.transcript,
+          input.skus,
+          input.customers,
+          input.openrouterKeys,
+          input.openrouterModel || OPENROUTER_FREE_TOOL_MODELS[0],
+          {
+            userName: input.userName,
+            attempts,
+            singleKeyLabel: labelFor(input.openrouterKeySource),
+          }
+        );
+        if (plan) return { plan, attempts };
+      } catch {
+        // Proceed to next provider
       }
-      if (msg?.content && msg.content.trim()) {
-        return {
-          provider: `openrouter:${actualModel}`,
-          intent: 'chat',
-          directReply: msg.content.trim(),
-        };
+    } else if (provider === 'groq' && input.groqKeys.length > 0) {
+      try {
+        const plan = await planWithGroq(
+          input.transcript,
+          input.skus,
+          input.customers,
+          input.groqKeys,
+          input.groqModel || GROQ_TOOL_MODELS[0],
+          {
+            userName: input.userName,
+            attempts,
+            singleKeyLabel: labelFor(input.groqKeySource),
+          }
+        );
+        if (plan) return { plan, attempts };
+      } catch {
+        // Proceed to next provider
       }
-      continue;
-    } catch (err) {
-      lastErr = err instanceof Error ? err : new Error(String(err));
-      continue;
-    } finally {
-      clearTimeout(timer);
+    } else if (provider === 'sarvam' && input.sarvamKeys.length > 0) {
+      try {
+        const plan = await planWithSarvam105B(
+          input.transcript,
+          input.skus,
+          input.customers,
+          input.sarvamKeys,
+          SARVAM_LLM_MODELS[0],
+          {
+            userName: input.userName,
+            attempts,
+            singleKeyLabel: labelFor(input.sarvamKeySource),
+          }
+        );
+        if (plan) return { plan, attempts };
+      } catch {
+        // Fall through to built-in deterministic engine
+      }
     }
   }
 
-  if (lastErr) throw lastErr;
-  return null;
+  return { plan: null, attempts };
+}
+
+export function buildModelTelemetry(
+  plan: LlmPlannedAction | null,
+  attempts: ModelAttemptTrace[],
+  fallbackLatencyMs = 1
+): ModelTelemetry {
+  if (plan) {
+    const failedAttempts = attempts.filter((a) => a.status === 'failed');
+    const didFailover = failedAttempts.length > 0;
+    const providerUsed = plan.providerId || plan.provider.split(':')[0] || 'unknown';
+    const modelUsed =
+      plan.modelUsed || plan.provider.split(':').slice(1).join(':') || plan.provider;
+    const keySlot = plan.keySlot;
+
+    let failoverSummary: string | null = null;
+    if (didFailover) {
+      const firstFail = failedAttempts[0];
+      failoverSummary = `Failed over after ${failedAttempts.length} attempt${
+        failedAttempts.length > 1 ? 's' : ''
+      } (${firstFail.provider}/${firstFail.model}${
+        firstFail.keySlot ? ` ${firstFail.keySlot}` : ''
+      }: ${firstFail.reason || 'failed'}) → ${providerUsed}/${modelUsed}${
+        keySlot ? ` (${keySlot})` : ''
+      }`;
+    }
+
+    return {
+      providerUsed,
+      modelUsed,
+      keySlot,
+      didFailover,
+      failoverSummary,
+      attempts,
+    };
+  }
+
+  const finalAttempts: ModelAttemptTrace[] = [
+    ...attempts,
+    {
+      provider: 'torus-fast',
+      model: 'deterministic-parser',
+      status: 'ok',
+      latencyMs: Math.max(1, Math.round(fallbackLatencyMs)),
+    },
+  ];
+  const didFailover = attempts.length > 0;
+  return {
+    providerUsed: 'torus-fast',
+    modelUsed: 'deterministic-parser',
+    didFailover,
+    failoverSummary: didFailover
+      ? `All ${attempts.length} live AI attempt${attempts.length > 1 ? 's' : ''} failed — fell back to Torus Fast built-in engine`
+      : null,
+    attempts: finalAttempts,
+  };
 }

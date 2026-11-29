@@ -1,0 +1,440 @@
+import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
+import {
+  resolveGstForProduct,
+  roundMoney,
+  type CrmDeal,
+  type KhataCustomer,
+  type McpServerName,
+  type RuntimeAiSettings,
+  type ShopProfile,
+  type SkuRecord,
+  type StockMoveRecord,
+  type Supplier,
+  type SystemTopologySnapshot,
+  type TransactionRecord,
+} from '@torus/shared';
+import { BUNDLED_SAMPLE_BILLS } from '../ai/bill-ocr.js';
+import { clearTraceHistory, getTraceHistory, subscribeTrace } from '../trace-bus.js';
+import {
+  computeAiStatus,
+  loadShopProfile,
+  mapInvoiceRow,
+  mapSalesOrderRow,
+  type AppBindings,
+  type AppRouteContext,
+} from './context.js';
+
+export function createSystemRoutes(ctx: AppRouteContext) {
+  const router = new Hono<{ Bindings: AppBindings }>();
+
+  router.get('/api/health', async (c) => {
+    const db = await ctx.getDb(c);
+    return c.json({
+      status: 'ok',
+      runtime: db.dialect === 'd1' ? 'cloudflare_workers_d1' : 'docker_node_sqlite_wal',
+      ai: ctx.getAiStatus(c),
+      mcpEndpoints: {
+        inventory: '/mcp/inventory',
+        billing: '/mcp/billing',
+        restock: '/mcp/restock',
+      },
+    });
+  });
+
+  router.get('/api/settings', (c) => {
+    const settings = ctx.getSettings(c);
+    return c.json({
+      ai: computeAiStatus(settings),
+      geminiModel: settings.geminiModel,
+      groqModel: settings.groqModel,
+      openrouterModel: settings.openrouterModel,
+      preferredProvider: settings.preferredProvider,
+    });
+  });
+
+  router.post('/api/settings', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as RuntimeAiSettings;
+    ctx.updateRuntimeOverrides(body);
+    return c.json({ ok: true, ai: ctx.getAiStatus(c) });
+  });
+
+  router.get('/api/shop-profile', async (c) => {
+    const db = await ctx.getDb(c);
+    const profile = await loadShopProfile(db);
+    return c.json({ ok: true, shopProfile: profile });
+  });
+
+  router.post('/api/shop-profile', async (c) => {
+    const db = await ctx.getDb(c);
+    const body = (await c.req.json().catch(() => ({}))) as Partial<ShopProfile>;
+    const shopName = String(body.shopName || 'Torus Retail Mart').trim() || 'Torus Retail Mart';
+    const gstin = String(body.gstin || '').trim().toUpperCase();
+    const address = String(body.address || '').trim();
+    const phone = String(body.phone || '').trim();
+    const email = String(body.email || '').trim();
+    const stateName = String(body.stateName || 'Maharashtra (27)').trim();
+
+    await db.run(
+      `INSERT INTO shop_profile (id, shop_name, gstin, address, phone, email, state_name, updated_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(id) DO UPDATE SET
+         shop_name = excluded.shop_name,
+         gstin = excluded.gstin,
+         address = excluded.address,
+         phone = excluded.phone,
+         email = excluded.email,
+         state_name = excluded.state_name,
+         updated_at = datetime('now')`,
+      [shopName, gstin, address, phone, email, stateName]
+    );
+
+    const shopProfile: ShopProfile = { shopName, gstin, address, phone, email, stateName };
+    return c.json({ ok: true, shopProfile });
+  });
+
+  router.get('/api/trace/history', (c) => {
+    return c.json({ traces: getTraceHistory(60) });
+  });
+
+  router.get('/api/trace/stream', (c) => {
+    return streamSSE(c, async (stream) => {
+      await stream.writeSSE({
+        event: 'init',
+        data: JSON.stringify(getTraceHistory(40)),
+      });
+
+      const unsubscribe = subscribeTrace((evt) => {
+        void stream.writeSSE({
+          event: 'trace',
+          data: JSON.stringify(evt),
+        });
+      });
+
+      let active = true;
+      stream.onAbort(() => {
+        active = false;
+        unsubscribe();
+      });
+
+      while (active) {
+        await stream.sleep(20000);
+        if (!active) break;
+        await stream.writeSSE({
+          event: 'ping',
+          data: JSON.stringify({ ts: Date.now() }),
+        });
+      }
+      unsubscribe();
+    });
+  });
+
+  router.get('/api/dashboard', async (c) => {
+    const db = await ctx.getDb(c);
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const silent = c.req.query('trace') === '1';
+
+    if (silent) {
+      const traceId = `dash_${Date.now()}`;
+      const [inv, khata, tx, sup] = await Promise.all([
+        mcp.callTool<{ skus: SkuRecord[] }>('inventory_mcp', 'list_inventory', {}, { traceId, mode: aiStatus.mode }),
+        mcp.callTool<{ customers: KhataCustomer[]; total_outstanding: number }>(
+          'billing_khata_mcp',
+          'get_khata_ledger',
+          {},
+          { traceId, mode: aiStatus.mode }
+        ),
+        mcp.callTool<{ transactions: TransactionRecord[] }>(
+          'billing_khata_mcp',
+          'list_recent_transactions',
+          { limit: 20 },
+          { traceId, mode: aiStatus.mode }
+        ),
+        mcp.callTool<{ suppliers: Supplier[] }>('restock_mcp', 'list_suppliers', {}, { traceId, mode: aiStatus.mode }),
+      ]);
+      return c.json({
+        ai: aiStatus,
+        skus: inv.data.skus,
+        customers: khata.data.customers,
+        totalKhataOutstanding: khata.data.total_outstanding,
+        transactions: tx.data.transactions,
+        suppliers: sup.data.suppliers,
+        sampleBills: BUNDLED_SAMPLE_BILLS,
+        traces: getTraceHistory(40),
+      });
+    }
+
+    const rawSkus = await db.all<Record<string, unknown>>(`
+      SELECT s.*, sup.name AS supplier_name
+      FROM skus s
+      LEFT JOIN suppliers sup ON sup.id = s.supplier_id
+      ORDER BY s.id ASC
+    `);
+    const rawBatches = await db.all<Record<string, unknown>>(`
+      SELECT * FROM inventory_batches
+      WHERE qty_remaining > 0
+      ORDER BY expiry_date ASC, received_at ASC, id ASC
+    `);
+    const rawCustomers = await db.all<Record<string, unknown>>(
+      'SELECT * FROM khata_customers ORDER BY khata_balance DESC, id ASC'
+    );
+    const rawTx = await db.all<Record<string, unknown>>(`
+      SELECT t.*, c.name AS customer_name
+      FROM transactions t
+      LEFT JOIN khata_customers c ON c.id = t.customer_id
+      ORDER BY t.id DESC
+      LIMIT 20
+    `);
+    const suppliers = await db.all<Supplier>('SELECT * FROM suppliers ORDER BY id ASC');
+
+    const today = new Date();
+    const todayMidnight = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    const batchMap = new Map<number, SkuRecord['batches']>();
+    for (const b of rawBatches) {
+      const expStr = String(b.expiry_date);
+      const target = new Date(`${expStr.slice(0, 10)}T00:00:00Z`).getTime();
+      const daysToExpiry = Math.round((target - todayMidnight) / 86400000);
+      const skuId = Number(b.sku_id);
+      const list = batchMap.get(skuId) ?? [];
+      list.push({
+        id: Number(b.id),
+        sku_id: skuId,
+        batch_code: String(b.batch_code),
+        qty_remaining: Number(b.qty_remaining),
+        qty_initial: Number(b.qty_initial),
+        cost_price: Number(b.cost_price),
+        received_at: String(b.received_at),
+        expiry_date: expStr,
+        source: String(b.source),
+        notes: b.notes ? String(b.notes) : null,
+        days_to_expiry: daysToExpiry,
+      });
+      batchMap.set(skuId, list);
+    }
+
+    const skus: SkuRecord[] = rawSkus.map((s) => {
+      const id = Number(s.id);
+      const batches = batchMap.get(id) ?? [];
+      const totalStock = Math.round(batches.reduce((sum, b) => sum + b.qty_remaining, 0) * 1000) / 1000;
+      const lastSold = s.last_sold_at ? String(s.last_sold_at) : null;
+      const parsedLastSold = lastSold
+        ? new Date(lastSold.includes('T') ? lastSold : `${lastSold.replace(' ', 'T')}Z`).getTime()
+        : 0;
+      const idleDays = parsedLastSold ? Math.floor((Date.now() - parsedLastSold) / 86400000) : 999;
+
+      const gstMeta = resolveGstForProduct(String(s.category), String(s.name));
+      const hasCustomHsn = Boolean(s.hsn_code && String(s.hsn_code).trim().length > 0);
+
+      return {
+        id,
+        sku_code: String(s.sku_code),
+        name: String(s.name),
+        hinglish_aliases: (() => {
+          try {
+            return JSON.parse(String(s.hinglish_aliases));
+          } catch {
+            return [];
+          }
+        })(),
+        category: String(s.category),
+        base_unit: String(s.base_unit),
+        selling_price: Number(s.selling_price),
+        cost_price: Number(s.cost_price),
+        gst_rate:
+          hasCustomHsn && s.gst_rate !== undefined && s.gst_rate !== null
+            ? Number(s.gst_rate)
+            : gstMeta.gst_rate,
+        hsn_code: hasCustomHsn ? String(s.hsn_code) : gstMeta.hsn_code,
+        reorder_point: Number(s.reorder_point),
+        reorder_qty: Number(s.reorder_qty),
+        default_shelf_life_days: Number(s.default_shelf_life_days),
+        units_per_patta: s.units_per_patta !== null ? Number(s.units_per_patta) : null,
+        units_per_peti: s.units_per_peti !== null ? Number(s.units_per_peti) : null,
+        supplier_id: Number(s.supplier_id),
+        supplier_name: s.supplier_name ? String(s.supplier_name) : undefined,
+        last_sold_at: lastSold,
+        total_stock: totalStock,
+        is_low_stock: totalStock <= Number(s.reorder_point),
+        is_dead_stock: totalStock > 0 && idleDays >= 30,
+        has_expiring_tomorrow: batches.some((b) => (b.days_to_expiry ?? 99) <= 1),
+        batches,
+      };
+    });
+
+    const customers: KhataCustomer[] = rawCustomers.map((r) => ({
+      id: Number(r.id),
+      name: String(r.name),
+      aliases: (() => {
+        try {
+          return JSON.parse(String(r.aliases));
+        } catch {
+          return [];
+        }
+      })(),
+      phone: String(r.phone || ''),
+      email: String(r.email || ''),
+      address: String(r.address || ''),
+      gstin: String(r.gstin || ''),
+      khata_balance: roundMoney(Number(r.khata_balance)),
+      credit_limit: roundMoney(Number(r.credit_limit)),
+      last_transaction_at: r.last_transaction_at ? String(r.last_transaction_at) : null,
+    }));
+
+    const transactions: TransactionRecord[] = rawTx.map((r) => ({
+      id: Number(r.id),
+      tx_type: String(r.tx_type) as TransactionRecord['tx_type'],
+      customer_id: r.customer_id !== null ? Number(r.customer_id) : null,
+      customer_name: r.customer_name ? String(r.customer_name) : null,
+      total_amount: roundMoney(Number(r.total_amount)),
+      transcript: r.transcript ? String(r.transcript) : null,
+      summary: String(r.summary),
+      items: (() => {
+        try {
+          return JSON.parse(String(r.items_json));
+        } catch {
+          return [];
+        }
+      })(),
+      confidence_flags: (() => {
+        try {
+          return JSON.parse(String(r.confidence_flags_json));
+        } catch {
+          return [];
+        }
+      })(),
+      undone: Boolean(r.undone),
+      created_at: String(r.created_at),
+    }));
+
+    const deals = await db.all<CrmDeal>('SELECT * FROM crm_deals ORDER BY id DESC');
+    const rawSalesOrders = await db.all<Record<string, unknown>>(
+      'SELECT * FROM sales_orders ORDER BY id DESC'
+    );
+    const rawInvoices = await db.all<Record<string, unknown>>(
+      'SELECT * FROM invoices ORDER BY id DESC'
+    );
+    const stockMoves = await db.all<StockMoveRecord>(
+      'SELECT * FROM stock_moves ORDER BY id DESC LIMIT 40'
+    );
+
+    const salesOrders = rawSalesOrders.map(mapSalesOrderRow);
+    const invoices = rawInvoices.map(mapInvoiceRow);
+    const shopProfile = await loadShopProfile(db);
+
+    return c.json({
+      ai: aiStatus,
+      shopProfile,
+      skus,
+      customers,
+      totalKhataOutstanding: roundMoney(customers.reduce((s, x) => s + x.khata_balance, 0)),
+      transactions,
+      suppliers,
+      deals,
+      salesOrders,
+      invoices,
+      stockMoves,
+      sampleBills: BUNDLED_SAMPLE_BILLS,
+      traces: getTraceHistory(40),
+    });
+  });
+
+  router.get('/api/system/topology', async (c) => {
+    const db = await ctx.getDb(c);
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+
+    const [invProbe, billProbe, restockProbe] = await Promise.all([
+      mcp.probeServer('inventory_mcp'),
+      mcp.probeServer('billing_khata_mcp'),
+      mcp.probeServer('restock_mcp'),
+    ]);
+
+    const tableNames = [
+      'skus',
+      'inventory_batches',
+      'khata_customers',
+      'crm_deals',
+      'sales_orders',
+      'invoices',
+      'transactions',
+      'suppliers',
+      'stock_moves',
+    ];
+    const tables: Record<string, number> = {};
+    for (const tbl of tableNames) {
+      const row = await db.get<{ cnt: number }>(`SELECT COUNT(*) as cnt FROM ${tbl}`);
+      tables[tbl] = Number(row?.cnt ?? 0);
+    }
+
+    const snapshot: SystemTopologySnapshot = {
+      checkedAt: new Date().toISOString(),
+      runtime: db.dialect === 'd1' ? 'Cloudflare Workers + D1' : 'Node 24 + SQLite WAL',
+      database: {
+        dialect: db.dialect,
+        tables,
+      },
+      orchestrator: {
+        status: 'online',
+        aiMode: aiStatus.mode,
+        llmProvider: aiStatus.llmProvider,
+        totalTracesRecorded: getTraceHistory(120).length,
+      },
+      mcpServers: [
+        {
+          ...invProbe,
+          label: 'Inventory MCP Container',
+          connectedWorkspaces: ['Dashboard', 'Assistant', 'Inventory', 'Sales Orders', 'Bill Scanner'],
+        },
+        {
+          ...billProbe,
+          label: 'Billing & CRM MCP Container',
+          connectedWorkspaces: ['Dashboard', 'Assistant', 'Customers', 'Transactions', 'Invoicing'],
+        },
+        {
+          ...restockProbe,
+          label: 'Restock & Suppliers MCP Container',
+          connectedWorkspaces: ['Dashboard', 'Assistant', 'Suppliers'],
+        },
+      ],
+    };
+
+    return c.json(snapshot);
+  });
+
+  router.post('/api/system/ping-mcp', async (c) => {
+    const db = await ctx.getDb(c);
+    const body = (await c.req.json().catch(() => ({}))) as { server?: McpServerName };
+    const server = body.server || 'inventory_mcp';
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `ping_${Date.now()}`;
+
+    const toolMap: Record<McpServerName, string> = {
+      inventory_mcp: 'list_inventory',
+      billing_khata_mcp: 'get_khata_ledger',
+      restock_mcp: 'list_suppliers',
+    };
+    const outcome = await mcp.callTool(server, toolMap[server], {}, { traceId, mode: aiStatus.mode });
+    return c.json({
+      ok: true,
+      server,
+      tool: toolMap[server],
+      latencyMs: outcome.trace.latencyMs,
+      summary: outcome.summary,
+    });
+  });
+
+  router.post('/api/demo/reset', async (c) => {
+    const db = ctx.getDbRaw(c);
+    await db.resetDemoData();
+    clearTraceHistory();
+    return c.json({
+      ok: true,
+      message:
+        'Demo SQLite database reset with 20 retail SKUs, multi-batch perishables, dead stock, suppliers, and customer accounts.',
+    });
+  });
+
+  return router;
+}

@@ -6,6 +6,7 @@ import {
   type OcrBillParseResult,
   type SkuRecord,
 } from '@torus/shared';
+import { parseKeyPool } from './key-pool.js';
 import { extractBillWithSarvamExtract } from './sarvam.js';
 
 export interface SampleBillMeta {
@@ -220,18 +221,20 @@ export async function parseSupplierBill(options: {
   filename?: string;
   skus: SkuRecord[];
   sarvamApiKey?: string;
+  sarvamApiKeys?: string[];
 }): Promise<OcrBillParseResult> {
   if (options.sampleId) {
     return buildSampleBillResult(options.sampleId, options.skus);
   }
 
-  // Live AI Mode: Try Sarvam Extract if key & image are provided
-  if (options.sarvamApiKey && options.imageBase64) {
+  // Live AI Mode: Try Sarvam Extract if any key & image are provided
+  const sarvamPool = parseKeyPool(options.sarvamApiKey, options.sarvamApiKeys);
+  if (sarvamPool.length > 0 && options.imageBase64) {
     const liveResult = await extractBillWithSarvamExtract(
       options.imageBase64,
       options.mimeType || 'image/jpeg',
       options.skus,
-      options.sarvamApiKey
+      sarvamPool
     );
     if (liveResult) return liveResult;
   }

@@ -226,10 +226,29 @@ export interface RestockOrderGroup {
   whatsapp_url: string;
 }
 
+export interface ModelAttemptTrace {
+  provider: string;
+  model: string;
+  keySlot?: string;
+  status: 'ok' | 'failed';
+  reason?: string;
+  latencyMs: number;
+}
+
+export interface ModelTelemetry {
+  providerUsed: string;
+  modelUsed: string;
+  keySlot?: string;
+  didFailover: boolean;
+  failoverSummary?: string | null;
+  attempts: ModelAttemptTrace[];
+}
+
 export interface VoiceCommandResponse {
   traceId: string;
   mode: 'live_ai' | 'zero_key_demo';
   providerUsed: string;
+  modelTelemetry?: ModelTelemetry;
   transcript: string;
   intent:
     | 'sale'
@@ -278,10 +297,15 @@ export interface RuntimeAiSettings {
   geminiApiKey?: string;
   groqApiKey?: string;
   openrouterApiKey?: string;
+  sarvamApiKeys?: string[];
+  geminiApiKeys?: string[];
+  groqApiKeys?: string[];
+  openrouterApiKeys?: string[];
   geminiModel?: string;
   groqModel?: string;
   openrouterModel?: string;
-  preferredProvider?: 'auto' | 'gemini' | 'groq' | 'openrouter';
+  preferredProvider?: 'auto' | 'gemini' | 'groq' | 'openrouter' | 'sarvam';
+  hideKeySettings?: boolean;
 }
 
 export interface AiModeStatus {
@@ -290,6 +314,13 @@ export interface AiModeStatus {
   hasGeminiKey: boolean;
   hasGroqKey: boolean;
   hasOpenRouterKey: boolean;
+  keyPoolCounts?: {
+    gemini: number;
+    openrouter: number;
+    groq: number;
+    sarvam: number;
+  };
+  managedByServer?: boolean;
   sttProvider: string;
   ttsProvider: string;
   ocrProvider: string;

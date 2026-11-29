@@ -5,6 +5,7 @@ import { Building2, KeyRound, Keyboard, Mic, X } from 'lucide-react';
 import type { AiModeStatus, RuntimeAiSettings, ShopProfile } from '@torus/shared';
 import { useShop } from '@/components/ShopProvider';
 import { loadStoredKeys, syncAiSettings } from '@/lib/api';
+import { useLocalUserName } from '@/lib/user-prefs';
 import {
   VOICE_SHORTCUT_PRESETS,
   buildShortcutFromKeyEvent,
@@ -64,6 +65,8 @@ const TRIGGER_MODES: Array<{ id: VoiceTriggerMode; title: string; desc: string }
 export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsModalProps) {
   const { shopProfile, handleSaveShopProfile, showToast } = useShop();
   const [voicePrefs, setVoicePrefs] = useVoicePrefs();
+  const [localUserName, setLocalUserName] = useLocalUserName();
+  const [ownerDraft, setOwnerDraft] = useState('');
   const [tab, setTab] = useState<'shop' | 'voice' | 'ai'>('shop');
   const [recordingKey, setRecordingKey] = useState(false);
 
@@ -87,6 +90,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
     if (open) {
       setErrorMsg(null);
       setRecordingKey(false);
+      setOwnerDraft(localUserName);
       setShopName(shopProfile.shopName || 'Torus Retail Mart');
       setGstin(shopProfile.gstin || '');
       setShopAddress(shopProfile.address || '');
@@ -100,7 +104,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
       setGeminiApiKey(saved.geminiApiKey || '');
       setGroqApiKey(saved.groqApiKey || '');
     }
-  }, [open, shopProfile]);
+  }, [open, shopProfile, localUserName]);
 
   // Interactive shortcut key recorder
   useEffect(() => {
@@ -148,6 +152,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
         email: shopEmail.trim(),
         stateName,
       };
+      setLocalUserName(ownerDraft);
       await handleSaveShopProfile(next);
       onClose();
     } catch (err) {
@@ -287,6 +292,22 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
               </div>
             )}
 
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-3 space-y-1.5">
+              <label className="block text-xs font-medium text-[var(--text-primary)]">
+                Your Name{' '}
+                <span className="font-normal text-[var(--text-muted)]">
+                  (this device only — personalizes greetings &amp; AI replies)
+                </span>
+              </label>
+              <input
+                type="text"
+                value={ownerDraft}
+                onChange={(e) => setOwnerDraft(e.target.value)}
+                placeholder="e.g. Satya"
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+              />
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
@@ -389,8 +410,14 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
           </form>
         ) : tab === 'voice' ? (
           <div className="p-5 space-y-4">
-            {/* Activation Mode */}
-            <div className="space-y-2">
+            {/* Mobile-only friendly note (keyboard shortcuts hidden on touch phones) */}
+            <div className="md:hidden rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-xs text-[var(--text-secondary)]">
+              On mobile, tap the large <strong className="text-[var(--text-primary)]">Ask Torus</strong> mic
+              button anytime to speak. Desktop keyboard shortcuts automatically hide on phones.
+            </div>
+
+            {/* Activation Mode (Desktop keyboards) */}
+            <div className="hidden md:block space-y-2">
               <label className="block text-xs font-semibold text-[var(--text-primary)]">
                 Microphone Activation Mode
               </label>
@@ -420,8 +447,8 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
               </div>
             </div>
 
-            {/* Shortcut Key Binding */}
-            <div className="space-y-2">
+            {/* Shortcut Key Binding (Desktop keyboards) */}
+            <div className="hidden md:block space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-semibold text-[var(--text-primary)]">
                   Keyboard Shortcut
@@ -519,9 +546,29 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-muted)]">Active Pipeline</span>
                 <span className="font-mono font-medium text-[var(--text-primary)]">
-                  {aiStatus.mode === 'live_ai' ? 'Live AI Mode' : 'Zero-Key Demo Mode'}
+                  {aiStatus.managedByServer
+                    ? 'Managed Server Key Pool'
+                    : aiStatus.mode === 'live_ai'
+                      ? 'Live AI Mode'
+                      : 'Zero-Key Demo Mode'}
                 </span>
               </div>
+              {aiStatus.keyPoolCounts && (
+                <div className="flex flex-wrap gap-1.5 pt-1 font-mono text-[10px]">
+                  <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                    Gemini: {aiStatus.keyPoolCounts.gemini} key(s)
+                  </span>
+                  <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                    OpenRouter: {aiStatus.keyPoolCounts.openrouter} key(s)
+                  </span>
+                  <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                    Groq: {aiStatus.keyPoolCounts.groq} key(s)
+                  </span>
+                  <span className="rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                    Sarvam: {aiStatus.keyPoolCounts.sarvam} key(s)
+                  </span>
+                </div>
+              )}
               <div className="grid grid-cols-2 gap-y-1 gap-x-3 pt-1 font-mono text-[10px] text-[var(--text-muted)]">
                 <div>
                   STT: <span className="text-[var(--text-primary)]">{aiStatus.sttProvider}</span>

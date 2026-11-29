@@ -219,15 +219,15 @@ export function FloatingAssistantWidget() {
 
   if (!open) {
     return (
-      <div className="torus-card fixed bottom-5 right-5 z-40 flex items-center gap-1.5 rounded-full p-1.5 pl-3.5 shadow-xl backdrop-blur-md">
+      <div className="torus-card fixed bottom-4 right-4 sm:bottom-5 sm:right-5 z-40 flex items-center gap-2 rounded-full p-2 pl-4 sm:p-1.5 sm:pl-3.5 shadow-2xl backdrop-blur-md">
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer pr-1"
+          className="inline-flex items-center gap-2 text-sm sm:text-xs font-semibold sm:font-medium text-[var(--text-primary)] cursor-pointer pr-1"
         >
-          <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
+          <Sparkles className="h-4 w-4 sm:h-3.5 sm:w-3.5 text-emerald-500" />
           <span>Ask Torus</span>
-          <kbd className="hidden sm:inline rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
+          <kbd className="hidden md:inline rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
             {voicePrefs.shortcut.label}
           </kbd>
         </button>
@@ -235,15 +235,16 @@ export function FloatingAssistantWidget() {
           type="button"
           onClick={() => void startVoice()}
           title={`Speak (${voicePrefs.shortcut.label})`}
-          className="torus-btn-primary flex h-7 w-7 items-center justify-center rounded-full transition-transform hover:scale-105 cursor-pointer"
+          aria-label="Tap to speak to Torus"
+          className="flex h-10 w-10 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-emerald-500 sm:bg-[var(--accent-solid)] text-white sm:text-[var(--accent-contrast)] shadow-md sm:shadow-none transition-transform hover:scale-105 active:scale-95 cursor-pointer"
         >
-          <Mic className="h-3.5 w-3.5" />
+          <Mic className="h-5 w-5 sm:h-3.5 sm:w-3.5" />
         </button>
         <button
           type="button"
           onClick={() => router.push('/assistant')}
           title="Expand Assistant"
-          className="flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          className="hidden sm:flex h-7 w-7 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
         >
           <Maximize2 className="h-3 w-3" />
         </button>
@@ -261,7 +262,7 @@ export function FloatingAssistantWidget() {
         <div className="flex items-center gap-2">
           <Sparkles className="h-3.5 w-3.5 text-emerald-500" />
           <span className="text-xs font-semibold text-[var(--text-primary)]">Ask Torus</span>
-          <kbd className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
+          <kbd className="hidden md:inline rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
             {voicePrefs.shortcut.label}
           </kbd>
         </div>
@@ -393,23 +394,23 @@ export function FloatingAssistantWidget() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={`Message or ${voicePrefs.shortcut.label}...`}
-              className="flex-1 bg-transparent px-1.5 py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none min-w-0"
+              placeholder="Message or tap mic to speak..."
+              className="flex-1 bg-transparent px-1.5 py-1.5 sm:py-1 text-sm sm:text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none min-w-0"
             />
             <button
               type="button"
               onClick={() => void startVoice()}
               title={`Speak (${voicePrefs.shortcut.label})`}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="flex h-9 w-9 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 sm:bg-transparent text-emerald-600 dark:text-emerald-400 sm:text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
-              <Mic className="h-3.5 w-3.5" />
+              <Mic className="h-4.5 w-4.5 sm:h-3.5 sm:w-3.5" />
             </button>
             <button
               type="submit"
               disabled={!input.trim()}
-              className="torus-btn-primary flex h-7 w-7 shrink-0 items-center justify-center rounded-lg disabled:opacity-30 cursor-pointer"
+              className="torus-btn-primary flex h-9 w-9 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg disabled:opacity-30 cursor-pointer"
             >
-              <ArrowUp className="h-3.5 w-3.5" />
+              <ArrowUp className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
             </button>
           </form>
         )}

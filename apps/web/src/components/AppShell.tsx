@@ -55,6 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, setTheme, toggleTheme } = useTheme();
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalledPwa, setIsInstalledPwa] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
 
   const {
     dashboard,
@@ -121,6 +122,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const choice = await installPrompt.userChoice;
       if (choice.outcome === 'accepted') {
         setInstallPrompt(null);
+        setInstallModalOpen(false);
       }
     } catch {
       // ignore dismissed prompt
@@ -347,15 +349,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Bottom Controls */}
       <div className="border-t border-[var(--border-hairline)] p-3 space-y-2">
-        {/* One-Click PWA Install Banner when installable */}
-        {installPrompt && !isInstalledPwa && (
+        {/* Discreet PWA Install Trigger (opens Hackathon PWA Notice Modal) */}
+        {!isInstalledPwa && (
           <button
             type="button"
-            onClick={() => void handleInstallPwa()}
-            className="torus-btn-primary flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold shadow-xs cursor-pointer"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setInstallModalOpen(true);
+            }}
+            className="flex w-full items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" />
-            Install App
+            <span className="flex items-center gap-1.5">
+              <Download className="h-3.5 w-3.5 text-emerald-500" />
+              <span>Install App</span>
+            </span>
+            <span className="font-mono text-[10px] text-[var(--text-muted)]">PWA</span>
           </button>
         )}
 
@@ -475,12 +483,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <div className="flex items-center gap-1.5">
-            {installPrompt && !isInstalledPwa && (
+            {!isInstalledPwa && (
               <button
                 type="button"
-                onClick={() => void handleInstallPwa()}
+                onClick={() => setInstallModalOpen(true)}
                 aria-label="Install app"
-                className="torus-btn-primary rounded-lg p-1.5 cursor-pointer"
+                title="Install PWA"
+                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
               </button>
@@ -536,6 +545,87 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onClose={() => setSettingsOpen(false)}
         onUpdated={updateAiStatus}
       />
+
+      {/* Discreet Hackathon PWA Install Modal */}
+      {installModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => setInstallModalOpen(false)}
+        >
+          <div
+            className="torus-card w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-solid)]">
+                  <Download className="h-4 w-4 text-[var(--accent-contrast)]" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                    Install {brandTitle}
+                  </h2>
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Progressive Web App · Desktop &amp; Mobile
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInstallModalOpen(false)}
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+              For hackathon judging and instant testing without app-store friction, Torus OS
+              currently installs as a <strong className="text-[var(--text-primary)]">PWA</strong>.
+              In production, it is designed to ship as a full native mobile app with deeper offline
+              POS &amp; hardware integration.
+            </div>
+
+            {installPrompt ? (
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setInstallModalOpen(false)}
+                  className="rounded-xl border border-[var(--border-hairline)] px-3 py-2 text-xs text-[var(--text-secondary)] cursor-pointer"
+                >
+                  Not now
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleInstallPwa()}
+                  className="torus-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Install PWA
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  To install from this browser, open your browser menu (<strong>Share</strong> on
+                  iOS Safari or <strong>⋮</strong> on Android / Chrome) and tap{' '}
+                  <strong className="text-[var(--text-primary)]">Add to Home Screen</strong> or{' '}
+                  <strong className="text-[var(--text-primary)]">Install App</strong>.
+                </p>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setInstallModalOpen(false)}
+                    className="torus-btn-primary rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
+                  >
+                    Got it
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -20,6 +20,8 @@ import type {
   VoiceCommandResponse,
 } from '@torus/shared';
 
+import { loadLocalUserName } from '@/lib/user-prefs';
+
 export interface SampleBillMeta {
   id: string;
   title: string;
@@ -81,6 +83,8 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
   if (keys.groqModel) headers['x-groq-model'] = keys.groqModel;
   if (keys.openrouterModel) headers['x-openrouter-model'] = keys.openrouterModel;
   if (keys.preferredProvider) headers['x-preferred-provider'] = keys.preferredProvider;
+  const userName = loadLocalUserName();
+  if (userName) headers['x-user-name'] = encodeURIComponent(userName);
   return headers;
 }
 
