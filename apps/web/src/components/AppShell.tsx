@@ -4,7 +4,9 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
+  Activity,
   Boxes,
+  Camera,
   Download,
   ExternalLink,
   FileScan,
@@ -31,6 +33,7 @@ import { GlassBoxDrawer } from '@/components/GlassBoxDrawer';
 import { SettingsModal } from '@/components/SettingsModal';
 import { useShop } from '@/components/ShopProvider';
 import { useTheme } from '@/components/ThemeProvider';
+import { AddedStockConfirmModal, UniversalScannerModal } from '@/components/UniversalScannerModal';
 import { ADDON_CATALOG, removeAddon, useInstalledAddons, type AddonId } from '@/lib/addon-catalog';
 
 interface NavItem {
@@ -72,6 +75,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     busy,
     handleResetDemo,
     updateAiStatus,
+    openScanner,
+    lastSyncedAt,
   } = useShop();
 
   // Dynamic Store Name at top-left (shows "{StoreName}" + subtle "by Torus" when a shop name is configured)
@@ -199,10 +204,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return clean === href;
   };
 
-  const openInSeparateWindow = (e: React.MouseEvent, href: string) => {
+  const openInSeparateTab = (e: React.MouseEvent, href: string) => {
     e.preventDefault();
     e.stopPropagation();
-    window.open(href, '_blank', 'noopener,noreferrer,width=1280,height=860');
+    window.open(href, '_blank', 'noopener,noreferrer');
   };
 
   const renderNavList = (items: NavItem[]) => (
@@ -261,9 +266,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
             <button
               type="button"
-              onClick={(e) => openInSeparateWindow(e, item.href)}
-              title={`Open ${item.label} in a new window`}
-              aria-label={`Open ${item.label} in a new window`}
+              onClick={(e) => openInSeparateTab(e, item.href)}
+              title={`Open ${item.label} in a new tab`}
+              aria-label={`Open ${item.label} in a new tab`}
               className="absolute right-1.5 rounded-md p-1 text-[var(--text-muted)] opacity-0 group-hover:opacity-100 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-all cursor-pointer"
             >
               <ExternalLink className="h-3 w-3" />
@@ -421,6 +426,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </span>
         </button>
 
+        <div className="flex items-center justify-between px-1 text-[10px] text-[var(--text-muted)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            Live multi-device sync
+          </span>
+          <span className="font-mono">
+            {lastSyncedAt ? 'Synced' : 'Connecting'}
+          </span>
+        </div>
+
         <div className="flex items-center gap-1.5">
           <button
             type="button"
@@ -483,6 +498,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             )}
           </div>
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => openScanner('inventory')}
+              aria-label="Scan bill or product with camera"
+              title="Camera OCR Scanner"
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xs cursor-pointer"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              <span>Scan</span>
+            </button>
             {!isInstalledPwa && (
               <button
                 type="button"
@@ -505,14 +530,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 font-mono text-[11px] text-[var(--text-secondary)]"
+              aria-label="Open live activity trace"
+              title="Live Activity Trace"
+              className="flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] cursor-pointer"
             >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  sseConnected ? 'bg-emerald-500' : 'bg-zinc-400'
-                }`}
-              />
-              MCP {traces.length}
+              <Activity className="h-3.5 w-3.5" />
+              {traces.length > 0 && (
+                <span className="font-mono text-[10px] font-semibold text-emerald-500 tabular-nums">
+                  {traces.length}
+                </span>
+              )}
             </button>
           </div>
         </header>
@@ -529,6 +556,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       <ActionSpotlightModal />
+
+      <UniversalScannerModal />
+
+      <AddedStockConfirmModal />
 
       <FloatingAssistantWidget />
 

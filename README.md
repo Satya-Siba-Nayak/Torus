@@ -1,13 +1,14 @@
 # Torus OS — Voice-First Retail Operations & Inventory Intelligence
 
-Torus OS is a production-ready, dual-target (**Cloudflare Workers Free + D1** and **Docker Compose + SQLite WAL**) retail operations platform. It pairs a high-contrast installable PWA with a modular Hono TypeScript orchestrator and **three decoupled Streamable HTTP MCP servers** (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) backed by a unified SQL schema ([db/schema.sql](db/schema.sql), [db/seed.sql](db/seed.sql)).
+Torus OS is a production-ready, dual-target (**Cloudflare Workers Free + D1** and **Docker Compose + SQLite WAL**) retail operations platform. It pairs an installable PWA featuring an **adaptive Light & Dark theme (Light default with instant toggle)** with a modular Hono TypeScript orchestrator and **three decoupled Streamable HTTP MCP servers** (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) backed by a unified SQL schema ([db/schema.sql](db/schema.sql), [db/seed.sql](db/seed.sql)).
 
 ---
 
 ## Core Capabilities
 
-- **Multilingual Voice & Conversational Operations**: Understands and replies naturally in English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam, Punjabi, and mixed-script speech. Supports mid-sentence quantity/unit corrections, colloquial retail pack/weight normalization (`paav`, `darjan`, `patta`, `peti`), and one-command atomic rollback.
-- **Three Decoupled Streamable HTTP MCP Servers**: Real `@modelcontextprotocol/sdk` servers (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) connected over Streamable HTTP with an in-process Worker dispatcher and standalone Docker containers.
+- **Multilingual Voice & Conversational Operations**: Understands and replies naturally in English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam, Punjabi, and mixed-script speech. Supports mid-sentence quantity/unit corrections, colloquial retail pack/weight normalization (`paav`, `darjan`, `patta`, `peti`), stock/SKU/supplier creation, and one-command atomic rollback.
+- **Three Decoupled Streamable HTTP MCP Servers & Interactive Playground**: Real `@modelcontextprotocol/sdk` servers (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) connected over Streamable HTTP with an in-process Worker dispatcher, standalone Docker containers, and a live MCP Tool Playground (`/api/system/invoke-mcp`).
+- **Multimodal Vision OCR & Document Scanner**: Uses **Google Gemini Vision** (with automatic **Sarvam Extract** fallback and deterministic demo samples) to inspect supplier bills, product labels, customer cards, and handwritten notes—extracting expiry dates (`DD/MM/YYYY`, `MM/YYYY`, `Best before`), creating missing SKUs, and suggesting follow-up Assistant commands.
 - **FEFO Batch Inventory & Perishables Intelligence**: First-Expired-First-Out deduction by default with explicit fresh-batch override when requested, plus automated Daily Store Briefings surfacing tomorrow-expiring batches, low-stock SKUs, and 30-day stagnant inventory.
 - **India CBIC GST 2.0 MRP-Inclusive Invoicing & A4 PDF Bills**: Category-aware HSN and GST slab extraction (`0%`, `5%`, `18%`, `40%`) directly from retail MRP with exact CGST + SGST breakdown, custom store profile/GSTIN persistence, and printable tax invoices.
 - **QR & Barcode POS Auto-Billing**: Scan EAN-13 or SKU codes to deduct FEFO inventory, record Cash/UPI/Credit transactions, and issue paid or posted GST invoices in one flow.
@@ -51,7 +52,7 @@ Torus/
 │   │       │   ├── key-pool.ts   # Dynamic 1..N key parser, random rotation & safe failure redaction
 │   │       │   ├── llm.ts        # Multilingual tool-calling ladder + Sarvam 105B failover + telemetry
 │   │       │   ├── sarvam.ts     # Sarvam Dictate STT, Bulbul v4 Flash TTS & Extract OCR with key rotation
-│   │       │   ├── bill-ocr.ts   # Supplier invoice parser & bundled sample bills
+│   │       │   ├── bill-ocr.ts   # Multimodal Gemini Vision OCR, expiry normalizer & sample bills
 │   │       │   └── hinglish-parser.ts # Zero-key deterministic fallback command parser
 │   │       ├── routes/           # Modular Hono sub-routers (context, mcp, voice, inventory, crm, sales-invoicing, addons, system)
 │   │       ├── addons/           # Store ops (fridges, staff) & camera alert modules

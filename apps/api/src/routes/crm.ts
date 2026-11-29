@@ -21,6 +21,7 @@ export function createCrmRoutes(ctx: AppRouteContext) {
     const body = (await c.req.json().catch(() => ({}))) as {
       customer_name?: string;
       amount?: number;
+      payment_method?: 'Cash' | 'UPI' | 'Card' | 'Bank Transfer';
       note?: string;
     };
     const customerName = String(body.customer_name || '').trim();
@@ -28,6 +29,11 @@ export function createCrmRoutes(ctx: AppRouteContext) {
     if (!customerName || amount <= 0) {
       return c.json({ error: 'Valid customer_name and positive amount required.' }, 400);
     }
+    const validPaymentMethods = new Set(['Cash', 'UPI', 'Card', 'Bank Transfer']);
+    const paymentMethod =
+      body.payment_method && validPaymentMethods.has(body.payment_method)
+        ? body.payment_method
+        : undefined;
 
     const res = await mcp.callTool(
       'billing_khata_mcp',
@@ -35,6 +41,7 @@ export function createCrmRoutes(ctx: AppRouteContext) {
       {
         customer_query: customerName,
         amount,
+        ...(paymentMethod ? { payment_method: paymentMethod } : {}),
         transcript: body.note || `CRM Payment: ₹${amount} received from ${customerName}`,
       },
       { traceId, mode: aiStatus.mode }

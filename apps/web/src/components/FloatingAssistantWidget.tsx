@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   ArrowUp,
+  Camera,
   Maximize2,
   Mic,
   Sparkles,
@@ -20,7 +21,8 @@ import {
 export function FloatingAssistantWidget() {
   const pathname = usePathname() || '/';
   const router = useRouter();
-  const { aiStatus, busy, messages, sendChatCommand, sendAudioCommand, showToast } = useShop();
+  const { aiStatus, busy, messages, sendChatCommand, sendAudioCommand, showToast, openScanner } =
+    useShop();
   const [voicePrefs] = useVoicePrefs();
 
   const [open, setOpen] = useState(false);
@@ -35,6 +37,8 @@ export function FloatingAssistantWidget() {
   const recognitionRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const cancelledRef = useRef(false);
+  const startingRef = useRef(false);
+  const pendingStopRef = useRef(false);
 
   const isAssistantPage = pathname.replace(/\/+$/, '') === '/assistant';
 
@@ -49,6 +53,9 @@ export function FloatingAssistantWidget() {
   const stopVoice = useCallback(
     (cancel = false) => {
       cancelledRef.current = cancel;
+      if (startingRef.current) {
+        pendingStopRef.current = true;
+      }
       setListening(false);
       cleanupAudio();
       try {
@@ -97,13 +104,22 @@ export function FloatingAssistantWidget() {
   }, [cleanupAudio]);
 
   const startVoice = useCallback(async () => {
-    if (listening || busy) return;
+    if (listening || startingRef.current || busy) return;
     cancelledRef.current = false;
+    pendingStopRef.current = false;
+    startingRef.current = true;
     setOpen(true);
 
     if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (pendingStopRef.current || cancelledRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          startingRef.current = false;
+          pendingStopRef.current = false;
+          setListening(false);
+          return;
+        }
         try {
           const AudioCtx =
             window.AudioContext ||
@@ -147,9 +163,11 @@ export function FloatingAssistantWidget() {
           reader.readAsDataURL(blob);
         };
         rec.start(250);
+        startingRef.current = false;
         setListening(true);
         return;
       } catch {
+        startingRef.current = false;
         showToast('Microphone access denied.');
         return;
       }
@@ -158,7 +176,10 @@ export function FloatingAssistantWidget() {
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: new () => unknown }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
-    if (!SpeechRec) return;
+    if (!SpeechRec) {
+      startingRef.current = false;
+      return;
+    }
 
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -168,6 +189,7 @@ export function FloatingAssistantWidget() {
       rec.interimResults = true;
       recognitionRef.current = rec;
       let finalText = '';
+      let latestCombined = '';
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       rec.onresult = (ev: any) => {
         let interim = '';
@@ -176,22 +198,29 @@ export function FloatingAssistantWidget() {
           if (ev.results[i].isFinal) finalText += ` ${t}`;
           else interim += t;
         }
-        setInput(`${finalText} ${interim}`.trim());
+        latestCombined = `${finalText} ${interim}`.trim();
+        setInput(latestCombined);
         setSpeechPulse((p) => p + 1);
       };
-      rec.onerror = () => setListening(false);
+      rec.onerror = () => {
+        startingRef.current = false;
+        setListening(false);
+      };
       rec.onend = () => {
+        startingRef.current = false;
         setListening(false);
         recognitionRef.current = null;
-        if (!cancelledRef.current && finalText.trim()) {
-          const spoken = finalText.trim();
+        const spoken = finalText.trim() || latestCombined.trim();
+        if (!cancelledRef.current && spoken) {
           setInput('');
           void sendChatCommand(spoken);
         }
       };
+      startingRef.current = false;
       setListening(true);
       rec.start();
     } catch {
+      startingRef.current = false;
       setListening(false);
     }
   }, [listening, busy, aiStatus.hasSarvamKey, cleanupAudio, sendAudioCommand, sendChatCommand, showToast]);
@@ -230,6 +259,15 @@ export function FloatingAssistantWidget() {
           <kbd className="hidden md:inline rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-muted)]">
             {voicePrefs.shortcut.label}
           </kbd>
+        </button>
+        <button
+          type="button"
+          onClick={() => openScanner('assistant')}
+          title="Scan bill or product with Camera OCR"
+          aria-label="Scan with camera"
+          className="flex h-9 w-9 sm:h-7 sm:w-7 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-emerald-500 transition-colors cursor-pointer"
+        >
+          <Camera className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
         </button>
         <button
           type="button"

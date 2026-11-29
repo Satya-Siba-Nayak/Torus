@@ -162,5 +162,190 @@ export function createInventoryRoutes(ctx: AppRouteContext) {
     });
   });
 
+  router.patch('/api/inventory/skus/:id', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    if (!id || id <= 0) return c.json({ error: 'Invalid SKU id.' }, 400);
+
+    const existing = await db.get<Record<string, unknown>>('SELECT * FROM skus WHERE id = ?', [id]);
+    if (!existing) return c.json({ error: 'Product not found.' }, 404);
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      name?: string;
+      category?: string;
+      selling_price?: number;
+      cost_price?: number;
+      gst_rate?: number;
+      hsn_code?: string;
+      reorder_point?: number;
+      base_unit?: string;
+    };
+
+    const nextName =
+      body.name !== undefined && String(body.name).trim()
+        ? String(body.name).trim()
+        : String(existing.name);
+    const nextCategory =
+      body.category !== undefined && String(body.category).trim()
+        ? String(body.category).trim()
+        : String(existing.category);
+    const nextBaseUnit =
+      body.base_unit !== undefined && String(body.base_unit).trim()
+        ? String(body.base_unit).trim()
+        : String(existing.base_unit);
+    const nextSellingPrice =
+      body.selling_price !== undefined && Number.isFinite(Number(body.selling_price))
+        ? roundMoney(Math.max(0.01, Number(body.selling_price)))
+        : Number(existing.selling_price);
+    const nextCostPrice =
+      body.cost_price !== undefined && Number.isFinite(Number(body.cost_price))
+        ? roundMoney(Math.max(0, Number(body.cost_price)))
+        : Number(existing.cost_price);
+    const nextReorderPoint =
+      body.reorder_point !== undefined && Number.isFinite(Number(body.reorder_point))
+        ? roundQty(Math.max(0, Number(body.reorder_point)))
+        : Number(existing.reorder_point);
+
+    const gstDefault = resolveGstForProduct(nextCategory, nextName);
+    const nextGstRate =
+      body.gst_rate !== undefined && Number.isFinite(Number(body.gst_rate))
+        ? Math.max(0, Number(body.gst_rate))
+        : existing.gst_rate !== undefined && existing.gst_rate !== null
+          ? Number(existing.gst_rate)
+          : gstDefault.gst_rate;
+
+    let nextHsnCode =
+      body.hsn_code !== undefined ? String(body.hsn_code).trim() : String(existing.hsn_code || '');
+    // Ensure custom gst_rate persists across fetchEnrichedInventory's hasCustomHsn check
+    if (body.gst_rate !== undefined && !nextHsnCode) {
+      nextHsnCode = gstDefault.hsn_code;
+    }
+
+    let nextAliases: string[] = [];
+    try {
+      nextAliases = JSON.parse(String(existing.hinglish_aliases || '[]'));
+    } catch {
+      nextAliases = [];
+    }
+    if (body.name !== undefined && nextName !== String(existing.name)) {
+      nextAliases = Array.from(
+        new Set([
+          ...nextAliases,
+          nextName.toLowerCase(),
+          ...nextName
+            .toLowerCase()
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter((w) => w.length >= 3),
+        ])
+      );
+    }
+
+    await db.run(
+      `UPDATE skus
+       SET name = ?, hinglish_aliases = ?, category = ?, base_unit = ?, selling_price = ?, cost_price = ?, gst_rate = ?, hsn_code = ?, reorder_point = ?
+       WHERE id = ?`,
+      [
+        nextName,
+        JSON.stringify(nextAliases),
+        nextCategory,
+        nextBaseUnit,
+        nextSellingPrice,
+        nextCostPrice,
+        nextGstRate,
+        nextHsnCode,
+        nextReorderPoint,
+        id,
+      ]
+    );
+
+    const updated = await db.get<Record<string, unknown>>('SELECT * FROM skus WHERE id = ?', [id]);
+    return c.json({
+      ok: true,
+      sku: updated,
+      summary: `Updated SKU ${nextName}`,
+    });
+  });
+
+  router.patch('/api/inventory/batches/:id', async (c) => {
+    const db = await ctx.getDb(c);
+    const id = Number(c.req.param('id'));
+    if (!id || id <= 0) return c.json({ error: 'Invalid batch id.' }, 400);
+
+    const existing = await db.get<Record<string, unknown>>(
+      `SELECT b.*, s.name AS sku_name
+       FROM inventory_batches b
+       LEFT JOIN skus s ON s.id = b.sku_id
+       WHERE b.id = ?`,
+      [id]
+    );
+    if (!existing) return c.json({ error: 'Batch not found.' }, 404);
+
+    const body = (await c.req.json().catch(() => ({}))) as {
+      qty_remaining?: number;
+      expiry_date?: string;
+      cost_price?: number;
+      notes?: string;
+    };
+
+    const prevQty = roundQty(Number(existing.qty_remaining));
+    const nextQty =
+      body.qty_remaining !== undefined && Number.isFinite(Number(body.qty_remaining))
+        ? roundQty(Math.max(0, Number(body.qty_remaining)))
+        : prevQty;
+    const nextExpiry =
+      body.expiry_date !== undefined && String(body.expiry_date).trim()
+        ? String(body.expiry_date).trim()
+        : String(existing.expiry_date);
+    const nextCost =
+      body.cost_price !== undefined && Number.isFinite(Number(body.cost_price))
+        ? roundMoney(Math.max(0, Number(body.cost_price)))
+        : Number(existing.cost_price);
+    const nextNotes =
+      body.notes !== undefined
+        ? body.notes
+          ? String(body.notes).trim()
+          : null
+        : existing.notes
+          ? String(existing.notes)
+          : null;
+
+    await db.run(
+      `UPDATE inventory_batches
+       SET qty_remaining = ?, expiry_date = ?, cost_price = ?, notes = ?
+       WHERE id = ?`,
+      [nextQty, nextExpiry, nextCost, nextNotes, id]
+    );
+
+    const qtyDelta = roundQty(nextQty - prevQty);
+    if (qtyDelta !== 0) {
+      const ref = `WH/ADJ/${String(existing.batch_code)}`;
+      await db.run(
+        `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+         VALUES (?, 'adjustment', ?, ?, ?, ?, ?, ?)`,
+        [
+          ref,
+          Number(existing.sku_id),
+          String(existing.sku_name || `SKU #${existing.sku_id}`),
+          qtyDelta,
+          qtyDelta > 0 ? 'Inventory Adjustment' : 'Main Store',
+          qtyDelta > 0 ? 'Main Store' : 'Inventory Adjustment',
+          nextNotes || `Batch ${existing.batch_code} updated (${prevQty} → ${nextQty})`,
+        ]
+      );
+    }
+
+    const updated = await db.get<Record<string, unknown>>(
+      'SELECT * FROM inventory_batches WHERE id = ?',
+      [id]
+    );
+    return c.json({
+      ok: true,
+      batch: updated,
+      qty_delta: qtyDelta,
+      summary: `Updated batch ${existing.batch_code}`,
+    });
+  });
+
   return router;
 }

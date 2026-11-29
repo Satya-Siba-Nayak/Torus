@@ -26,6 +26,8 @@ export interface LlmPlannedAction {
     | 'restock'
     | 'khata_payment'
     | 'create_customer'
+    | 'add_stock'
+    | 'create_supplier'
     | 'query'
     | 'chat';
   queryKind?: 'sku_lookup' | 'khata_lookup' | 'customer_history';
@@ -41,6 +43,20 @@ export interface LlmPlannedAction {
   customerCreditLimit?: number;
   openingBalance?: number;
   paymentAmount?: number;
+  skuId?: number;
+  skuQuery?: string;
+  stockQty?: number;
+  unitCost?: number;
+  sellingPrice?: number;
+  category?: string;
+  baseUnit?: string;
+  expiryDate?: string;
+  notes?: string;
+  supplierName?: string;
+  supplierContact?: string;
+  supplierPhone?: string;
+  supplierCategory?: string;
+  leadTimeDays?: number;
   items?: Array<{
     sku_query: string;
     quantity: number;
@@ -98,6 +114,9 @@ export function buildSystemPrompt(
 Understand and reply naturally in ANY language the user speaks or types — English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam, Punjabi, Hinglish, or mixed-script speech. Match the user's language naturally and never restrict responses to Hinglish.
 ${userInstruction}ALWAYS use the appropriate tool whenever the user wants to mutate or query store data:
 - add/create/register a new customer (create_customer — ALWAYS call this tool when the user asks to add a customer; never just reply in text!)
+- add stock to an existing SKU (add_stock_batch — e.g. "Add 15 pouches of Amul milk expiring 2026-12-05")
+- create a new product SKU in inventory (create_sku — e.g. "Add 20 packs of Good Day Biscuits at ₹20")
+- add/create a new wholesale supplier (create_supplier — e.g. "Add supplier Metro Wholesale phone 9820012345 category Beverages")
 - record a sale (execute_sale — handle mid-sentence corrections, Indian pack/weight units like paav/darjan/patta/peti, fresh-batch overrides like "today's batch" / "aaj wala")
 - undo last entry (undo_last_entry)
 - get daily/morning briefing (run_morning_briefing)
@@ -185,6 +204,57 @@ const TOOL_DECLARATIONS = [
     },
   },
   {
+    name: 'add_stock_batch',
+    description:
+      'Add a new dated stock batch to an existing store SKU (e.g. "Add 15 pouches of Amul milk expiring 2026-12-05").',
+    parameters: {
+      type: 'object',
+      properties: {
+        sku_id: { type: 'number' },
+        sku_query: { type: 'string' },
+        qty: { type: 'number' },
+        unit_cost: { type: 'number' },
+        expiry_date: { type: 'string', description: 'YYYY-MM-DD' },
+        notes: { type: 'string' },
+      },
+      required: ['sku_query', 'qty'],
+    },
+  },
+  {
+    name: 'create_sku',
+    description:
+      'Create a brand-new product SKU in the store catalog with selling price, optional category, unit, opening stock qty, and expiry date.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        category: { type: 'string' },
+        base_unit: { type: 'string' },
+        selling_price: { type: 'number' },
+        cost_price: { type: 'number' },
+        opening_qty: { type: 'number' },
+        expiry_date: { type: 'string', description: 'YYYY-MM-DD' },
+      },
+      required: ['name', 'selling_price'],
+    },
+  },
+  {
+    name: 'create_supplier',
+    description:
+      'Add a new wholesale supplier or distributor to the store supplier directory.',
+    parameters: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        contact_name: { type: 'string' },
+        whatsapp_phone: { type: 'string' },
+        category: { type: 'string' },
+        lead_time_days: { type: 'number' },
+      },
+      required: ['name'],
+    },
+  },
+  {
     name: 'query_store_data',
     description:
       'Look up stock/batches of a SKU (sku_lookup), all customer balances (khata_lookup), or a specific customer purchase/order/invoice history (customer_history).',
@@ -227,6 +297,43 @@ function mapToolCallToPlan(
         args.credit_limit !== undefined ? Number(args.credit_limit) : undefined,
       openingBalance:
         args.opening_balance !== undefined ? Number(args.opening_balance) : undefined,
+    };
+  }
+  if (name === 'add_stock_batch') {
+    return {
+      ...base,
+      intent: 'add_stock',
+      skuId: args.sku_id !== undefined ? Number(args.sku_id) : undefined,
+      skuQuery: String(args.sku_query || '').trim(),
+      stockQty: Number(args.qty || 1),
+      unitCost: args.unit_cost !== undefined ? Number(args.unit_cost) : undefined,
+      expiryDate: args.expiry_date ? String(args.expiry_date).trim() : undefined,
+      notes: args.notes ? String(args.notes).trim() : undefined,
+    };
+  }
+  if (name === 'create_sku') {
+    return {
+      ...base,
+      intent: 'add_stock',
+      skuQuery: String(args.name || '').trim(),
+      category: args.category ? String(args.category).trim() : undefined,
+      baseUnit: args.base_unit ? String(args.base_unit).trim() : undefined,
+      sellingPrice: args.selling_price !== undefined ? Number(args.selling_price) : undefined,
+      unitCost: args.cost_price !== undefined ? Number(args.cost_price) : undefined,
+      stockQty: args.opening_qty !== undefined ? Number(args.opening_qty) : undefined,
+      expiryDate: args.expiry_date ? String(args.expiry_date).trim() : undefined,
+    };
+  }
+  if (name === 'create_supplier') {
+    return {
+      ...base,
+      intent: 'create_supplier',
+      supplierName: String(args.name || '').trim(),
+      supplierContact: args.contact_name ? String(args.contact_name).trim() : undefined,
+      supplierPhone: args.whatsapp_phone ? String(args.whatsapp_phone).trim() : undefined,
+      supplierCategory: args.category ? String(args.category).trim() : undefined,
+      leadTimeDays:
+        args.lead_time_days !== undefined ? Number(args.lead_time_days) : undefined,
     };
   }
   if (name === 'query_store_data') {

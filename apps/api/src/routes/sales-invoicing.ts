@@ -222,6 +222,14 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
     if (!inv) return c.json({ error: 'Invoice not found' }, 404);
     if (inv.status === 'paid') return c.json({ ok: true, summary: 'Already paid' });
 
+    const body = (await c.req.json().catch(() => ({}))) as {
+      payment_method?: 'Cash' | 'UPI' | 'Card' | 'Bank Transfer';
+    };
+    const validMethods = new Set(['Cash', 'UPI', 'Card', 'Bank Transfer']);
+    const paymentMethod: 'Cash' | 'UPI' | 'Card' | 'Bank Transfer' =
+      body.payment_method && validMethods.has(body.payment_method) ? body.payment_method : 'UPI';
+    const txType = paymentMethod === 'Cash' ? 'sale_cash' : 'sale_upi';
+
     const total = roundMoney(Number(inv.total_amount));
     const nowIso = new Date().toISOString().replace('T', ' ').slice(0, 19);
     await db.run("UPDATE invoices SET status = 'paid', amount_paid = ?, paid_at = ? WHERE id = ?", [
@@ -236,16 +244,21 @@ export function createSalesInvoicingRoutes(ctx: AppRouteContext) {
       'billing_khata_mcp',
       'create_bill_entry',
       {
-        tx_type: 'sale_upi',
+        tx_type: txType,
         customer_id: inv.customer_id !== null ? Number(inv.customer_id) : null,
         customer_name: String(inv.customer_name),
-        summary: `Invoice ${inv.invoice_number} paid by ${inv.customer_name}`,
+        summary: `Invoice ${inv.invoice_number} paid by ${inv.customer_name} (via ${paymentMethod})`,
         items: JSON.parse(String(inv.items_json || '[]')),
+        override_total: total,
       },
       { traceId: `inv_pay_${id}_${Date.now()}`, mode: aiStatus.mode }
     );
 
-    return c.json({ ok: true, summary: `Marked ${inv.invoice_number} as Paid (₹${total})` });
+    return c.json({
+      ok: true,
+      payment_method: paymentMethod,
+      summary: `Marked ${inv.invoice_number} as Paid (₹${total} via ${paymentMethod})`,
+    });
   });
 
   return router;

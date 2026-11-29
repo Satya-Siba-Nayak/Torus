@@ -12,6 +12,7 @@ import { createCrmRoutes } from './routes/crm.js';
 import { createInventoryRoutes } from './routes/inventory.js';
 import { createMcpRoutes } from './routes/mcp.js';
 import { createSalesInvoicingRoutes } from './routes/sales-invoicing.js';
+import { createSupplierRoutes } from './routes/suppliers.js';
 import { createSystemRoutes } from './routes/system.js';
 import { createVoiceRoutes } from './routes/voice.js';
 
@@ -65,6 +66,7 @@ export function createApp(options: AppFactoryOptions) {
   app.route('/', createSystemRoutes(ctx));
   app.route('/', createVoiceRoutes(ctx));
   app.route('/', createInventoryRoutes(ctx));
+  app.route('/', createSupplierRoutes(ctx));
   app.route('/', createCrmRoutes(ctx));
   app.route('/', createSalesInvoicingRoutes(ctx));
   app.route('/', createAddonRoutes(ctx));

@@ -26,7 +26,7 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
 
   server.tool(
     'list_suppliers',
-    'List all Kirana distributors and wholesale suppliers with WhatsApp numbers and lead times.',
+    'List all retail distributors and wholesale suppliers with WhatsApp numbers and lead times.',
     {},
     async () => {
       await db.ensureSeeded();
@@ -39,6 +39,94 @@ export function createRestockMcpServer(db: DbAdapter): McpServer {
               summary: `Loaded ${suppliers.length} suppliers`,
               sqliteDiff: [],
               data: { suppliers },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'create_supplier',
+    'Create a new retail distributor or wholesale supplier with contact details, WhatsApp number, category, and lead time.',
+    {
+      name: z.string().min(1),
+      contact_name: z.string().optional(),
+      whatsapp_phone: z.string().optional(),
+      category: z.string().optional(),
+      lead_time_days: z.number().int().min(1).max(60).optional(),
+    },
+    async ({ name, contact_name, whatsapp_phone, category, lead_time_days }) => {
+      await db.ensureSeeded();
+      const cleanName = name.trim();
+      const existing = await db.get<Supplier>(
+        'SELECT * FROM suppliers WHERE LOWER(name) = LOWER(?) LIMIT 1',
+        [cleanName]
+      );
+      if (existing) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                summary: `Supplier ${existing.name} already exists (#${existing.id})`,
+                sqliteDiff: [],
+                data: { supplier: existing, already_existed: true },
+              }),
+            },
+          ],
+        };
+      }
+
+      const cleanContact = (contact_name || 'Primary Contact').trim() || 'Primary Contact';
+      const cleanPhone = (whatsapp_phone || '').trim();
+      const cleanCategory = (category || 'General Retail').trim() || 'General Retail';
+      const leadDays = Math.max(1, Math.round(Number(lead_time_days ?? 1)));
+
+      const res = await db.run(
+        `INSERT INTO suppliers (name, contact_name, whatsapp_phone, category, lead_time_days)
+         VALUES (?, ?, ?, ?, ?)`,
+        [cleanName, cleanContact, cleanPhone, cleanCategory, leadDays]
+      );
+
+      const created = await db.get<Supplier>('SELECT * FROM suppliers WHERE id = ?', [
+        res.lastInsertRowid,
+      ]);
+      const supplier: Supplier = created ?? {
+        id: res.lastInsertRowid,
+        name: cleanName,
+        contact_name: cleanContact,
+        whatsapp_phone: cleanPhone,
+        category: cleanCategory,
+        lead_time_days: leadDays,
+        created_at: new Date().toISOString().replace('T', ' ').slice(0, 19),
+      };
+
+      const sqliteDiff: SqliteDiffEntry[] = [
+        {
+          table: 'suppliers',
+          action: 'INSERT',
+          rowKey: `id=${supplier.id} (${supplier.name})`,
+          before: null,
+          after: {
+            id: supplier.id,
+            name: supplier.name,
+            contact_name: supplier.contact_name,
+            whatsapp_phone: supplier.whatsapp_phone,
+            category: supplier.category,
+            lead_time_days: supplier.lead_time_days,
+          },
+        },
+      ];
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Added supplier ${supplier.name} (#${supplier.id})`,
+              sqliteDiff,
+              data: { supplier, already_existed: false },
             }),
           },
         ],

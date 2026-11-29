@@ -6,6 +6,7 @@ import {
   type CrmDeal,
   type KhataCustomer,
   type McpServerName,
+  type McpToolDetail,
   type RuntimeAiSettings,
   type ShopProfile,
   type SkuRecord,
@@ -15,6 +16,7 @@ import {
   type TransactionRecord,
 } from '@torus/shared';
 import { BUNDLED_SAMPLE_BILLS } from '../ai/bill-ocr.js';
+import { sanitizeAttemptReason } from '../ai/key-pool.js';
 import { clearTraceHistory, getTraceHistory, subscribeTrace } from '../trace-bus.js';
 import {
   computeAiStatus,
@@ -24,6 +26,85 @@ import {
   type AppBindings,
   type AppRouteContext,
 } from './context.js';
+
+const VALID_MCP_SERVERS = new Set<McpServerName>([
+  'inventory_mcp',
+  'billing_khata_mcp',
+  'restock_mcp',
+]);
+
+const MCP_TOOL_SAMPLE_ARGS: Record<string, Record<string, unknown>> = {
+  list_inventory: { filter: 'all' },
+  lookup_sku: { query: 'amul doodh', limit: 3 },
+  deduct_stock_fefo: {
+    sku_query: 'Amul Taaza Toned Milk 500ml',
+    quantity: 1,
+    unit: 'pouch',
+    prefer_newest_batch: false,
+  },
+  add_stock_batch: {
+    sku_query: 'Parle-G Gold Biscuits 100g',
+    qty: 10,
+    unit_cost: 8.5,
+  },
+  create_sku: {
+    name: 'Organic Green Tea 100g',
+    category: 'Beverages',
+    base_unit: 'pack',
+    selling_price: 120,
+    opening_qty: 5,
+  },
+  ingest_supplier_bill_batches: {
+    supplier_id: 1,
+    invoice_no: 'DEMO-101',
+    items: [{ sku_id: 1, qty: 6, unit_cost: 25 }],
+  },
+  get_morning_briefing_data: {},
+  get_khata_ledger: {},
+  create_bill_entry: {
+    tx_type: 'sale_cash',
+    summary: 'Counter sale test',
+    items: [
+      {
+        sku_id: 1,
+        sku_name: 'Amul Taaza Toned Milk 500ml',
+        qty: 1,
+        unit: 'pouch',
+        unit_price: 28,
+        line_total: 28,
+      },
+    ],
+  },
+  record_khata_payment: {
+    customer_query: 'Sharma ji',
+    amount: 50,
+    payment_method: 'UPI',
+  },
+  undo_last_transaction: {},
+  list_recent_transactions: { limit: 10 },
+  create_customer: {
+    name: 'Demo Customer',
+    phone: '+919820011223',
+    credit_limit: 3000,
+  },
+  update_customer: {
+    customer_id: 1,
+    credit_limit: 5000,
+  },
+  delete_customer: {
+    customer_id: 999,
+  },
+  list_suppliers: {},
+  create_supplier: {
+    name: 'Metro Wholesale Depot',
+    contact_name: 'Rohan',
+    whatsapp_phone: '+919820099887',
+    category: 'Beverages',
+    lead_time_days: 1,
+  },
+  analyze_restock_needs: { include_near_threshold: true },
+  generate_whatsapp_restock_orders: { shop_name: 'Torus Retail Mart' },
+};
 
 export function createSystemRoutes(ctx: AppRouteContext) {
   const router = new Hono<{ Bindings: AppBindings }>();
@@ -148,7 +229,7 @@ export function createSystemRoutes(ctx: AppRouteContext) {
         mcp.callTool<{ transactions: TransactionRecord[] }>(
           'billing_khata_mcp',
           'list_recent_transactions',
-          { limit: 20 },
+          { limit: 50 },
           { traceId, mode: aiStatus.mode }
         ),
         mcp.callTool<{ suppliers: Supplier[] }>('restock_mcp', 'list_suppliers', {}, { traceId, mode: aiStatus.mode }),
@@ -184,7 +265,7 @@ export function createSystemRoutes(ctx: AppRouteContext) {
       FROM transactions t
       LEFT JOIN khata_customers c ON c.id = t.customer_id
       ORDER BY t.id DESC
-      LIMIT 20
+      LIMIT 50
     `);
     const suppliers = await db.all<Supplier>('SELECT * FROM suppliers ORDER BY id ASC');
 
@@ -367,6 +448,19 @@ export function createSystemRoutes(ctx: AppRouteContext) {
       tables[tbl] = Number(row?.cnt ?? 0);
     }
 
+    const buildToolDetails = (
+      toolMeta: Array<{ name: string; description: string }>
+    ): McpToolDetail[] =>
+      toolMeta.map((t) => ({
+        name: t.name,
+        description: t.description,
+        sampleArgs: MCP_TOOL_SAMPLE_ARGS[t.name] ?? {},
+      }));
+
+    const { toolMeta: invMeta, ...invRest } = invProbe;
+    const { toolMeta: billMeta, ...billRest } = billProbe;
+    const { toolMeta: restockMeta, ...restockRest } = restockProbe;
+
     const snapshot: SystemTopologySnapshot = {
       checkedAt: new Date().toISOString(),
       runtime: db.dialect === 'd1' ? 'Cloudflare Workers + D1' : 'Node 24 + SQLite WAL',
@@ -382,17 +476,20 @@ export function createSystemRoutes(ctx: AppRouteContext) {
       },
       mcpServers: [
         {
-          ...invProbe,
+          ...invRest,
+          toolDetails: buildToolDetails(invMeta),
           label: 'Inventory MCP Container',
           connectedWorkspaces: ['Dashboard', 'Assistant', 'Inventory', 'Sales Orders', 'Bill Scanner'],
         },
         {
-          ...billProbe,
+          ...billRest,
+          toolDetails: buildToolDetails(billMeta),
           label: 'Billing & CRM MCP Container',
           connectedWorkspaces: ['Dashboard', 'Assistant', 'Customers', 'Transactions', 'Invoicing'],
         },
         {
-          ...restockProbe,
+          ...restockRest,
+          toolDetails: buildToolDetails(restockMeta),
           label: 'Restock & Suppliers MCP Container',
           connectedWorkspaces: ['Dashboard', 'Assistant', 'Suppliers'],
         },
@@ -423,6 +520,56 @@ export function createSystemRoutes(ctx: AppRouteContext) {
       latencyMs: outcome.trace.latencyMs,
       summary: outcome.summary,
     });
+  });
+
+  router.post('/api/system/invoke-mcp', async (c) => {
+    const db = await ctx.getDb(c);
+    const body = (await c.req.json().catch(() => ({}))) as {
+      server?: string;
+      tool?: string;
+      args?: Record<string, unknown>;
+    };
+
+    const server = body.server as McpServerName | undefined;
+    const tool = String(body.tool || '').trim();
+    if (!server || !VALID_MCP_SERVERS.has(server)) {
+      return c.json(
+        { error: 'Valid server required (inventory_mcp, billing_khata_mcp, restock_mcp).' },
+        400
+      );
+    }
+    if (!tool) {
+      return c.json({ error: 'Tool name is required.' }, 400);
+    }
+
+    const aiStatus = ctx.getAiStatus(c);
+    const mcp = ctx.getMcp(db);
+    const traceId = `invoke_${Date.now()}`;
+    const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? body.args : {};
+
+    try {
+      const outcome = await mcp.callTool(server, tool, args, { traceId, mode: aiStatus.mode });
+      return c.json({
+        ok: true,
+        server,
+        tool,
+        latencyMs: outcome.trace.latencyMs,
+        summary: outcome.summary,
+        data: outcome.data,
+        sqliteDiff: outcome.sqliteDiff,
+        trace: outcome.trace,
+      });
+    } catch (err) {
+      return c.json(
+        {
+          ok: false,
+          server,
+          tool,
+          error: sanitizeAttemptReason(err),
+        },
+        400
+      );
+    }
   });
 
   router.post('/api/demo/reset', async (c) => {

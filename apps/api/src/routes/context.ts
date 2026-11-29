@@ -209,7 +209,14 @@ export function computeAiStatus(settings: ResolvedAiSettings): AiModeStatus {
     managedByServer: settings.managedByServer,
     sttProvider: hasSarvamKey ? 'Sarvam Dictate (Custom Vocab)' : 'Browser Web Speech API',
     ttsProvider: hasSarvamKey ? 'Sarvam Bulbul v4 Flash' : 'Browser SpeechSynthesis',
-    ocrProvider: hasSarvamKey ? 'Sarvam Extract OCR' : 'Demo Bill Parser',
+    ocrProvider:
+      hasGeminiKey && hasSarvamKey
+        ? 'Gemini Vision + Sarvam Extract'
+        : hasGeminiKey
+          ? 'Gemini Vision Multimodal'
+          : hasSarvamKey
+            ? 'Sarvam Extract OCR'
+            : 'Demo Bill Parser',
     llmProvider,
   };
 }

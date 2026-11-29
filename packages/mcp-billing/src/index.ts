@@ -132,16 +132,18 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       summary: z.string(),
       items: z.array(z.record(z.unknown())),
       confidence_flags: z.array(z.record(z.unknown())).optional(),
+      override_total: z.number().nonnegative().optional(),
     },
-    async ({ tx_type, customer_id, customer_name, transcript, summary, items, confidence_flags }) => {
+    async ({ tx_type, customer_id, customer_name, transcript, summary, items, confidence_flags, override_total }) => {
       await db.ensureSeeded();
       const sqliteDiff: SqliteDiffEntry[] = [];
 
       const lineItems = items as unknown as TransactionLineItem[];
       const flags = (confidence_flags ?? []) as unknown as ConfidenceFlag[];
-      const totalAmount = roundMoney(
-        lineItems.reduce((sum, item) => sum + Number(item.line_total ?? 0), 0)
-      );
+      const totalAmount =
+        override_total !== undefined && Number.isFinite(Number(override_total))
+          ? roundMoney(Number(override_total))
+          : roundMoney(lineItems.reduce((sum, item) => sum + Number(item.line_total ?? 0), 0));
 
       let resolvedCustomer: KhataCustomer | null = null;
       if (customer_id) {
@@ -238,9 +240,10 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
     {
       customer_query: z.string(),
       amount: z.number().positive(),
+      payment_method: z.enum(['Cash', 'UPI', 'Card', 'Bank Transfer']).optional(),
       transcript: z.string().optional(),
     },
-    async ({ customer_query, amount, transcript }) => {
+    async ({ customer_query, amount, payment_method, transcript }) => {
       await db.ensureSeeded();
       const rows = await db.all<RawCustomerRow>('SELECT * FROM khata_customers');
       const customer = matchCustomer(customer_query, rows.map(parseCustomer));
@@ -273,7 +276,8 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         after: { khata_balance: nextBal },
       });
 
-      const summary = `Received ₹${amount} Khata payment from ${customer.name} (new balance ₹${nextBal})`;
+      const viaPart = payment_method ? ` (via ${payment_method})` : '';
+      const summary = `Received ₹${amount} Khata payment${viaPart} from ${customer.name} (new balance ₹${nextBal})`;
       const res = await db.run(
         `INSERT INTO transactions (tx_type, customer_id, total_amount, transcript, summary, items_json, confidence_flags_json, undone, created_at)
          VALUES ('khata_payment', ?, ?, ?, ?, '[]', '[]', 0, ?)`,
@@ -285,7 +289,12 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
         action: 'INSERT',
         rowKey: `id=${res.lastInsertRowid}`,
         before: null,
-        after: { tx_type: 'khata_payment', customer: customer.name, amount },
+        after: {
+          tx_type: 'khata_payment',
+          customer: customer.name,
+          amount,
+          ...(payment_method ? { payment_method } : {}),
+        },
       });
 
       return {
@@ -299,6 +308,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
                 transaction_id: res.lastInsertRowid,
                 customer: { ...customer, khata_balance: nextBal },
                 amount_paid: roundMoney(amount),
+                payment_method: payment_method ?? null,
                 previous_balance: prevBal,
                 new_balance: nextBal,
               },
@@ -443,7 +453,7 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
     'list_recent_transactions',
     'List recent billing, Khata, and bill-ingest transactions.',
     {
-      limit: z.number().int().min(1).max(50).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
     },
     async ({ limit }) => {
       await db.ensureSeeded();
@@ -535,7 +545,8 @@ export function createBillingMcpServer(db: DbAdapter): McpServer {
       const cleanEmail = (email || '').trim();
       const cleanAddress = (address || '').trim();
       const cleanGstin = (gstin || '').trim().toUpperCase();
-      const creditLimit = roundMoney(Math.max(500, Number(credit_limit ?? 3000)));
+      const creditLimit =
+        credit_limit !== undefined ? roundMoney(Math.max(0, Number(credit_limit))) : 3000;
       const openingBal = roundMoney(Math.max(0, Number(opening_balance ?? 0)));
       const parts = cleanName
         .toLowerCase()

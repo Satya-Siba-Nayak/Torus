@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { D1Adapter } from '../packages/db/dist/d1.js';
 import { SqliteAdapter } from '../packages/db/dist/sqlite.js';
 import { createApp } from '../apps/api/dist/app.js';
+import { extractDocumentWithGeminiVision, normalizeExpiryDate } from '../apps/api/dist/ai/bill-ocr.js';
 import { getRotatedKeyOrder, parseKeyPool } from '../apps/api/dist/ai/key-pool.js';
 import { buildSystemPrompt } from '../apps/api/dist/ai/llm.js';
 
@@ -639,4 +642,476 @@ test('Module-scope reusable Hono app isolates per-request DB & envSettings bindi
 
   dbA.close();
   dbB.close();
+});
+
+test('New MCP tools, REST CRUD routes, voice hardening, and MCP playground', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+
+  try {
+    // 1. Topology exposes toolDetails + sampleArgs
+    const topoRes = await app.request('/api/system/topology');
+    assert.equal(topoRes.status, 200);
+    const topo = await topoRes.json();
+    for (const srv of topo.mcpServers) {
+      assert.ok(Array.isArray(srv.toolDetails) && srv.toolDetails.length >= 3);
+      assert.ok(srv.toolDetails.every((t) => typeof t.name === 'string' && typeof t.sampleArgs === 'object'));
+    }
+
+    // 2. POST /api/system/invoke-mcp: create_sku, add_stock_batch, deduct_stock_fefo, create_supplier
+    const badInvoke = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ server: 'unknown_mcp', tool: 'foo' }),
+    });
+    assert.equal(badInvoke.status, 400);
+
+    const createSkuInvoke = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'inventory_mcp',
+        tool: 'create_sku',
+        args: {
+          name: 'Good Day Cashew Biscuits 100g',
+          category: 'Bakery',
+          base_unit: 'pack',
+          selling_price: 25,
+          opening_qty: 10,
+        },
+      }),
+    });
+    assert.equal(createSkuInvoke.status, 200);
+    const createdSkuData = await createSkuInvoke.json();
+    assert.equal(createdSkuData.ok, true);
+    assert.equal(createdSkuData.data.sku.gst_rate, 5);
+    assert.equal(createdSkuData.data.sku.total_stock, 10);
+
+    const addBatchInvoke = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'inventory_mcp',
+        tool: 'add_stock_batch',
+        args: {
+          sku_query: 'Good Day Cashew Biscuits 100g',
+          qty: 15,
+          unit_cost: 20,
+          expiry_date: '2027-06-30',
+        },
+      }),
+    });
+    assert.equal(addBatchInvoke.status, 200);
+    const addBatchJson = await addBatchInvoke.json();
+    assert.equal(addBatchJson.data.new_total_stock, 25);
+
+    const deductInvoke = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'inventory_mcp',
+        tool: 'deduct_stock_fefo',
+        args: {
+          sku_query: 'Good Day Cashew Biscuits 100g',
+          quantity: 2,
+        },
+      }),
+    });
+    assert.equal(deductInvoke.status, 200);
+    const deductJson = await deductInvoke.json();
+    assert.ok(deductJson.sqliteDiff.some((d) => d.table === 'stock_moves' && d.after?.move_type === 'sale'));
+
+    const createSupInvoke = await app.request('/api/system/invoke-mcp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server: 'restock_mcp',
+        tool: 'create_supplier',
+        args: {
+          name: 'Everest Spice Depot',
+          contact_name: 'Karan',
+          whatsapp_phone: '+919820011199',
+          category: 'Spices',
+          lead_time_days: 2,
+        },
+      }),
+    });
+    assert.equal(createSupInvoke.status, 200);
+    const supInvokeJson = await createSupInvoke.json();
+    assert.equal(supInvokeJson.data.supplier.name, 'Everest Spice Depot');
+    assert.equal(supInvokeJson.data.already_existed, false);
+
+    // 3. Supplier CRUD REST endpoints (/api/suppliers)
+    const delReferencedRes = await app.request('/api/suppliers/1', { method: 'DELETE' });
+    assert.equal(delReferencedRes.status, 400);
+
+    const postSupRes = await app.request('/api/suppliers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Deccan Beverages',
+        contact_name: 'Arjun',
+        whatsapp_phone: '+919820077788',
+        category: 'Beverages',
+        lead_time_days: 2,
+      }),
+    });
+    assert.equal(postSupRes.status, 200);
+    const postSupJson = await postSupRes.json();
+    assert.equal(postSupJson.supplier.name, 'Deccan Beverages');
+
+    const patchSupRes = await app.request(`/api/suppliers/${postSupJson.supplier.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lead_time_days: 3, contact_name: 'Arjun Rao' }),
+    });
+    assert.equal(patchSupRes.status, 200);
+    const patchSupJson = await patchSupRes.json();
+    assert.equal(patchSupJson.supplier.lead_time_days, 3);
+    assert.equal(patchSupJson.supplier.contact_name, 'Arjun Rao');
+
+    const delSupRes = await app.request(`/api/suppliers/${postSupJson.supplier.id}`, {
+      method: 'DELETE',
+    });
+    assert.equal(delSupRes.status, 200);
+    const delSupJson = await delSupRes.json();
+    assert.equal(delSupJson.deleted, true);
+
+    // 4. PATCH /api/inventory/skus/:id & PATCH /api/inventory/batches/:id
+    const patchSkuRes = await app.request('/api/inventory/skus/1', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selling_price: 30, gst_rate: 5, reorder_point: 14 }),
+    });
+    assert.equal(patchSkuRes.status, 200);
+    const patchSkuJson = await patchSkuRes.json();
+    assert.equal(Number(patchSkuJson.sku.selling_price), 30);
+    assert.equal(Number(patchSkuJson.sku.gst_rate), 5);
+
+    const patchBatchRes = await app.request(`/api/inventory/batches/${addBatchJson.data.batch.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ qty_remaining: 20, notes: 'Cycle count adjustment' }),
+    });
+    assert.equal(patchBatchRes.status, 200);
+    const patchBatchJson = await patchBatchRes.json();
+    assert.equal(Number(patchBatchJson.batch.qty_remaining), 20);
+    assert.equal(patchBatchJson.qty_delta, 5);
+
+    // 5. Bill commit with create_if_missing + sku_id: 0 -> creates SKU + logs stock_moves receipt
+    const commitNewSkuRes = await app.request('/api/bill/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        supplier_id: 3,
+        invoice_no: 'OCR-NEW-9001',
+        items: [
+          {
+            sku_id: 0,
+            create_if_missing: true,
+            sku_name: 'Haldiram Bhujia 200g',
+            category: 'Snacks',
+            base_unit: 'pack',
+            selling_price: 55,
+            qty: 12,
+            unit_cost: 44,
+            expiry_date: '2027-04-30',
+          },
+        ],
+      }),
+    });
+    assert.equal(commitNewSkuRes.status, 200);
+    const commitNewSkuJson = await commitNewSkuRes.json();
+    assert.equal(commitNewSkuJson.ok, true);
+    assert.equal(commitNewSkuJson.batches.length, 1);
+    assert.equal(commitNewSkuJson.batches[0].sku_name, 'Haldiram Bhujia 200g');
+
+    // 6. CRM payment & Invoice pay with payment_method
+    const crmPayRes = await app.request('/api/crm/payment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customer_name: 'Sharma ji', amount: 50, payment_method: 'UPI' }),
+    });
+    assert.equal(crmPayRes.status, 200);
+    const crmPayJson = await crmPayRes.json();
+    assert.ok(crmPayJson.summary.includes('(via UPI)'));
+    assert.equal(crmPayJson.data.payment_method, 'UPI');
+
+    const newInvRes = await app.request('/api/invoices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ customer_name: 'Sharma ji', items: [{ sku_id: 1, qty: 2 }] }),
+    });
+    assert.equal(newInvRes.status, 200);
+    const newInvJson = await newInvRes.json();
+    const payInvRes = await app.request(`/api/invoices/${newInvJson.id}/pay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_method: 'Cash' }),
+    });
+    assert.equal(payInvRes.status, 200);
+    const payInvJson = await payInvRes.json();
+    assert.equal(payInvJson.payment_method, 'Cash');
+    assert.ok(payInvJson.summary.includes('via Cash'));
+
+    const dashCheck = await (await app.request('/api/dashboard')).json();
+    assert.ok(
+      dashCheck.transactions.some(
+        (t) => t.tx_type === 'sale_cash' && t.summary.includes(newInvJson.invoice_number) && t.summary.includes('via Cash')
+      )
+    );
+    assert.ok(
+      dashCheck.stockMoves.some((m) => m.move_type === 'sale' && m.sku_name === 'Good Day Cashew Biscuits 100g')
+    );
+    assert.ok(
+      dashCheck.stockMoves.some((m) => m.move_type === 'receipt' && m.sku_name === 'Haldiram Bhujia 200g')
+    );
+
+    // 7. Voice commands for add_stock & create_supplier
+    const voiceAddStockRes = await app.request('/api/voice/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript: 'Add 15 pouches of Amul milk expiring 2026-12-05' }),
+    });
+    assert.equal(voiceAddStockRes.status, 200);
+    const voiceAddStockJson = await voiceAddStockRes.json();
+    assert.equal(voiceAddStockJson.intent, 'add_stock');
+    assert.ok(voiceAddStockJson.traces.some((t) => t.tool === 'add_stock_batch'));
+
+    const voiceNewSkuRes = await app.request('/api/voice/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ transcript: 'Add 20 packs of Oreo Biscuit at ₹30' }),
+    });
+    assert.equal(voiceNewSkuRes.status, 200);
+    const voiceNewSkuJson = await voiceNewSkuRes.json();
+    assert.equal(voiceNewSkuJson.intent, 'add_stock');
+    assert.ok(voiceNewSkuJson.traces.some((t) => t.tool === 'create_sku'));
+
+    const voiceAddSupRes = await app.request('/api/voice/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        transcript: 'Add supplier Metro Wholesale phone 9820012345 category Beverages',
+      }),
+    });
+    assert.equal(voiceAddSupRes.status, 200);
+    const voiceAddSupJson = await voiceAddSupRes.json();
+    assert.equal(voiceAddSupJson.intent, 'create_supplier');
+    assert.ok(voiceAddSupJson.traces.some((t) => t.tool === 'create_supplier'));
+
+    // 8. Voice sale hardening: unmatched SKU via LLM tool call returns friendly 200, not 500
+    const origFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = async () =>
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      functionCall: {
+                        name: 'execute_sale',
+                        args: {
+                          payment_mode: 'sale_cash',
+                          items: [{ sku_query: 'Unicorn Magic Powder', quantity: 2 }],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+
+      const unknownSaleRes = await app.request('/api/voice/command', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-gemini-key': 'gem-test-key',
+        },
+        body: JSON.stringify({ transcript: 'Sell 2 Unicorn Magic Powder cash' }),
+      });
+      assert.equal(unknownSaleRes.status, 200);
+      const unknownSaleJson = await unknownSaleRes.json();
+      assert.equal(unknownSaleJson.intent, 'sale');
+      assert.ok(unknownSaleJson.spokenReply.includes('Unicorn Magic Powder'));
+      assert.ok(unknownSaleJson.confirmationCard.confidenceFlags.some((f) => f.severity === 'amber'));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('Gemini Vision multimodal OCR parses document_type, expiry dates, raw_text & assistant_suggestion', async () => {
+  const { db, app } = createTestHarness();
+  await db.ensureSeeded();
+  const origFetch = globalThis.fetch;
+
+  try {
+    // Verify date normalizer directly
+    const dmy = normalizeExpiryDate('15/03/2027');
+    assert.equal(dmy.expiryDate, '2027-03-15');
+    assert.equal(dmy.expirySource, 'printed');
+
+    const mmyyyy = normalizeExpiryDate('02/2027');
+    assert.equal(mmyyyy.expiryDate, '2027-02-28');
+    assert.equal(mmyyyy.expirySource, 'printed');
+
+    const bestBefore = normalizeExpiryDate('Best before 6 months', '2026-01-10');
+    assert.equal(bestBefore.expiryDate, '2026-07-10');
+    assert.equal(bestBefore.expirySource, 'printed');
+
+    globalThis.fetch = async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      assert.ok(url.includes('generativelanguage.googleapis.com'));
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      document_type: 'product_label',
+                      raw_text: 'MAGGI 2-Minute Noodles 70g | MRP Rs.14 | EXP: 15/03/2027',
+                      supplier_name: 'Nestle India',
+                      invoice_no: 'LBL-2026-77',
+                      invoice_date: '2026-11-29',
+                      assistant_suggestion: 'Add 10 packs of Maggi to stock expiring 2027-03-15',
+                      items: [
+                        {
+                          raw_text: 'Maggi 2-Minute Masala Noodles 70g x 10',
+                          matched_sku_id: 12,
+                          matched_sku_name: 'Maggi 2-Minute Masala Noodles 70g',
+                          qty: 10,
+                          unit: 'pack',
+                          unit_cost: 12,
+                          selling_price: 14,
+                          expiry_date: '15/03/2027',
+                          expiry_source: 'printed',
+                          confidence: 0.97,
+                          amber_flags: [],
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+
+    const directVision = await extractDocumentWithGeminiVision({
+      imageBase64: 'ZmFrZS1pbWFnZQ==',
+      mimeType: 'image/png',
+      skus: [],
+      geminiApiKeys: ['gem-vision-key'],
+    });
+    assert.ok(directVision);
+    assert.equal(directVision.source_mode, 'gemini_vision');
+    assert.equal(directVision.document_type, 'product_label');
+    assert.equal(directVision.items[0].expiry_date, '2027-03-15');
+
+    const ocrRes = await app.request('/api/bill/ocr', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gemini-key': 'gem-vision-key',
+      },
+      body: JSON.stringify({
+        imageBase64: 'data:image/jpeg;base64,ZmFrZS1pbWFnZQ==',
+        mimeType: 'image/jpeg',
+        filename: 'maggi-label.jpg',
+      }),
+    });
+    assert.equal(ocrRes.status, 200);
+    const ocrJson = await ocrRes.json();
+    assert.equal(ocrJson.parsed.source_mode, 'gemini_vision');
+    assert.equal(ocrJson.parsed.document_type, 'product_label');
+    assert.ok(ocrJson.parsed.ocr_engine.startsWith('Gemini Vision'));
+    assert.ok(ocrJson.parsed.raw_text.includes('MAGGI'));
+    assert.equal(ocrJson.parsed.assistant_suggestion, 'Add 10 packs of Maggi to stock expiring 2027-03-15');
+    assert.equal(ocrJson.parsed.items[0].matched_sku_id, 12);
+    assert.equal(ocrJson.parsed.items[0].expiry_date, '2027-03-15');
+    assert.equal(ocrJson.parsed.items[0].expiry_source, 'printed');
+  } finally {
+    globalThis.fetch = origFetch;
+    db.close();
+  }
+});
+
+test('D1Adapter caches schema verification across warm instances and resets cleanly', async () => {
+  const rawDb = new DatabaseSync(':memory:');
+  const executedSql = [];
+
+  function createMockStatement(sql, params = []) {
+    return {
+      bind(...values) {
+        return createMockStatement(sql, values);
+      },
+      async all() {
+        const stmt = rawDb.prepare(sql);
+        return { results: stmt.all(...params) };
+      },
+      async first() {
+        const stmt = rawDb.prepare(sql);
+        const row = stmt.get(...params);
+        return row ?? null;
+      },
+      async run() {
+        executedSql.push(sql);
+        const stmt = rawDb.prepare(sql);
+        const res = stmt.run(...params);
+        return { meta: { changes: Number(res.changes ?? 0), last_row_id: Number(res.lastInsertRowid ?? 0) } };
+      },
+    };
+  }
+
+  const mockD1 = {
+    prepare(query) {
+      return createMockStatement(query);
+    },
+    async batch(statements) {
+      const out = [];
+      for (const s of statements) {
+        out.push(await s.run());
+      }
+      return out;
+    },
+    async exec(query) {
+      rawDb.exec(query);
+    },
+  };
+
+  const coldAdapter = new D1Adapter(mockD1);
+  await coldAdapter.resetDemoData();
+  const coldAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
+  assert.equal(coldAlterCount, 4);
+
+  const countRow = await coldAdapter.get('SELECT COUNT(*) as cnt FROM skus');
+  assert.equal(Number(countRow.cnt), 20);
+
+  // Warm request creates a fresh D1Adapter instance: should skip ALTER TABLE upgrades
+  executedSql.length = 0;
+  const warmAdapter = new D1Adapter(mockD1);
+  await warmAdapter.ensureSeeded();
+  const warmAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
+  assert.equal(warmAlterCount, 0);
+
+  // resetDemoData resets module-level verification flag and re-runs upgrades + seed
+  executedSql.length = 0;
+  await warmAdapter.resetDemoData();
+  const resetAlterCount = executedSql.filter((s) => s.startsWith('ALTER TABLE')).length;
+  assert.equal(resetAlterCount, 4);
+
+  rawDb.close();
 });

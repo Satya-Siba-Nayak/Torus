@@ -102,6 +102,7 @@ export class SqliteAdapter implements DbAdapter {
     const schema = loadSqlFile('schema.sql', SCHEMA_SQL);
     const seed = loadSqlFile('seed.sql', SEED_SQL);
     this.db.exec(schema);
+    this.ensureUpgrades();
     this.db.exec(seed);
   }
 

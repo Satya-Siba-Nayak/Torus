@@ -1,15 +1,120 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { RotateCcw, Search } from 'lucide-react';
+import {
+  Banknote,
+  Building2,
+  CreditCard,
+  RotateCcw,
+  Search,
+  Smartphone,
+  Wallet,
+} from 'lucide-react';
+import type { TransactionRecord } from '@torus/shared';
+import { PageSkeleton } from '@/components/PageSkeleton';
 import { useShop } from '@/components/ShopProvider';
 
 type TxFilter = 'all' | 'sale_cash' | 'sale_upi' | 'sale_khata' | 'khata_payment';
+type StatusFilter = 'all' | 'active' | 'reverted';
+
+function resolvePaymentBadge(tx: TransactionRecord): {
+  label: string;
+  sublabel?: string;
+  tone: string;
+  Icon: React.ComponentType<{ className?: string }>;
+} {
+  const combined = `${tx.summary || ''} ${tx.transcript || ''}`.toLowerCase();
+  const explicitCard = /\b(card|debit|credit card|pos)\b/.test(combined);
+  const explicitBank = /\b(bank|neft|rtgs|imps|transfer)\b/.test(combined);
+  const explicitUpi = /\b(upi|gpay|phonepe|paytm|qr)\b/.test(combined);
+  const explicitCash = /\b(cash|nagad)\b/.test(combined);
+
+  if (tx.tx_type === 'sale_cash') {
+    return {
+      label: 'Cash',
+      sublabel: 'Counter Sale',
+      tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-400',
+      Icon: Banknote,
+    };
+  }
+  if (tx.tx_type === 'sale_upi') {
+    if (explicitCard) {
+      return {
+        label: 'Card',
+        sublabel: 'POS Swipe',
+        tone: 'border-violet-500/30 bg-violet-500/12 text-violet-300',
+        Icon: CreditCard,
+      };
+    }
+    if (explicitBank) {
+      return {
+        label: 'Bank Transfer',
+        sublabel: 'NEFT / IMPS',
+        tone: 'border-teal-500/30 bg-teal-500/12 text-teal-300',
+        Icon: Building2,
+      };
+    }
+    return {
+      label: 'UPI',
+      sublabel: 'Instant QR',
+      tone: 'border-sky-500/30 bg-sky-500/12 text-sky-300',
+      Icon: Smartphone,
+    };
+  }
+  if (tx.tx_type === 'sale_khata') {
+    return {
+      label: 'Store Credit',
+      sublabel: 'On Account',
+      tone: 'border-amber-500/30 bg-amber-500/12 text-amber-300',
+      Icon: Wallet,
+    };
+  }
+  // khata_payment — detect how the customer settled their balance
+  if (explicitCard) {
+    return {
+      label: 'Card',
+      sublabel: 'Due Settled',
+      tone: 'border-violet-500/30 bg-violet-500/12 text-violet-300',
+      Icon: CreditCard,
+    };
+  }
+  if (explicitBank) {
+    return {
+      label: 'Bank Transfer',
+      sublabel: 'Due Settled',
+      tone: 'border-teal-500/30 bg-teal-500/12 text-teal-300',
+      Icon: Building2,
+    };
+  }
+  if (explicitUpi) {
+    return {
+      label: 'UPI',
+      sublabel: 'Due Settled',
+      tone: 'border-sky-500/30 bg-sky-500/12 text-sky-300',
+      Icon: Smartphone,
+    };
+  }
+  if (explicitCash) {
+    return {
+      label: 'Cash',
+      sublabel: 'Due Settled',
+      tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-400',
+      Icon: Banknote,
+    };
+  }
+  return {
+    label: 'Cash / UPI',
+    sublabel: 'Due Settled',
+    tone: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-300',
+    Icon: Banknote,
+  };
+}
 
 export default function TransactionsPage() {
-  const { dashboard, handleUndo } = useShop();
+  const { dashboard, loading, handleUndo } = useShop();
   const transactions = dashboard?.transactions ?? [];
   const [filter, setFilter] = useState<TxFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
 
   // Exclude bill_ingest stock receipts — those live under Inventory > Stock Receipts
@@ -18,53 +123,128 @@ export default function TransactionsPage() {
     [transactions]
   );
 
+  const paymentTotals = useMemo(() => {
+    const active = salesAndPayments.filter((t) => !t.undone);
+    return {
+      cash: active.filter((t) => t.tx_type === 'sale_cash').reduce((s, t) => s + t.total_amount, 0),
+      upi: active.filter((t) => t.tx_type === 'sale_upi').reduce((s, t) => s + t.total_amount, 0),
+      credit: active
+        .filter((t) => t.tx_type === 'sale_khata')
+        .reduce((s, t) => s + t.total_amount, 0),
+      payments: active
+        .filter((t) => t.tx_type === 'khata_payment')
+        .reduce((s, t) => s + t.total_amount, 0),
+    };
+  }, [salesAndPayments]);
+
   const filtered = useMemo(() => {
     return salesAndPayments.filter((tx) => {
       if (filter !== 'all' && tx.tx_type !== filter) return false;
+      if (statusFilter === 'active' && tx.undone) return false;
+      if (statusFilter === 'reverted' && !tx.undone) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
+        const badge = resolvePaymentBadge(tx);
         return (
           tx.summary.toLowerCase().includes(q) ||
           (tx.transcript || '').toLowerCase().includes(q) ||
-          (tx.customer_name || '').toLowerCase().includes(q)
+          (tx.customer_name || '').toLowerCase().includes(q) ||
+          badge.label.toLowerCase().includes(q) ||
+          String(tx.id).includes(q)
         );
       }
       return true;
     });
-  }, [salesAndPayments, filter, search]);
+  }, [salesAndPayments, filter, statusFilter, search]);
+
+  if (loading && !dashboard) {
+    return <PageSkeleton titleWidth="w-44" cards={4} rows={7} />;
+  }
 
   return (
     <div className="space-y-6 pb-16">
       <div>
         <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">Transactions</h1>
         <p className="mt-1 text-xs text-zinc-500">
-          Sales and customer payment history with 1-click rollback
+          Complete sales &amp; settlement history with payment mode breakdown and 1-click rollback
         </p>
+      </div>
+
+      {/* Payment Breakdown Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-white/[0.07] bg-[#121216] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
+        <div className="p-4">
+          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <Banknote className="h-3.5 w-3.5 text-emerald-400" />
+            Cash Sales
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold text-emerald-400 tabular-nums">
+            ₹{Math.round(paymentTotals.cash).toLocaleString('en-IN')}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <Smartphone className="h-3.5 w-3.5 text-sky-400" />
+            UPI / Digital
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold text-sky-300 tabular-nums">
+            ₹{Math.round(paymentTotals.upi).toLocaleString('en-IN')}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <Wallet className="h-3.5 w-3.5 text-amber-400" />
+            Store Credit Billed
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold text-amber-300 tabular-nums">
+            ₹{Math.round(paymentTotals.credit).toLocaleString('en-IN')}
+          </div>
+        </div>
+        <div className="p-4">
+          <div className="flex items-center gap-1.5 text-[11px] text-zinc-500">
+            <CreditCard className="h-3.5 w-3.5 text-violet-400" />
+            Due Settlements
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold text-zinc-100 tabular-nums">
+            ₹{Math.round(paymentTotals.payments).toLocaleString('en-IN')}
+          </div>
+        </div>
       </div>
 
       {/* Filters */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
-          {[
-            { id: 'all', label: 'All' },
-            { id: 'sale_cash', label: 'Cash' },
-            { id: 'sale_upi', label: 'UPI' },
-            { id: 'sale_khata', label: 'Credit Sale' },
-            { id: 'khata_payment', label: 'Payment' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilter(tab.id as TxFilter)}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                filter === tab.id
-                  ? 'bg-white/[0.1] text-zinc-100'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
+            {[
+              { id: 'all', label: `All (${salesAndPayments.length})` },
+              { id: 'sale_cash', label: 'Cash' },
+              { id: 'sale_upi', label: 'UPI / Card' },
+              { id: 'sale_khata', label: 'Store Credit' },
+              { id: 'khata_payment', label: 'Settlements' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilter(tab.id as TxFilter)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                  filter === tab.id
+                    ? 'bg-white/[0.1] text-zinc-100'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+            className="rounded-lg border border-white/[0.07] bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
+          >
+            <option value="all">All Statuses</option>
+            <option value="active">Active Only</option>
+            <option value="reverted">Reverted Only</option>
+          </select>
         </div>
 
         <div className="relative sm:w-64">
@@ -73,7 +253,7 @@ export default function TransactionsPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search summary, customer..."
+            placeholder="Search customer, mode, item..."
             className="w-full rounded-lg border border-white/[0.07] bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
           />
         </div>
@@ -85,7 +265,8 @@ export default function TransactionsPage() {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-white/[0.06] text-[11px] font-medium uppercase tracking-[0.06em] text-zinc-500">
-                <th className="py-3 pl-4 pr-3">ID / Type</th>
+                <th className="py-3 pl-4 pr-3">ID</th>
+                <th className="py-3 px-3">Paid Via</th>
                 <th className="py-3 px-3">Details</th>
                 <th className="py-3 px-3">Customer</th>
                 <th className="py-3 px-3 text-right">Amount</th>
@@ -95,62 +276,73 @@ export default function TransactionsPage() {
             <tbody className="divide-y divide-white/[0.05]">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-xs text-zinc-500">
+                  <td colSpan={6} className="py-8 text-center text-xs text-zinc-500">
                     No matching transactions found.
                   </td>
                 </tr>
               ) : (
-                filtered.map((tx) => (
-                  <tr key={tx.id} className={tx.undone ? 'opacity-45' : 'hover:bg-white/[0.02]'}>
-                    <td className="py-3 pl-4 pr-3 align-top font-mono">
-                      <div className="text-zinc-200">#{tx.id}</div>
-                      <div className="text-[10px] uppercase text-zinc-500">
-                        {tx.tx_type === 'sale_khata'
-                          ? 'Credit Sale'
-                          : tx.tx_type === 'khata_payment'
-                            ? 'Payment'
-                            : tx.tx_type.replace('sale_', '')}
-                      </div>
-                    </td>
+                filtered.map((tx) => {
+                  const badge = resolvePaymentBadge(tx);
+                  const BadgeIcon = badge.Icon;
+                  return (
+                    <tr key={tx.id} className={tx.undone ? 'opacity-45' : 'hover:bg-white/[0.02]'}>
+                      <td className="py-3 pl-4 pr-3 align-top font-mono text-zinc-300">
+                        #{tx.id}
+                      </td>
 
-                    <td className="py-3 px-3 align-top max-w-md">
-                      <div className={`text-zinc-200 ${tx.undone ? 'line-through' : ''}`}>
-                        {tx.summary}
-                      </div>
-                      {tx.transcript && (
-                        <div className="mt-0.5 font-mono text-[10px] text-zinc-500 truncate">
-                          &ldquo;{tx.transcript}&rdquo;
-                        </div>
-                      )}
-                      <div className="mt-0.5 font-mono text-[10px] text-zinc-600">
-                        {tx.created_at}
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-3 align-top text-zinc-300">
-                      {tx.customer_name || <span className="text-zinc-600">Walk-in</span>}
-                    </td>
-
-                    <td className="py-3 px-3 align-top text-right font-mono font-medium text-zinc-100 tabular-nums">
-                      ₹{tx.total_amount.toLocaleString('en-IN')}
-                    </td>
-
-                    <td className="py-3 pl-3 pr-4 align-top text-right">
-                      {tx.undone ? (
-                        <span className="font-mono text-[10px] text-rose-400">REVERTED</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleUndo(tx.id)}
-                          className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-400 hover:border-rose-500/40 hover:text-rose-300 cursor-pointer"
+                      <td className="py-3 px-3 align-top whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${badge.tone}`}
                         >
-                          <RotateCcw className="h-3 w-3" />
-                          Undo
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))
+                          <BadgeIcon className="h-3 w-3" />
+                          {badge.label}
+                        </span>
+                        {badge.sublabel && (
+                          <div className="mt-0.5 pl-1 text-[10px] text-zinc-500">
+                            {badge.sublabel}
+                          </div>
+                        )}
+                      </td>
+
+                      <td className="py-3 px-3 align-top max-w-md">
+                        <div className={`text-zinc-200 ${tx.undone ? 'line-through' : ''}`}>
+                          {tx.summary}
+                        </div>
+                        {tx.transcript && (
+                          <div className="mt-0.5 font-mono text-[10px] text-zinc-500 truncate">
+                            &ldquo;{tx.transcript}&rdquo;
+                          </div>
+                        )}
+                        <div className="mt-0.5 font-mono text-[10px] text-zinc-600">
+                          {tx.created_at}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-3 align-top text-zinc-300">
+                        {tx.customer_name || <span className="text-zinc-500">Walk-in</span>}
+                      </td>
+
+                      <td className="py-3 px-3 align-top text-right font-mono font-medium text-zinc-100 tabular-nums">
+                        ₹{tx.total_amount.toLocaleString('en-IN')}
+                      </td>
+
+                      <td className="py-3 pl-3 pr-4 align-top text-right">
+                        {tx.undone ? (
+                          <span className="font-mono text-[10px] text-rose-400">REVERTED</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleUndo(tx.id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2 py-1 text-[11px] text-zinc-400 hover:border-rose-500/40 hover:text-rose-300 cursor-pointer"
+                          >
+                            <RotateCcw className="h-3 w-3" />
+                            Undo
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

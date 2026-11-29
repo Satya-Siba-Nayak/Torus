@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CrmDeal } from '@torus/shared';
+import { PageSkeleton } from '@/components/PageSkeleton';
 import { useShop } from '@/components/ShopProvider';
 import {
   createCrmDeal,
@@ -27,6 +28,7 @@ import {
   recordKhataPayment,
   updateCrmDealStage,
   updateKhataCustomer,
+  type PaymentMethod,
 } from '@/lib/api';
 
 const DEAL_STAGES: Array<{ id: CrmDeal['stage']; label: string }> = [
@@ -45,7 +47,7 @@ function deriveEmail(name: string): string {
 }
 
 export default function CustomersPage() {
-  const { dashboard, refreshDashboard, showToast, handleUndo } = useShop();
+  const { dashboard, loading, refreshDashboard, showToast, handleUndo } = useShop();
   const customers = dashboard?.customers ?? [];
   const transactions = dashboard?.transactions ?? [];
   const deals = dashboard?.deals ?? [];
@@ -63,6 +65,7 @@ export default function CustomersPage() {
   const [copiedPhone, setCopiedPhone] = useState(false);
   const [payAmount, setPayAmount] = useState('');
   const [payNote, setPayNote] = useState('');
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('UPI');
   const [payBusy, setPayBusy] = useState(false);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -128,12 +131,13 @@ export default function CustomersPage() {
       const res = await recordKhataPayment({
         customer_name: activeCustomer.name,
         amount: amt,
-        note: payNote.trim() || undefined,
+        payment_method: payMethod,
+        note: payNote.trim() || `Paid via ${payMethod}`,
       });
       setPayAmount('');
       setPayNote('');
       showToast(res.summary);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -250,6 +254,10 @@ export default function CustomersPage() {
       // ignore
     }
   };
+
+  if (loading && !dashboard) {
+    return <PageSkeleton titleWidth="w-52" cards={3} rows={6} />;
+  }
 
   return (
     <div className="space-y-6 pb-16">
@@ -574,11 +582,22 @@ export default function CustomersPage() {
                       className="w-full rounded-lg border border-white/[0.08] bg-[#0B0B0E] pl-8 pr-3 py-2 font-mono text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
                     />
                   </div>
+                  <select
+                    value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
+                    aria-label="Payment method"
+                    className="rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-2.5 py-2 text-xs text-zinc-200 focus:outline-none cursor-pointer shrink-0"
+                  >
+                    <option value="UPI">UPI</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Card">Card</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                  </select>
                   <input
                     type="text"
                     value={payNote}
                     onChange={(e) => setPayNote(e.target.value)}
-                    placeholder="Payment note (e.g. UPI or cash received)"
+                    placeholder="Payment note (optional)"
                     className="flex-1 rounded-lg border border-white/[0.08] bg-[#0B0B0E] px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-white/[0.2] focus:outline-none"
                   />
                   <button

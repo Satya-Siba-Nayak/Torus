@@ -150,6 +150,9 @@ export interface OcrBillLineItem {
   raw_text: string;
   matched_sku_id: number | null;
   matched_sku_name: string;
+  new_product_name?: string;
+  selling_price?: number;
+  category?: string;
   qty: number;
   unit: string;
   converted_base_qty: number;
@@ -168,7 +171,11 @@ export interface OcrBillParseResult {
   supplier_name: string;
   invoice_no: string;
   invoice_date: string;
-  source_mode: 'sarvam_extract' | 'zero_key_demo';
+  source_mode: 'gemini_vision' | 'sarvam_extract' | 'zero_key_demo';
+  raw_text?: string;
+  document_type?: 'supplier_bill' | 'product_label' | 'receipt' | 'customer_card' | 'general_note';
+  assistant_suggestion?: string;
+  ocr_engine?: string;
   items: OcrBillLineItem[];
   total_amount: number;
 }
@@ -257,6 +264,9 @@ export interface VoiceCommandResponse {
     | 'restock'
     | 'khata_payment'
     | 'create_customer'
+    | 'add_stock'
+    | 'create_supplier'
+    | 'create_invoice'
     | 'query'
     | 'chat'
     | 'unknown';
@@ -390,7 +400,7 @@ export interface InvoiceRecord {
 export interface StockMoveRecord {
   id: number;
   reference: string;
-  move_type: 'receipt' | 'delivery' | 'adjustment' | 'scrap';
+  move_type: 'receipt' | 'delivery' | 'adjustment' | 'scrap' | 'sale';
   sku_id: number;
   sku_name: string;
   qty_delta: number;
@@ -398,6 +408,12 @@ export interface StockMoveRecord {
   location_to: string;
   reason: string | null;
   created_at: string;
+}
+
+export interface McpToolDetail {
+  name: string;
+  description: string;
+  sampleArgs: Record<string, unknown>;
 }
 
 export interface McpServerHealthNode {
@@ -408,9 +424,12 @@ export interface McpServerHealthNode {
   status: 'online' | 'offline';
   latencyMs: number;
   tools: string[];
+  toolDetails?: McpToolDetail[];
   connectedWorkspaces: string[];
   error?: string;
 }
+
+export type McpServerHealth = McpServerHealthNode;
 
 export interface SystemTopologySnapshot {
   checkedAt: string;
@@ -828,7 +847,7 @@ export function resolveGstForProduct(category: string, productName = ''): GstCat
       };
     }
   }
-  if (cat === 'Bakery' && /\b(biscuit|cake|pastry|rusk|cookie|toast|wafer|parle)\b/i.test(name)) {
+  if (cat === 'Bakery' && /\b(biscuits?|cakes?|pastr(?:y|ies)|rusks?|cookies?|toasts?|wafers?|parle)\b/i.test(name)) {
     return {
       category: 'Bakery',
       gst_rate: 5,

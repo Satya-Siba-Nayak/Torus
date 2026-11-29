@@ -9,6 +9,8 @@ import { useLocalUserName } from '@/lib/user-prefs';
 import {
   VOICE_SHORTCUT_PRESETS,
   buildShortcutFromKeyEvent,
+  formatKeyCodeLabel,
+  isModifierCode,
   useVoicePrefs,
   type VoiceTriggerMode,
 } from '@/lib/voice-prefs';
@@ -69,6 +71,7 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
   const [ownerDraft, setOwnerDraft] = useState('');
   const [tab, setTab] = useState<'shop' | 'voice' | 'ai'>('shop');
   const [recordingKey, setRecordingKey] = useState(false);
+  const [heldModifierLabel, setHeldModifierLabel] = useState<string | null>(null);
 
   // Shop & GST Profile fields
   const [shopName, setShopName] = useState('');
@@ -106,13 +109,17 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
     }
   }, [open, shopProfile, localUserName]);
 
-  // Interactive shortcut key recorder
+  // Interactive shortcut key recorder (supports combos like Right Alt + Space AND solo modifiers like Right Alt)
   useEffect(() => {
     if (!recordingKey) {
       document.body.removeAttribute('data-recording-shortcut');
+      setHeldModifierLabel(null);
       return;
     }
     document.body.setAttribute('data-recording-shortcut', '1');
+    const heldCodes = new Set<string>();
+    let pendingModifierEvent: KeyboardEvent | null = null;
+
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
@@ -120,15 +127,39 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
         setRecordingKey(false);
         return;
       }
-      const nextBinding = buildShortcutFromKeyEvent(e);
+      if (e.code) heldCodes.add(e.code);
+
+      if (isModifierCode(e.code)) {
+        pendingModifierEvent = e;
+        setHeldModifierLabel(formatKeyCodeLabel(e.code));
+        return;
+      }
+
+      const nextBinding = buildShortcutFromKeyEvent(e, heldCodes);
       setVoicePrefs({ ...voicePrefs, shortcut: nextBinding });
       setRecordingKey(false);
       showToast(`Voice shortcut bound to ${nextBinding.label}`);
     };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code) heldCodes.delete(e.code);
+      if (pendingModifierEvent && isModifierCode(e.code)) {
+        const nextBinding = buildShortcutFromKeyEvent(pendingModifierEvent);
+        pendingModifierEvent = null;
+        setVoicePrefs({ ...voicePrefs, shortcut: nextBinding });
+        setRecordingKey(false);
+        showToast(`Voice shortcut bound to ${nextBinding.label}`);
+      }
+    };
+
     window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keyup', onKeyUp, true);
     return () => {
       document.body.removeAttribute('data-recording-shortcut');
       window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('keyup', onKeyUp, true);
     };
   }, [recordingKey, voicePrefs, setVoicePrefs, showToast]);
 
@@ -470,7 +501,9 @@ export function SettingsModal({ open, aiStatus, onClose, onUpdated }: SettingsMo
                 <span className="flex items-center gap-2">
                   <Keyboard className="h-4 w-4" />
                   {recordingKey
-                    ? 'Press any key or combo now (Esc to cancel)...'
+                    ? heldModifierLabel
+                      ? `Holding ${heldModifierLabel} — press Space/key for combo, or release for solo`
+                      : 'Press any key or combo now (e.g. Right Alt + Space, Esc to cancel)...'
                     : 'Click to record custom shortcut key'}
                 </span>
                 <kbd className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px]">

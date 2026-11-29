@@ -1,9 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowDown,
+  Check,
+  Code2,
+  Copy,
   Cpu,
   Database,
   ExternalLink,
@@ -11,10 +14,12 @@ import {
   Play,
   RefreshCw,
   Server,
+  Terminal,
+  Wrench,
 } from 'lucide-react';
 import type { McpServerName, SystemTopologySnapshot } from '@torus/shared';
 import { useShop } from '@/components/ShopProvider';
-import { fetchSystemTopology, pingMcpServer } from '@/lib/api';
+import { fetchSystemTopology, invokeMcpTool, pingMcpServer } from '@/lib/api';
 
 const WORKSPACE_CONTAINERS = [
   {
@@ -27,8 +32,8 @@ const WORKSPACE_CONTAINERS = [
   {
     name: 'CRM & Pipeline',
     href: '/crm',
-    tableKey: 'crm_deals',
-    unit: 'deals',
+    tableKey: 'khata_customers',
+    unit: 'customers',
     mcps: ['billing_khata_mcp'] as McpServerName[],
   },
   {
@@ -61,24 +66,71 @@ const WORKSPACE_CONTAINERS = [
   },
 ];
 
-const MCP_ACCENTS: Record<McpServerName, { dot: string; tag: string }> = {
-  inventory_mcp: { dot: 'bg-sky-400', tag: 'text-sky-300 border-sky-500/30 bg-sky-500/10' },
+const MCP_ACCENTS: Record<McpServerName, { dot: string; tag: string; border: string }> = {
+  inventory_mcp: {
+    dot: 'bg-sky-400',
+    tag: 'text-sky-300 border-sky-500/30 bg-sky-500/10',
+    border: 'border-sky-500/30',
+  },
   billing_khata_mcp: {
     dot: 'bg-violet-400',
     tag: 'text-violet-300 border-violet-500/30 bg-violet-500/10',
+    border: 'border-violet-500/30',
   },
   restock_mcp: {
     dot: 'bg-emerald-400',
     tag: 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10',
+    border: 'border-emerald-500/30',
   },
 };
 
+const DEFAULT_SAMPLE_ARGS: Record<string, Record<string, unknown>> = {
+  list_inventory: { filter: 'low_stock' },
+  lookup_sku: { query: 'amul doodh', limit: 3 },
+  get_morning_briefing_data: {},
+  deduct_stock_fefo: { sku_query: 'amul milk', quantity: 1, unit: 'pouch' },
+  add_stock_batch: { sku_query: 'amul milk', qty: 5, unit_cost: 25 },
+  create_sku: { name: 'Parle-G Gold 100g', category: 'Snacks', base_unit: 'pack', selling_price: 10, opening_qty: 20 },
+  get_khata_ledger: {},
+  list_recent_transactions: { limit: 10 },
+  create_customer: { name: 'Demo Customer', phone: '+91 98200 11223', credit_limit: 2500 },
+  record_khata_payment: { customer_query: 'Sharma ji', amount: 100, payment_method: 'UPI' },
+  list_suppliers: {},
+  analyze_restock_needs: { include_near_threshold: true },
+  generate_whatsapp_restock_orders: {},
+  create_supplier: { name: 'Metro Cash & Carry', contact_name: 'Suresh', whatsapp_phone: '+91 98200 55443', category: 'General Wholesale', lead_time_days: 2 },
+};
+
+type ToolDetail = {
+  name: string;
+  description: string;
+  sampleArgs?: Record<string, unknown>;
+};
+
+type ExtendedServerHealth = SystemTopologySnapshot['mcpServers'][number] & {
+  toolDetails?: ToolDetail[];
+};
+
 export default function TopologyPage() {
-  const { traces, sseConnected, showToast } = useShop();
+  const { traces, sseConnected, refreshDashboard, showToast } = useShop();
   const [topology, setTopology] = useState<SystemTopologySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [pinging, setPinging] = useState<McpServerName | null>(null);
   const [selectedMcp, setSelectedMcp] = useState<McpServerName | null>(null);
+
+  // Interactive MCP Tool Playground state
+  const [playServer, setPlayServer] = useState<McpServerName>('inventory_mcp');
+  const [playTool, setPlayTool] = useState<string>('list_inventory');
+  const [playArgsText, setPlayArgsText] = useState<string>('{\n  "filter": "low_stock"\n}');
+  const [playRunning, setPlayRunning] = useState(false);
+  const [playResult, setPlayResult] = useState<{
+    ok: boolean;
+    latencyMs: number;
+    summary: string;
+    data: unknown;
+    sqliteDiff?: unknown[];
+  } | null>(null);
+  const [copiedJson, setCopiedJson] = useState(false);
 
   const loadTopology = useCallback(async () => {
     setLoading(true);
@@ -96,6 +148,59 @@ export default function TopologyPage() {
     void loadTopology();
   }, [loadTopology]);
 
+  const servers = (topology?.mcpServers ?? []) as ExtendedServerHealth[];
+
+  const activePlayServerObj = useMemo(
+    () => servers.find((s) => s.server === playServer) ?? servers[0] ?? null,
+    [servers, playServer]
+  );
+
+  const activeTools: ToolDetail[] = useMemo(() => {
+    if (!activePlayServerObj) return [];
+    if (activePlayServerObj.toolDetails?.length) return activePlayServerObj.toolDetails;
+    return activePlayServerObj.tools.map((name) => ({
+      name,
+      description: `Invoke ${name} on ${activePlayServerObj.server}`,
+      sampleArgs: DEFAULT_SAMPLE_ARGS[name] ?? {},
+    }));
+  }, [activePlayServerObj]);
+
+  const selectPlaygroundTool = (server: McpServerName, toolName: string, sample?: Record<string, unknown>) => {
+    setPlayServer(server);
+    setPlayTool(toolName);
+    const argsObj = sample ?? DEFAULT_SAMPLE_ARGS[toolName] ?? {};
+    setPlayArgsText(JSON.stringify(argsObj, null, 2));
+    setPlayResult(null);
+  };
+
+  const handleRunPlayground = async () => {
+    let parsedArgs: Record<string, unknown> = {};
+    try {
+      parsedArgs = playArgsText.trim() ? (JSON.parse(playArgsText) as Record<string, unknown>) : {};
+    } catch {
+      showToast('Invalid JSON in arguments box.');
+      return;
+    }
+
+    setPlayRunning(true);
+    try {
+      const res = await invokeMcpTool(playServer, playTool, parsedArgs);
+      setPlayResult({
+        ok: res.ok,
+        latencyMs: res.latencyMs,
+        summary: res.summary,
+        data: res.data,
+        sqliteDiff: res.sqliteDiff,
+      });
+      showToast(`${playServer}.${playTool} succeeded in ${res.latencyMs}ms`);
+      await Promise.all([loadTopology(), refreshDashboard({ broadcast: true, silent: true })]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : `Failed executing ${playTool}`);
+    } finally {
+      setPlayRunning(false);
+    }
+  };
+
   const handleTestMcp = async (server: McpServerName) => {
     setPinging(server);
     try {
@@ -109,8 +214,19 @@ export default function TopologyPage() {
     }
   };
 
-  const popOutWindow = (href: string) => {
-    window.open(href, '_blank', 'noopener,noreferrer,width=1360,height=880');
+  const openInNewTab = (href: string) => {
+    window.open(href, '_blank', 'noopener,noreferrer');
+  };
+
+  const copyResponse = async () => {
+    if (!playResult) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(playResult.data, null, 2));
+      setCopiedJson(true);
+      setTimeout(() => setCopiedJson(false), 1500);
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -119,22 +235,22 @@ export default function TopologyPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-[-0.02em] text-zinc-100">
-            System &amp; MCP Topology
+            MCP Command Center &amp; Topology
           </h1>
           <p className="mt-1 text-xs text-zinc-500">
-            Live architecture map of all ERP module containers, decoupled Streamable HTTP MCP
-            servers, and shared database
+            Inspect decoupled Streamable HTTP MCP servers, execute live JSON-RPC tools, and launch
+            multi-tab ERP workspaces
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => popOutWindow('/topology')}
+            onClick={() => openInNewTab('/topology')}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-[#17171C] cursor-pointer"
           >
             <ExternalLink className="h-3.5 w-3.5 text-zinc-400" />
-            Pop Out Window
+            Open in New Tab
           </button>
           <button
             type="button"
@@ -147,16 +263,18 @@ export default function TopologyPage() {
             ) : (
               <RefreshCw className="h-3.5 w-3.5" />
             )}
-            Probe MCPs
+            Probe All MCPs
           </button>
         </div>
       </div>
 
-      {/* Layer 1: App Workspace Containers */}
+      {/* Layer 1: Multi-Tab ERP Workspaces */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-[0.07em] text-zinc-500">
-          <span>Layer 1 · ERP Module Workspaces (Click pop-out to open in separate window)</span>
-          <span className="font-mono text-[10px] text-zinc-600">Click an MCP below to highlight links</span>
+          <span>Layer 1 · Multi-Tab ERP Workspaces (Auto-synced across tabs &amp; devices)</span>
+          <span className="hidden sm:inline font-mono text-[10px] text-zinc-600">
+            Click ↗ to open any module in its own tab
+          </span>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -176,8 +294,8 @@ export default function TopologyPage() {
                   <div className="text-xs font-semibold text-zinc-100 leading-tight">{wc.name}</div>
                   <button
                     type="button"
-                    onClick={() => popOutWindow(wc.href)}
-                    title={`Open ${wc.name} in separate window`}
+                    onClick={() => openInNewTab(wc.href)}
+                    title={`Open ${wc.name} in a new browser tab`}
                     className="rounded p-1 text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-100 cursor-pointer shrink-0"
                   >
                     <ExternalLink className="h-3 w-3" />
@@ -209,7 +327,7 @@ export default function TopologyPage() {
       {/* Connector Arrow */}
       <div className="flex items-center justify-center gap-2 text-[11px] font-mono text-zinc-500">
         <ArrowDown className="h-3.5 w-3.5" />
-        <span>HTTP REST + SSE Stream (/api/*)</span>
+        <span>HTTP REST + SSE + BroadcastChannel Live Sync</span>
         <ArrowDown className="h-3.5 w-3.5" />
       </div>
 
@@ -222,7 +340,7 @@ export default function TopologyPage() {
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-semibold text-zinc-100">
-                Torus API Orchestrator (Hono + AI Router)
+                Torus API Orchestrator (Hono + Multi-Key AI Router)
               </h2>
               <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -231,9 +349,9 @@ export default function TopologyPage() {
             </div>
             <p className="mt-0.5 text-xs text-zinc-400">
               Runtime: <span className="font-mono text-zinc-300">{topology?.runtime || '...'}</span>{' '}
-              · Mode:{' '}
+              · AI:{' '}
               <span className="font-mono text-zinc-300">
-                {topology?.orchestrator.aiMode === 'live_ai' ? 'Live AI' : 'Zero-Key Demo'}
+                {topology?.orchestrator.llmProvider || 'Loading...'}
               </span>{' '}
               · SSE:{' '}
               <span className={sseConnected ? 'text-emerald-400 font-mono' : 'text-zinc-500 font-mono'}>
@@ -244,23 +362,22 @@ export default function TopologyPage() {
         </div>
 
         <div className="font-mono text-xs text-zinc-400 tabular-nums">
-          {traces.length} traces captured
+          {traces.length} live trace(s)
         </div>
-      </div>
-
-      {/* Connector Arrow */}
-      <div className="flex items-center justify-center gap-2 text-[11px] font-mono text-zinc-500">
-        <ArrowDown className="h-3.5 w-3.5" />
-        <span>Streamable HTTP MCP Protocol (@modelcontextprotocol/sdk JSON-RPC)</span>
-        <ArrowDown className="h-3.5 w-3.5" />
       </div>
 
       {/* Layer 3: 3 Decoupled MCP Server Containers */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {(topology?.mcpServers ?? []).map((node) => {
+        {servers.map((node) => {
           const accent = MCP_ACCENTS[node.server];
           const active = selectedMcp === node.server;
-          const callCount = traces.filter((t) => t.server === node.server).length;
+          const serverTraces = traces.filter((t) => t.server === node.server);
+          const avgMs =
+            serverTraces.length > 0
+              ? Math.round(
+                  serverTraces.reduce((s, t) => s + t.latencyMs, 0) / serverTraces.length
+                )
+              : node.latencyMs;
 
           return (
             <div
@@ -291,7 +408,7 @@ export default function TopologyPage() {
                         node.status === 'online' ? 'bg-emerald-400' : 'bg-rose-400'
                       }`}
                     />
-                    {node.status.toUpperCase()} · {node.latencyMs}ms
+                    {node.status.toUpperCase()} · {avgMs}ms
                   </span>
                 </div>
 
@@ -299,36 +416,38 @@ export default function TopologyPage() {
                   <div className="truncate">Endpoint: {node.endpoint}</div>
                   <div>
                     Transport: <span className="text-zinc-200">{node.transport}</span> · Calls:{' '}
-                    <span className="text-zinc-200">{callCount}</span>
+                    <span className="text-zinc-200">{serverTraces.length}</span>
                   </div>
                 </div>
 
-                {node.error && (
-                  <div className="rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
-                    {node.error}
-                  </div>
-                )}
-
                 <div>
                   <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1.5">
-                    Registered MCP Tools ({node.tools.length})
+                    Registered Tools ({node.tools.length}) — click to test in Playground
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {node.tools.map((tool) => (
-                      <span
-                        key={tool}
-                        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${accent.tag}`}
-                      >
-                        {tool}
-                      </span>
-                    ))}
+                    {node.tools.map((tool) => {
+                      const td = node.toolDetails?.find((d) => d.name === tool);
+                      return (
+                        <button
+                          key={tool}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectPlaygroundTool(node.server, tool, td?.sampleArgs);
+                          }}
+                          className={`rounded border px-1.5 py-0.5 font-mono text-[10px] hover:brightness-125 transition-all cursor-pointer ${accent.tag}`}
+                        >
+                          {tool}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
                 <span className="text-[11px] text-zinc-500">
-                  {node.connectedWorkspaces.length} connected modules
+                  {node.connectedWorkspaces.length} modules linked
                 </span>
                 <button
                   type="button"
@@ -344,7 +463,7 @@ export default function TopologyPage() {
                   ) : (
                     <Play className="h-3 w-3" />
                   )}
-                  Test Live Tool
+                  Ping Server
                 </button>
               </div>
             </div>
@@ -352,11 +471,140 @@ export default function TopologyPage() {
         })}
       </div>
 
-      {/* Connector Arrow */}
-      <div className="flex items-center justify-center gap-2 text-[11px] font-mono text-zinc-500">
-        <ArrowDown className="h-3.5 w-3.5" />
-        <span>Shared SQLite WAL / Cloudflare D1 Adapter (@torus/db)</span>
-        <ArrowDown className="h-3.5 w-3.5" />
+      {/* Interactive Live MCP Tool Playground */}
+      <div className="rounded-xl border border-white/[0.1] bg-[#121216] overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 border-b border-white/[0.06] bg-[#15151B]">
+          <div className="flex items-center gap-2">
+            <Wrench className="h-4 w-4 text-emerald-400" />
+            <div>
+              <h3 className="text-sm font-semibold text-zinc-100">
+                Interactive MCP Tool Playground
+              </h3>
+              <p className="text-[11px] text-zinc-400">
+                Invoke any registered MCP tool live over Streamable HTTP and inspect real DB diffs
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(['inventory_mcp', 'billing_khata_mcp', 'restock_mcp'] as McpServerName[]).map((srv) => (
+              <button
+                key={srv}
+                type="button"
+                onClick={() => {
+                  const sObj = servers.find((x) => x.server === srv);
+                  const firstTool = sObj?.tools[0] || 'list_inventory';
+                  const td = sObj?.toolDetails?.find((d) => d.name === firstTool);
+                  selectPlaygroundTool(srv, firstTool, td?.sampleArgs);
+                }}
+                className={`rounded-md px-2.5 py-1 font-mono text-[11px] transition-colors cursor-pointer ${
+                  playServer === srv
+                    ? 'bg-white/[0.12] text-zinc-100 font-semibold'
+                    : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {srv.replace('_mcp', '')}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">
+          {/* Tool List */}
+          <div className="lg:col-span-4 p-3 space-y-1.5 max-h-[360px] overflow-y-auto">
+            {activeTools.map((t) => {
+              const selected = playTool === t.name;
+              return (
+                <button
+                  key={t.name}
+                  type="button"
+                  onClick={() => selectPlaygroundTool(playServer, t.name, t.sampleArgs)}
+                  className={`w-full rounded-lg border p-2.5 text-left transition-all cursor-pointer ${
+                    selected
+                      ? 'border-emerald-500/45 bg-emerald-500/[0.08]'
+                      : 'border-white/[0.06] bg-[#0D0D11] hover:border-white/[0.14]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-semibold text-zinc-100">{t.name}</span>
+                    {selected && (
+                      <span className="font-mono text-[9px] text-emerald-400 uppercase">Selected</span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-zinc-400 line-clamp-2">{t.description}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Arguments + Execute + Live JSON Output */}
+          <div className="lg:col-span-8 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-mono text-xs text-zinc-200">
+                <Terminal className="h-3.5 w-3.5 text-emerald-400" />
+                <span>{playServer}</span>
+                <span className="text-zinc-500">/</span>
+                <span className="text-emerald-300 font-semibold">{playTool}</span>
+              </div>
+              <button
+                type="button"
+                disabled={playRunning}
+                onClick={() => void handleRunPlayground()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-600 cursor-pointer disabled:opacity-50"
+              >
+                {playRunning ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                Execute Live Tool
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">
+                JSON Arguments
+              </label>
+              <textarea
+                rows={4}
+                value={playArgsText}
+                onChange={(e) => setPlayArgsText(e.target.value)}
+                spellCheck={false}
+                className="w-full rounded-lg border border-white/[0.08] bg-[#0A0A0D] p-3 font-mono text-xs text-zinc-100 focus:border-emerald-500/40 focus:outline-none"
+              />
+            </div>
+
+            {playResult && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs">
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                      OK · {playResult.latencyMs}ms
+                    </span>
+                    <span className="text-zinc-300 truncate">{playResult.summary}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void copyResponse()}
+                    className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2 py-1 text-[10px] text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                  >
+                    {copiedJson ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                    {copiedJson ? 'Copied' : 'Copy JSON'}
+                  </button>
+                </div>
+
+                {playResult.sqliteDiff && playResult.sqliteDiff.length > 0 && (
+                  <div className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 font-mono text-[10px] text-amber-200">
+                    DB Mutations Recorded: {playResult.sqliteDiff.length} row(s) updated
+                  </div>
+                )}
+
+                <pre className="rounded-lg border border-white/[0.08] bg-[#0A0A0D] p-3 font-mono text-[11px] text-zinc-300 max-h-56 overflow-auto">
+                  {JSON.stringify(playResult.data, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Layer 4: Shared Database + Live MCP Call Stream */}
@@ -393,17 +641,20 @@ export default function TopologyPage() {
               <Activity className="h-4 w-4 text-emerald-400" />
               <h3 className="text-xs font-semibold text-zinc-100">Live MCP Traffic</h3>
             </div>
-            <span className="font-mono text-[10px] text-zinc-500">Real-time SSE</span>
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-zinc-500">
+              <Code2 className="h-3 w-3" />
+              Real-time SSE
+            </span>
           </div>
 
           <div className="space-y-1.5 max-h-48 overflow-y-auto">
             {traces.length === 0 ? (
               <div className="py-6 text-center text-xs text-zinc-500">
-                Click &ldquo;Test Live Tool&rdquo; on any MCP container above to watch live JSON-RPC
+                Execute any tool in the Playground above or speak to Torus to watch live JSON-RPC
                 traffic.
               </div>
             ) : (
-              traces.slice(0, 8).map((tr) => (
+              traces.slice(0, 10).map((tr) => (
                 <div
                   key={tr.id}
                   className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.05] bg-[#0B0B0E] px-3 py-2 text-[11px] font-mono"

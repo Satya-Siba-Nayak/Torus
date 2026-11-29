@@ -160,6 +160,126 @@ function scoreSkuMatch(query: string, sku: SkuRecord): number {
   return qTokens.length > 0 ? Math.round((hits / qTokens.length) * 70) : 0;
 }
 
+async function resolveValidSupplierId(db: DbAdapter, preferredId?: number): Promise<number> {
+  if (preferredId && preferredId > 0) {
+    const found = await db.get<{ id: number }>('SELECT id FROM suppliers WHERE id = ?', [preferredId]);
+    if (found) return found.id;
+  }
+  const first = await db.get<{ id: number }>('SELECT id FROM suppliers ORDER BY id ASC LIMIT 1');
+  return first?.id ?? 1;
+}
+
+async function createSkuInDb(
+  db: DbAdapter,
+  params: {
+    name: string;
+    category?: string;
+    base_unit?: string;
+    selling_price: number;
+    cost_price?: number;
+    reorder_point?: number;
+    shelf_life_days?: number;
+    supplier_id?: number;
+  }
+): Promise<{ sku: RawSkuRow; diff: SqliteDiffEntry }> {
+  const cleanName = params.name.trim();
+  const category = (params.category || 'Staples').trim() || 'Staples';
+  const baseUnit = (params.base_unit || 'pack').trim() || 'pack';
+  const sellingPrice = roundMoney(Math.max(1, Number(params.selling_price)));
+  const costPrice = roundMoney(
+    params.cost_price !== undefined && Number.isFinite(Number(params.cost_price))
+      ? Math.max(0, Number(params.cost_price))
+      : sellingPrice * 0.85
+  );
+  const reorderPoint =
+    params.reorder_point !== undefined && Number.isFinite(Number(params.reorder_point))
+      ? Math.max(0, Number(params.reorder_point))
+      : 5;
+  const shelfLife =
+    params.shelf_life_days !== undefined && Number.isFinite(Number(params.shelf_life_days))
+      ? Math.max(1, Number(params.shelf_life_days))
+      : CATEGORY_SHELF_LIFE_DEFAULTS[category] ?? 180;
+  const supplierId = await resolveValidSupplierId(db, params.supplier_id);
+  const gstRule = resolveGstForProduct(category, cleanName);
+
+  const prefix =
+    cleanName
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 4) || 'SKU';
+  const skuCode = `${prefix}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const aliases = Array.from(
+    new Set([
+      cleanName.toLowerCase(),
+      ...cleanName
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 2),
+    ])
+  );
+
+  const res = await db.run(
+    `INSERT INTO skus (sku_code, name, hinglish_aliases, category, base_unit, selling_price, cost_price, gst_rate, hsn_code, reorder_point, reorder_qty, default_shelf_life_days, supplier_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      skuCode,
+      cleanName,
+      JSON.stringify(aliases),
+      category,
+      baseUnit,
+      sellingPrice,
+      costPrice,
+      gstRule.gst_rate,
+      gstRule.hsn_code,
+      reorderPoint,
+      Math.max(2, reorderPoint * 2),
+      shelfLife,
+      supplierId,
+    ]
+  );
+
+  const inserted = await db.get<RawSkuRow>('SELECT * FROM skus WHERE id = ?', [res.lastInsertRowid]);
+  const skuRow: RawSkuRow = inserted ?? {
+    id: res.lastInsertRowid,
+    sku_code: skuCode,
+    name: cleanName,
+    hinglish_aliases: JSON.stringify(aliases),
+    category,
+    base_unit: baseUnit,
+    selling_price: sellingPrice,
+    cost_price: costPrice,
+    gst_rate: gstRule.gst_rate,
+    hsn_code: gstRule.hsn_code,
+    reorder_point: reorderPoint,
+    reorder_qty: Math.max(2, reorderPoint * 2),
+    default_shelf_life_days: shelfLife,
+    units_per_patta: null,
+    units_per_peti: null,
+    supplier_id: supplierId,
+    last_sold_at: null,
+  };
+
+  return {
+    sku: skuRow,
+    diff: {
+      table: 'skus',
+      action: 'INSERT',
+      rowKey: `id=${skuRow.id} (${skuRow.sku_code})`,
+      before: null,
+      after: {
+        id: skuRow.id,
+        sku_code: skuRow.sku_code,
+        name: skuRow.name,
+        category: skuRow.category,
+        selling_price: skuRow.selling_price,
+        gst_rate: gstRule.gst_rate,
+        hsn_code: gstRule.hsn_code,
+      },
+    },
+  };
+}
+
 export function createInventoryMcpServer(db: DbAdapter): McpServer {
   const server = new McpServer({
     name: 'inventory_mcp',
@@ -168,7 +288,7 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
 
   server.tool(
     'list_inventory',
-    'List all Kirana SKUs with FEFO-ordered batches, stock levels, expiry alerts, low-stock flags, and dead-stock flags.',
+    'List all retail SKUs with FEFO-ordered batches, stock levels, expiry alerts, low-stock flags, and dead-stock flags.',
     {
       filter: z.enum(['all', 'low_stock', 'expiring', 'dead_stock']).optional(),
       category: z.string().optional(),
@@ -331,6 +451,34 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
       });
 
       const actualDeducted = roundQty(qtyNeeded - remaining);
+      if (actualDeducted > 0) {
+        const moveRef = `SALE-${targetSku.sku_code.split('-')[0]}-${Math.floor(1000 + Math.random() * 9000)}`;
+        const moveRes = await db.run(
+          `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+           VALUES (?, 'sale', ?, ?, ?, 'Main Store', 'Customer', ?)`,
+          [
+            moveRef,
+            targetSku.id,
+            targetSku.name,
+            -actualDeducted,
+            `Deducted via ${strategy} (${quantity} ${unit ?? targetSku.base_unit})`,
+          ]
+        );
+        sqliteDiff.push({
+          table: 'stock_moves',
+          action: 'INSERT',
+          rowKey: `id=${moveRes.lastInsertRowid} (${moveRef})`,
+          before: null,
+          after: {
+            move_type: 'sale',
+            sku_id: targetSku.id,
+            sku_name: targetSku.name,
+            qty_delta: -actualDeducted,
+            location_from: 'Main Store',
+            location_to: 'Customer',
+          },
+        });
+      }
       const lineTotal = roundMoney(actualDeducted * targetSku.selling_price);
 
       return {
@@ -365,14 +513,265 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
   );
 
   server.tool(
+    'add_stock_batch',
+    'Add a dated stock batch to an existing retail SKU and log a stock receipt movement.',
+    {
+      sku_id: z.number().int().optional(),
+      sku_query: z.string().optional(),
+      qty: z.number().positive(),
+      unit_cost: z.number().nonnegative().optional(),
+      expiry_date: z.string().optional(),
+      notes: z.string().optional(),
+    },
+    async ({ sku_id, sku_query, qty, unit_cost, expiry_date, notes }) => {
+      await db.ensureSeeded();
+      const all = await fetchEnrichedInventory(db);
+      let targetSku: SkuRecord | undefined;
+
+      if (sku_id !== undefined && sku_id > 0) {
+        targetSku = all.find((s) => s.id === sku_id);
+      } else if (sku_query) {
+        const ranked = all
+          .map((sku) => ({ sku, score: scoreSkuMatch(sku_query, sku) }))
+          .sort((a, b) => b.score - a.score);
+        if (ranked[0] && ranked[0].score >= 35) {
+          targetSku = ranked[0].sku;
+        }
+      }
+
+      if (!targetSku) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                error: `SKU not found for ${sku_id ?? sku_query ?? 'unknown'}`,
+                sqliteDiff: [],
+              }),
+            },
+          ],
+        };
+      }
+
+      const qtyRounded = roundQty(qty);
+      const costPrice =
+        unit_cost !== undefined && Number.isFinite(Number(unit_cost))
+          ? roundMoney(unit_cost)
+          : targetSku.cost_price;
+      const shelfLife =
+        Number(targetSku.default_shelf_life_days) ||
+        CATEGORY_SHELF_LIFE_DEFAULTS[targetSku.category] ||
+        180;
+      const expiryDate = expiry_date && expiry_date.trim() ? expiry_date.trim() : addDaysIso(shelfLife);
+      const batchCode = `${targetSku.sku_code.split('-')[0]}-ADD-${Math.floor(100 + Math.random() * 900)}`;
+      const cleanNotes = notes?.trim() || 'Manual stock batch addition';
+
+      const batchRes = await db.run(
+        `INSERT INTO inventory_batches (sku_id, batch_code, qty_remaining, qty_initial, cost_price, expiry_date, source, notes)
+         VALUES (?, ?, ?, ?, ?, ?, 'manual', ?)`,
+        [targetSku.id, batchCode, qtyRounded, qtyRounded, costPrice, expiryDate, cleanNotes]
+      );
+
+      const moveRef = `WH/IN/${batchRes.lastInsertRowid}`;
+      const moveRes = await db.run(
+        `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+         VALUES (?, 'receipt', ?, ?, ?, 'Supplier', 'Main Store', ?)`,
+        [moveRef, targetSku.id, targetSku.name, qtyRounded, cleanNotes]
+      );
+
+      const batch = {
+        id: batchRes.lastInsertRowid,
+        sku_id: targetSku.id,
+        batch_code: batchCode,
+        qty_remaining: qtyRounded,
+        qty_initial: qtyRounded,
+        cost_price: costPrice,
+        expiry_date: expiryDate,
+        source: 'manual',
+        notes: cleanNotes,
+      };
+      const newTotalStock = roundQty(targetSku.total_stock + qtyRounded);
+
+      const sqliteDiff: SqliteDiffEntry[] = [
+        {
+          table: 'inventory_batches',
+          action: 'INSERT',
+          rowKey: `id=${batch.id} (${batchCode})`,
+          before: null,
+          after: batch,
+        },
+        {
+          table: 'stock_moves',
+          action: 'INSERT',
+          rowKey: `id=${moveRes.lastInsertRowid} (${moveRef})`,
+          before: null,
+          after: {
+            move_type: 'receipt',
+            sku_id: targetSku.id,
+            qty_delta: qtyRounded,
+            location_from: 'Supplier',
+            location_to: 'Main Store',
+          },
+        },
+      ];
+
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Added ${qtyRounded} ${targetSku.base_unit} to ${targetSku.name} (batch ${batchCode}, exp ${expiryDate}, total ${newTotalStock})`,
+              sqliteDiff,
+              data: {
+                sku_id: targetSku.id,
+                sku_name: targetSku.name,
+                batch,
+                new_total_stock: newTotalStock,
+              },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
+    'create_sku',
+    'Create a new retail SKU with automatic India GST 2.0 rate & HSN resolution and optional opening stock batch.',
+    {
+      name: z.string().min(1),
+      category: z.string().optional(),
+      base_unit: z.string().optional(),
+      selling_price: z.number().positive(),
+      cost_price: z.number().nonnegative().optional(),
+      opening_qty: z.number().nonnegative().optional(),
+      expiry_date: z.string().optional(),
+      reorder_point: z.number().nonnegative().optional(),
+      supplier_id: z.number().int().optional(),
+    },
+    async ({
+      name,
+      category,
+      base_unit,
+      selling_price,
+      cost_price,
+      opening_qty,
+      expiry_date,
+      reorder_point,
+      supplier_id,
+    }) => {
+      await db.ensureSeeded();
+      const cleanName = name.trim();
+      const all = await fetchEnrichedInventory(db);
+      const existing = all.find((s) => s.name.toLowerCase() === cleanName.toLowerCase());
+      if (existing) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                summary: `SKU ${existing.name} already exists (#${existing.id})`,
+                sqliteDiff: [],
+                data: { sku: existing, already_existed: true },
+              }),
+            },
+          ],
+        };
+      }
+
+      const sqliteDiff: SqliteDiffEntry[] = [];
+      const created = await createSkuInDb(db, {
+        name: cleanName,
+        category,
+        base_unit,
+        selling_price,
+        cost_price,
+        reorder_point,
+        supplier_id,
+      });
+      sqliteDiff.push(created.diff);
+
+      const qty = roundQty(Number(opening_qty ?? 0));
+      if (qty > 0) {
+        const shelfLife =
+          Number(created.sku.default_shelf_life_days) ||
+          CATEGORY_SHELF_LIFE_DEFAULTS[created.sku.category] ||
+          180;
+        const exp = expiry_date && expiry_date.trim() ? expiry_date.trim() : addDaysIso(shelfLife);
+        const batchCode = `${created.sku.sku_code.split('-')[0]}-OPEN-${Math.floor(100 + Math.random() * 900)}`;
+        const batchRes = await db.run(
+          `INSERT INTO inventory_batches (sku_id, batch_code, qty_remaining, qty_initial, cost_price, expiry_date, source, notes)
+           VALUES (?, ?, ?, ?, ?, ?, 'manual', 'Opening stock')`,
+          [created.sku.id, batchCode, qty, qty, created.sku.cost_price, exp]
+        );
+        sqliteDiff.push({
+          table: 'inventory_batches',
+          action: 'INSERT',
+          rowKey: `id=${batchRes.lastInsertRowid} (${batchCode})`,
+          before: null,
+          after: {
+            sku_id: created.sku.id,
+            batch_code: batchCode,
+            qty_remaining: qty,
+            expiry_date: exp,
+          },
+        });
+
+        const moveRef = `WH/IN/${created.sku.id}`;
+        const moveRes = await db.run(
+          `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+           VALUES (?, 'receipt', ?, ?, ?, 'Opening Balance', 'Main Store', 'New SKU opening stock')`,
+          [moveRef, created.sku.id, created.sku.name, qty]
+        );
+        sqliteDiff.push({
+          table: 'stock_moves',
+          action: 'INSERT',
+          rowKey: `id=${moveRes.lastInsertRowid} (${moveRef})`,
+          before: null,
+          after: {
+            move_type: 'receipt',
+            sku_id: created.sku.id,
+            qty_delta: qty,
+            location_from: 'Opening Balance',
+            location_to: 'Main Store',
+          },
+        });
+      }
+
+      const enriched = (await fetchEnrichedInventory(db)).find((s) => s.id === created.sku.id);
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              summary: `Created SKU ${created.sku.name} (₹${created.sku.selling_price}, GST ${created.sku.gst_rate ?? 5}%${qty > 0 ? `, opening stock ${qty}` : ''})`,
+              sqliteDiff,
+              data: {
+                sku: enriched ?? created.sku,
+                already_existed: false,
+              },
+            }),
+          },
+        ],
+      };
+    }
+  );
+
+  server.tool(
     'ingest_supplier_bill_batches',
-    'Ingest parsed supplier wholesale bill line items into dated inventory_batches using explicit expiry dates or category shelf-life rules.',
+    'Ingest parsed supplier wholesale bill line items into dated inventory_batches using explicit expiry dates or category shelf-life rules. Can also auto-create missing SKUs.',
     {
       supplier_id: z.number().int(),
       invoice_no: z.string(),
       items: z.array(
         z.object({
-          sku_id: z.number().int(),
+          sku_id: z.number().int().optional(),
+          create_if_missing: z.boolean().optional(),
+          sku_name: z.string().optional(),
+          category: z.string().optional(),
+          base_unit: z.string().optional(),
+          selling_price: z.number().positive().optional(),
           qty: z.number().positive(),
           unit_cost: z.number().nonnegative(),
           expiry_date: z.string().optional(),
@@ -387,27 +786,57 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
       let totalCost = 0;
 
       for (const item of items) {
-        const sku = await db.get<RawSkuRow>('SELECT * FROM skus WHERE id = ?', [item.sku_id]);
+        let sku: RawSkuRow | null = null;
+        if (item.sku_id && item.sku_id > 0) {
+          sku = await db.get<RawSkuRow>('SELECT * FROM skus WHERE id = ?', [item.sku_id]);
+        }
+        if (!sku && (item.create_if_missing || !item.sku_id || item.sku_id === 0) && item.sku_name?.trim()) {
+          const cleanSkuName = item.sku_name.trim();
+          sku = await db.get<RawSkuRow>(
+            'SELECT * FROM skus WHERE LOWER(name) = LOWER(?) LIMIT 1',
+            [cleanSkuName]
+          );
+          if (!sku) {
+            const derivedPrice =
+              item.selling_price && item.selling_price > 0
+                ? item.selling_price
+                : item.unit_cost > 0
+                  ? roundMoney(item.unit_cost * 1.2)
+                  : 50;
+            const created = await createSkuInDb(db, {
+              name: cleanSkuName,
+              category: item.category || 'Staples',
+              base_unit: item.base_unit || 'pack',
+              selling_price: derivedPrice,
+              cost_price: item.unit_cost,
+              supplier_id,
+            });
+            sku = created.sku;
+            sqliteDiff.push(created.diff);
+          }
+        }
         if (!sku) continue;
+
         const shelfLife =
           Number(sku.default_shelf_life_days) ||
           CATEGORY_SHELF_LIFE_DEFAULTS[sku.category] ||
           180;
         const expiryDate = item.expiry_date || addDaysIso(shelfLife);
         const batchCode = `${sku.sku_code.split('-')[0]}-${invoice_no.replace(/[^A-Z0-9]/gi, '').slice(-5)}-${Math.floor(100 + Math.random() * 900)}`;
+        const cleanQty = roundQty(item.qty);
+        const cleanCost = roundMoney(item.unit_cost);
+        const batchNote = item.notes ?? `Supplier invoice ${invoice_no} (supplier #${supplier_id})`;
 
         const res = await db.run(
           `INSERT INTO inventory_batches (sku_id, batch_code, qty_remaining, qty_initial, cost_price, expiry_date, source, notes)
            VALUES (?, ?, ?, ?, ?, ?, 'supplier_bill', ?)`,
-          [
-            sku.id,
-            batchCode,
-            roundQty(item.qty),
-            roundQty(item.qty),
-            roundMoney(item.unit_cost),
-            expiryDate,
-            item.notes ?? `Supplier invoice ${invoice_no} (supplier #${supplier_id})`,
-          ]
+          [sku.id, batchCode, cleanQty, cleanQty, cleanCost, expiryDate, batchNote]
+        );
+
+        const moveRes = await db.run(
+          `INSERT INTO stock_moves (reference, move_type, sku_id, sku_name, qty_delta, location_from, location_to, reason)
+           VALUES (?, 'receipt', ?, ?, ?, 'Supplier', 'Main Store', ?)`,
+          [invoice_no, sku.id, sku.name, cleanQty, batchNote]
         );
 
         const rowObj = {
@@ -415,13 +844,13 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
           sku_id: sku.id,
           sku_name: sku.name,
           batch_code: batchCode,
-          qty_remaining: roundQty(item.qty),
-          cost_price: roundMoney(item.unit_cost),
+          qty_remaining: cleanQty,
+          cost_price: cleanCost,
           expiry_date: expiryDate,
           source: 'supplier_bill',
         };
         insertedBatches.push(rowObj);
-        totalCost = roundMoney(totalCost + item.qty * item.unit_cost);
+        totalCost = roundMoney(totalCost + cleanQty * cleanCost);
 
         sqliteDiff.push({
           table: 'inventory_batches',
@@ -429,6 +858,20 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
           rowKey: `id=${res.lastInsertRowid} (${batchCode})`,
           before: null,
           after: rowObj,
+        });
+        sqliteDiff.push({
+          table: 'stock_moves',
+          action: 'INSERT',
+          rowKey: `id=${moveRes.lastInsertRowid} (${invoice_no})`,
+          before: null,
+          after: {
+            move_type: 'receipt',
+            sku_id: sku.id,
+            sku_name: sku.name,
+            qty_delta: cleanQty,
+            location_from: 'Supplier',
+            location_to: 'Main Store',
+          },
         });
       }
 
@@ -461,6 +904,7 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
               data: {
                 invoice_no,
                 supplier_id,
+                batches: insertedBatches,
                 batches_created: insertedBatches,
                 total_cost: totalCost,
                 transaction_id: txRes.lastInsertRowid,
@@ -474,7 +918,7 @@ export function createInventoryMcpServer(db: DbAdapter): McpServer {
 
   server.tool(
     'get_morning_briefing_data',
-    'Compute Morning Galla Briefing intelligence: batches expiring tomorrow/today, low-stock SKUs below reorder point, and 30-day dead stock.',
+    'Compute Daily Store Briefing intelligence: batches expiring tomorrow/today, low-stock SKUs below reorder point, and 30-day dead stock.',
     {},
     async () => {
       await db.ensureSeeded();

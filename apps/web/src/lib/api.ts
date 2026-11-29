@@ -172,17 +172,41 @@ export function runBillOcr(payload: {
   });
 }
 
+export interface CommittedBatchInfo {
+  id: number;
+  sku_id: number;
+  sku_name: string;
+  batch_code: string;
+  qty_remaining: number;
+  cost_price: number;
+  expiry_date: string;
+}
+
 export function commitBillBatches(payload: {
   supplier_id: number;
   invoice_no: string;
   items: Array<{
-    sku_id: number;
+    sku_id?: number;
+    create_if_missing?: boolean;
+    sku_name?: string;
+    category?: string;
+    base_unit?: string;
+    selling_price?: number;
     qty: number;
     unit_cost: number;
     expiry_date?: string;
     notes?: string;
   }>;
-}): Promise<{ ok: boolean; summary: string }> {
+}): Promise<{
+  ok: boolean;
+  summary: string;
+  data?: {
+    invoice_no?: string;
+    batches?: CommittedBatchInfo[];
+    inserted_batches?: CommittedBatchInfo[];
+    total_cost?: number;
+  };
+}> {
   return apiFetch('/api/bill/commit', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -200,10 +224,13 @@ export function generateRestockOrders(shopName?: string): Promise<{
   });
 }
 
+export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Bank Transfer';
+
 export function recordKhataPayment(payload: {
   customer_name: string;
   amount: number;
   note?: string;
+  payment_method?: PaymentMethod;
 }): Promise<{ ok: boolean; summary: string }> {
   return apiFetch('/api/crm/payment', {
     method: 'POST',
@@ -284,6 +311,73 @@ export function adjustInventoryStock(payload: {
   return apiFetch('/api/inventory/adjust', { method: 'POST', body: JSON.stringify(payload) });
 }
 
+export function updateProductSku(
+  id: number,
+  payload: {
+    name?: string;
+    category?: string;
+    base_unit?: string;
+    selling_price?: number;
+    cost_price?: number;
+    gst_rate?: number;
+    hsn_code?: string;
+    reorder_point?: number;
+  }
+): Promise<{ ok: boolean; sku?: SkuRecord; summary?: string }> {
+  return apiFetch(`/api/inventory/skus/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateInventoryBatch(
+  id: number,
+  payload: {
+    qty_remaining?: number;
+    expiry_date?: string;
+    cost_price?: number;
+    notes?: string;
+  }
+): Promise<{ ok: boolean; batch?: CommittedBatchInfo; summary?: string }> {
+  return apiFetch(`/api/inventory/batches/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function createSupplier(payload: {
+  name: string;
+  contact_name?: string;
+  whatsapp_phone?: string;
+  category?: string;
+  lead_time_days?: number;
+}): Promise<{ ok: boolean; supplier: Supplier; already_existed?: boolean }> {
+  return apiFetch('/api/suppliers', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updateSupplier(
+  id: number,
+  payload: {
+    name?: string;
+    contact_name?: string;
+    whatsapp_phone?: string;
+    category?: string;
+    lead_time_days?: number;
+  }
+): Promise<{ ok: boolean; supplier: Supplier }> {
+  return apiFetch(`/api/suppliers/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteSupplier(id: number): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/suppliers/${id}`, { method: 'DELETE' });
+}
+
 export function createCrmDeal(payload: {
   title: string;
   customer_name: string;
@@ -346,8 +440,14 @@ export function saveShopProfile(
   return apiFetch('/api/shop-profile', { method: 'POST', body: JSON.stringify(profile) });
 }
 
-export function payInvoice(id: number): Promise<{ ok: boolean; summary: string }> {
-  return apiFetch(`/api/invoices/${id}/pay`, { method: 'POST', body: '{}' });
+export function payInvoice(
+  id: number,
+  paymentMethod: PaymentMethod = 'UPI'
+): Promise<{ ok: boolean; summary: string }> {
+  return apiFetch(`/api/invoices/${id}/pay`, {
+    method: 'POST',
+    body: JSON.stringify({ payment_method: paymentMethod }),
+  });
 }
 
 export interface StaffMember {
@@ -466,6 +566,32 @@ export function pingMcpServer(server: McpServerName): Promise<{
   summary: string;
 }> {
   return apiFetch('/api/system/ping-mcp', { method: 'POST', body: JSON.stringify({ server }) });
+}
+
+export function invokeMcpTool(
+  server: McpServerName,
+  tool: string,
+  args: Record<string, unknown> = {}
+): Promise<{
+  ok: boolean;
+  server: McpServerName;
+  tool: string;
+  latencyMs: number;
+  summary: string;
+  data: unknown;
+  sqliteDiff?: Array<{
+    table: string;
+    action: string;
+    rowKey: string;
+    before: unknown;
+    after: unknown;
+  }>;
+  trace?: McpTraceEvent;
+}> {
+  return apiFetch('/api/system/invoke-mcp', {
+    method: 'POST',
+    body: JSON.stringify({ server, tool, args }),
+  });
 }
 
 export function resetDemoData(): Promise<{ ok: boolean; message: string }> {

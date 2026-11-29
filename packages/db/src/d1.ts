@@ -1,6 +1,8 @@
 import { SCHEMA_SQL, SEED_SQL } from './sql.js';
 import { splitSqlStatements, type D1DatabaseLike, type DbAdapter, type SqlParam, type SqlRunResult } from './types.js';
 
+let d1SchemaVerified = false;
+
 export class D1Adapter implements DbAdapter {
   readonly dialect = 'd1' as const;
   private seeded = false;
@@ -38,6 +40,7 @@ export class D1Adapter implements DbAdapter {
   }
 
   private async ensureUpgrades(): Promise<void> {
+    if (d1SchemaVerified) return;
     const upgrades = [
       "ALTER TABLE skus ADD COLUMN gst_rate REAL NOT NULL DEFAULT 5",
       "ALTER TABLE skus ADD COLUMN hsn_code TEXT NOT NULL DEFAULT ''",
@@ -61,13 +64,16 @@ export class D1Adapter implements DbAdapter {
         // Column or table already exists
       }
     }
+    d1SchemaVerified = true;
   }
 
   async ensureSeeded(): Promise<void> {
     if (this.seeded) return;
     try {
-      const countRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM skus');
-      const dealsRow = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM crm_deals');
+      const [countRow, dealsRow] = await Promise.all([
+        this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM skus'),
+        this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM crm_deals'),
+      ]);
       if (countRow && Number(countRow.cnt) > 0 && dealsRow && Number(dealsRow.cnt) > 0) {
         await this.ensureUpgrades();
         this.seeded = true;
@@ -81,8 +87,21 @@ export class D1Adapter implements DbAdapter {
   }
 
   async resetDemoData(): Promise<void> {
+    d1SchemaVerified = false;
+    this.seeded = false;
     await this.exec(SCHEMA_SQL);
+    await this.ensureUpgrades();
     await this.exec(SEED_SQL);
+    let check = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM skus');
+    if (!check || Number(check.cnt) <= 0) {
+      await this.exec(SEED_SQL);
+      check = await this.get<{ cnt: number }>('SELECT COUNT(*) as cnt FROM skus');
+      if (!check || Number(check.cnt) <= 0) {
+        d1SchemaVerified = false;
+        throw new Error('D1 demo seed verification failed: skus table is empty after seeding.');
+      }
+    }
+    d1SchemaVerified = true;
     this.seeded = true;
   }
 }

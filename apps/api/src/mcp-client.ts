@@ -52,6 +52,7 @@ export class McpOrchestratorClient {
     status: 'online' | 'offline';
     latencyMs: number;
     tools: string[];
+    toolMeta: Array<{ name: string; description: string }>;
     error?: string;
   }> {
     const start = performance.now();
@@ -88,6 +89,10 @@ export class McpOrchestratorClient {
         status: 'online',
         latencyMs,
         tools: (listed.tools ?? []).map((t) => t.name),
+        toolMeta: (listed.tools ?? []).map((t) => ({
+          name: t.name,
+          description: t.description || '',
+        })),
       };
     } catch (err) {
       const latencyMs = Math.max(1, Math.round(performance.now() - start));
@@ -98,6 +103,7 @@ export class McpOrchestratorClient {
         status: 'offline',
         latencyMs,
         tools: [],
+        toolMeta: [],
         error: err instanceof Error ? err.message : String(err),
       };
     } finally {

@@ -17,6 +17,8 @@ export interface HinglishParseResult {
     | 'restock'
     | 'khata_payment'
     | 'create_customer'
+    | 'add_stock'
+    | 'create_supplier'
     | 'query'
     | 'unknown';
   queryKind?: 'sku_lookup' | 'khata_lookup' | 'customer_history';
@@ -34,6 +36,23 @@ export interface HinglishParseResult {
     gstin?: string;
     credit_limit?: number;
     opening_balance?: number;
+  };
+  newSupplier?: {
+    name: string;
+    contact_name?: string;
+    whatsapp_phone?: string;
+    category?: string;
+    lead_time_days?: number;
+  };
+  stockAction?: {
+    sku?: SkuRecord;
+    skuQuery: string;
+    qty: number;
+    baseUnit?: string;
+    sellingPrice?: number;
+    unitCost?: number;
+    expiryDate?: string;
+    category?: string;
   };
   paymentAmount?: number;
   confidenceFlags: ConfidenceFlag[];
@@ -357,6 +376,147 @@ export function parseHinglishCommand(
           address,
           gstin,
           credit_limit: creditLimit,
+        },
+        confidenceFlags: [],
+      };
+    }
+  }
+
+  // 3.3 Add / Create Supplier Intent ("Add supplier Metro Wholesale phone 9820012345 category Beverages")
+  const addSupplierIntent =
+    /\b(add|create|new|register|save|naya|naye|jod|jodo)\b[\s\S]*\b(supplier|distributor|vendor|wholesaler|dealer)\b|\b(supplier|distributor|vendor)\b[\s\S]*\b(add|create|bana|banao|jod|jodo|save)\b/i.test(
+      raw
+    );
+  if (addSupplierIntent) {
+    const phoneMatch = raw.match(/(?:\+91[\s-]?)?([6-9]\d{9})\b/);
+    const whatsappPhone = phoneMatch
+      ? phoneMatch[0].startsWith('+')
+        ? phoneMatch[0]
+        : `+91${phoneMatch[1]}`
+      : undefined;
+    const catMatch = raw.match(
+      /\bcategory\s*(?:is|:)?\s*([A-Za-z&\s]{2,32}?)(?=\s*(?:\bphone\b|\bmobile\b|\bwhatsapp\b|\bcontact\b|\blead\b|$|[,\n]))/i
+    );
+    const contactMatch = raw.match(
+      /\bcontact(?:\s*name)?\s*(?:is|:)?\s*([A-Za-z.\s'-]{2,40}?)(?=\s*(?:\bphone\b|\bmobile\b|\bwhatsapp\b|\bcategory\b|\blead\b|$|[,\n]))/i
+    );
+    const leadMatch = raw.match(/\blead\s*(?:time)?\s*(?:is|:)?\s*(\d+)\s*(?:days?)?/i);
+
+    let supplierName = '';
+    const namedSup = raw.match(
+      /\b(?:named|called|name\s+is|name|naam)\s+([A-Za-z0-9][A-Za-z0-9.&'\s-]{1,48}?)(?=\s*(?:\bphone\b|\bmobile\b|\bwhatsapp\b|\bcontact\b|\bcategory\b|\blead\b|\badd\b|$|[,\n]))/i
+    );
+    if (namedSup?.[1]) {
+      supplierName = namedSup[1].trim();
+    } else {
+      const afterSup = raw.match(
+        /\b(?:supplier|distributor|vendor|wholesaler|dealer)\s+([A-Za-z0-9][A-Za-z0-9.&'\s-]{1,48}?)(?=\s*(?:\bphone\b|\bmobile\b|\bwhatsapp\b|\bcontact\b|\bcategory\b|\blead\b|\bwith\b|\badd\b|\bkar|$|[,\n]))/i
+      );
+      if (afterSup?.[1]) {
+        supplierName = afterSup[1].trim();
+      }
+    }
+    supplierName = supplierName.replace(/[?!,;]+$/g, '').replace(/\s+/g, ' ').trim();
+    if (supplierName.length >= 2) {
+      return {
+        intent: 'create_supplier',
+        cleanedTranscript: raw,
+        selfCorrectionApplied: null,
+        items: [],
+        paymentMode: 'sale_cash',
+        customer: null,
+        newSupplier: {
+          name: supplierName,
+          contact_name: contactMatch?.[1]?.trim(),
+          whatsapp_phone: whatsappPhone,
+          category: catMatch?.[1]?.trim(),
+          lead_time_days: leadMatch ? Number(leadMatch[1]) : undefined,
+        },
+        confidenceFlags: [],
+      };
+    }
+  }
+
+  // 3.4 Add Stock / Create SKU Intent ("Add 15 pouches of Amul milk expiring 2026-12-05", "Add 20 packs of Parle-G at ₹10")
+  const addStockIntent =
+    /\b(add\s+stock|receive\s+stock|stock\s+in|create\s+(?:sku|product|item)|new\s+(?:sku|product))\b/i.test(
+      raw
+    ) ||
+    (/^\s*(?:add|receive)\b/i.test(raw) &&
+      !/\b(customer|grahak|client|supplier|distributor|vendor)\b/i.test(lower) &&
+      (/\b(?:expir|exp|to\s+stock|in\s+stock|opening\s*qty)\b/i.test(lower) ||
+        /(?:₹|rs\.?|\bat\s+\d)/i.test(lower) ||
+        /\b\d+(?:\.\d+)?\s*(?:packs?|pouches?|kg|kilo|bottles?|loaves?|bags?|pcs|sachets?|jars?|patta|peti|crates?|boxes?)?\s+(?:of\s+)?[a-z]/i.test(
+          raw
+        )));
+
+  if (addStockIntent) {
+    let expiryDate: string | undefined;
+    const isoExp = raw.match(/\b(?:expiring|expiry|exp|best\s*before)\s*(?:on|date|:)?\s*(\d{4}-\d{2}-\d{2})\b/i);
+    const dmyExp = raw.match(/\b(?:expiring|expiry|exp|best\s*before)\s*(?:on|date|:)?\s*(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})\b/i);
+    if (isoExp?.[1]) {
+      expiryDate = isoExp[1];
+    } else if (dmyExp) {
+      let yr = Number(dmyExp[3]);
+      if (yr < 100) yr += 2000;
+      expiryDate = `${yr}-${String(Number(dmyExp[2])).padStart(2, '0')}-${String(Number(dmyExp[1])).padStart(2, '0')}`;
+    }
+
+    const priceMatch = raw.match(
+      /(?:\bat\s*(?:₹|rs\.?)?\s*|₹\s*|\brs\.?\s*|\b(?:mrp|price|selling\s*price)\s*(?:is|of|:)?\s*(?:₹|rs\.?)?\s*)(\d+(?:\.\d+)?)/i
+    );
+    const costMatch = raw.match(
+      /\b(?:cost(?:\s*price)?)\s*(?:is|of|:)?\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d+)?)/i
+    );
+    const catMatch = raw.match(
+      /\bcategory\s*(?:is|:)?\s*([A-Za-z&\s]{2,28}?)(?=\s*(?:\bat\b|\bexpir|\bprice\b|\bcost\b|\bopening\b|₹|$|[,\n]))/i
+    );
+
+    const { qty, unit } = extractQtyAndUnit(raw);
+    const skuPart = raw
+      .replace(/^\s*(?:add\s+stock|receive\s+stock|stock\s+in|create\s+(?:sku|product|item)|add|receive)\b/i, ' ')
+      .replace(/\b(?:expiring|expiry|exp|best\s*before)\s*(?:on|date|:)?\s*(?:\d{4}-\d{2}-\d{2}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})\b/gi, ' ')
+      .replace(/(?:\bat\s*(?:₹|rs\.?)?\s*|₹\s*|\brs\.?\s*|\b(?:mrp|price|selling\s*price)\s*(?:is|of|:)?\s*(?:₹|rs\.?)?\s*)\d+(?:\.\d+)?/gi, ' ')
+      .replace(/\b(?:cost(?:\s*price)?)\s*(?:is|of|:)?\s*(?:₹|rs\.?)?\s*\d+(?:\.\d+)?/gi, ' ')
+      .replace(/\bcategory\s*(?:is|:)?\s*[A-Za-z&\s]{2,28}/gi, ' ')
+      .replace(/\b(?:to\s+stock|in\s+stock|opening\s*qty(?:\s*of)?)\b/gi, ' ')
+      .replace(/^\s*\d+(?:\.\d+)?\s*(?:pouches?|packs?|pkts?|packets?|kgs?|kilos?|bottles?|loaves?|bags?|pcs|pieces?|sachets?|jars?|patta|peti|crates?|boxes?)?\s*(?:of\s+)?/i, ' ')
+      .replace(/[?!,;]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (skuPart.length >= 2) {
+      const matched = matchBestSkuInSegment(skuPart, skus);
+      let matchedSku: SkuRecord | undefined = matched?.sku;
+      if (matchedSku) {
+        const skuText = `${matchedSku.name} ${matchedSku.hinglish_aliases.join(' ')}`.toLowerCase();
+        const queryTokens = skuPart
+          .toLowerCase()
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .split(/\s+/)
+          .filter((t) => t.length >= 3);
+        const allTokensKnown =
+          queryTokens.length > 0 && queryTokens.every((t) => skuText.includes(t));
+        if (!allTokensKnown && (priceMatch || (queryTokens.length >= 2 && !skuText.includes(queryTokens[0])))) {
+          matchedSku = undefined;
+        }
+      }
+      return {
+        intent: 'add_stock',
+        cleanedTranscript: raw,
+        selfCorrectionApplied: null,
+        items: [],
+        paymentMode: 'sale_cash',
+        customer: null,
+        stockAction: {
+          sku: matchedSku,
+          skuQuery: skuPart,
+          qty: qty > 0 ? qty : 1,
+          baseUnit: unit,
+          sellingPrice: priceMatch ? Number(priceMatch[1]) : undefined,
+          unitCost: costMatch ? Number(costMatch[1]) : undefined,
+          expiryDate,
+          category: catMatch?.[1]?.trim(),
         },
         confidenceFlags: [],
       };

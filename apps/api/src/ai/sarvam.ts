@@ -302,6 +302,10 @@ export async function extractBillWithSarvamExtract(
         invoice_no: `INV-${Math.floor(10000 + Math.random() * 89999)}`,
         invoice_date: new Date().toISOString().slice(0, 10),
         source_mode: 'sarvam_extract',
+        raw_text: rawText.trim(),
+        document_type: 'supplier_bill',
+        ocr_engine: 'Sarvam Extract',
+        assistant_suggestion: `Commit ${parsedItems.length} parsed bill items to stock`,
         items: parsedItems,
         total_amount: roundMoney(parsedItems.reduce((s, i) => s + i.line_total, 0)),
       };

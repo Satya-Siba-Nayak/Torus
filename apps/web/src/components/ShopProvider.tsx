@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import type {
@@ -26,6 +27,7 @@ import {
   subscribeTraceStream,
   undoTransaction,
   updateKhataCustomer,
+  type CommittedBatchInfo,
   type DashboardData,
 } from '@/lib/api';
 
@@ -50,6 +52,9 @@ const DEFAULT_AI: AiModeStatus = {
   llmProvider: 'Built-in Fast Engine',
 };
 
+const SYNC_CHANNEL_NAME = 'torus-store-sync-v1';
+const SYNC_STORAGE_KEY = 'torus_store_sync_ts';
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -59,10 +64,19 @@ export interface ChatMessage {
   isError?: boolean;
 }
 
+export interface AddedStockPopupData {
+  title: string;
+  subtitle?: string;
+  items: CommittedBatchInfo[];
+}
+
+export type ScannerDefaultAction = 'inventory' | 'assistant';
+
 interface ShopContextValue {
   dashboard: DashboardData | null;
   loading: boolean;
   busy: boolean;
+  lastSyncedAt: number | null;
   aiStatus: AiModeStatus;
   shopProfile: ShopProfile;
   traces: McpTraceEvent[];
@@ -75,11 +89,18 @@ interface ShopContextValue {
   setDrawerOpen: React.Dispatch<React.SetStateAction<boolean>>;
   settingsOpen: boolean;
   setSettingsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  scannerOpen: boolean;
+  scannerDefaultAction: ScannerDefaultAction;
+  openScanner: (defaultAction?: ScannerDefaultAction) => void;
+  closeScanner: () => void;
+  addedStockPopup: AddedStockPopupData | null;
+  setAddedStockPopup: React.Dispatch<React.SetStateAction<AddedStockPopupData | null>>;
   activeSpotlight: VoiceCommandResponse | null;
   setActiveSpotlight: React.Dispatch<React.SetStateAction<VoiceCommandResponse | null>>;
   toast: string | null;
   showToast: (msg: string) => void;
-  refreshDashboard: () => Promise<void>;
+  refreshDashboard: (options?: { broadcast?: boolean; silent?: boolean }) => Promise<void>;
+  notifyStoreMutated: () => void;
   sendChatCommand: (transcript: string) => Promise<VoiceCommandResponse | null>;
   sendAudioCommand: (audioBase64: string, mimeType: string) => Promise<VoiceCommandResponse | null>;
   handleUndo: (transactionId?: number) => Promise<void>;
@@ -111,6 +132,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const [restockLoading, setRestockLoading] = useState(false);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -120,15 +142,33 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
   const [sseConnected, setSseConnected] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerDefaultAction, setScannerDefaultAction] =
+    useState<ScannerDefaultAction>('inventory');
+  const [addedStockPopup, setAddedStockPopup] = useState<AddedStockPopupData | null>(null);
   const [activeSpotlight, setActiveSpotlight] = useState<VoiceCommandResponse | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+
+  const syncChannelRef = useRef<BroadcastChannel | null>(null);
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
+
+  const openScanner = useCallback((defaultAction: ScannerDefaultAction = 'inventory') => {
+    setScannerDefaultAction(defaultAction);
+    setScannerOpen(true);
+  }, []);
+
+  const closeScanner = useCallback(() => {
+    setScannerOpen(false);
+  }, []);
 
   const shouldShowSpotlight = (res: VoiceCommandResponse) =>
     res.intent === 'sale' ||
     res.intent === 'khata_payment' ||
     res.intent === 'undo' ||
     res.intent === 'create_customer' ||
-    res.intent === 'restock';
+    res.intent === 'restock' ||
+    res.intent === 'add_stock' ||
+    res.intent === 'create_supplier';
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -137,25 +177,120 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     }, 3500);
   }, []);
 
-  const refreshDashboard = useCallback(async () => {
+  const notifyStoreMutated = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const payload = { type: 'store-mutated', ts: Date.now() };
     try {
-      const data = await fetchDashboard();
-      setDashboard(data);
-      if (data.traces?.length) {
-        setTraces((prev) => (prev.length === 0 ? data.traces : prev));
-      }
-    } catch (err) {
-      console.error('Failed to fetch dashboard', err);
-    } finally {
-      setLoading(false);
+      syncChannelRef.current?.postMessage(payload);
+    } catch {
+      // ignore closed channel
+    }
+    try {
+      window.localStorage.setItem(SYNC_STORAGE_KEY, String(payload.ts));
+    } catch {
+      // ignore quota errors
     }
   }, []);
 
+  const refreshDashboard = useCallback(
+    async (options?: { broadcast?: boolean; silent?: boolean }) => {
+      if (inFlightRefreshRef.current) {
+        return inFlightRefreshRef.current;
+      }
+
+      const task = (async () => {
+        const maxAttempts = options?.silent ? 1 : 3;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+          try {
+            const data = await fetchDashboard();
+            setDashboard(data);
+            setLastSyncedAt(Date.now());
+            if (data.traces?.length) {
+              setTraces((prev) => (prev.length === 0 ? data.traces : prev));
+            }
+            if (options?.broadcast) {
+              notifyStoreMutated();
+            }
+            return;
+          } catch (err) {
+            if (attempt < maxAttempts) {
+              await new Promise((r) => setTimeout(r, attempt * 500));
+              continue;
+            }
+            console.error('Failed to fetch dashboard', err);
+          } finally {
+            if (attempt === maxAttempts || !options?.silent) {
+              setLoading(false);
+            }
+          }
+        }
+      })().finally(() => {
+        setLoading(false);
+        inFlightRefreshRef.current = null;
+      });
+
+      inFlightRefreshRef.current = task;
+      return task;
+    },
+    [notifyStoreMutated]
+  );
+
+  // Initial fetch + Service Worker registration + Multi-Tab & Phone↔Desktop Live Sync
   useEffect(() => {
     void refreshDashboard();
-    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+
+    if (typeof window === 'undefined') return;
+    if ('serviceWorker' in navigator) {
       void navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
+
+    // Cross-tab BroadcastChannel sync
+    let channel: BroadcastChannel | null = null;
+    if ('BroadcastChannel' in window) {
+      channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      syncChannelRef.current = channel;
+      channel.onmessage = (ev) => {
+        if (ev.data?.type === 'store-mutated') {
+          void refreshDashboard({ silent: true });
+        }
+      };
+    }
+
+    // Fallback storage event for cross-tab sync in older Safari/WebViews
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === SYNC_STORAGE_KEY) {
+        void refreshDashboard({ silent: true });
+      }
+    };
+
+    // Instant refresh when switching back to a tab or desktop window after using phone
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshDashboard({ silent: true });
+      }
+    };
+
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    // Lightweight 12s live background sync while tab is visible (syncs phone <-> desktop!)
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshDashboard({ silent: true });
+      }
+    }, 12000);
+
+    return () => {
+      window.clearInterval(pollId);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      if (channel) {
+        channel.close();
+        syncChannelRef.current = null;
+      }
+    };
   }, [refreshDashboard]);
 
   useEffect(() => {
@@ -209,7 +344,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         if (shouldShowSpotlight(res)) {
           setActiveSpotlight(res);
         }
-        await refreshDashboard();
+        await refreshDashboard({ broadcast: true });
         return res;
       } catch (err) {
         const errText = err instanceof Error ? err.message : String(err);
@@ -261,7 +396,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
         if (shouldShowSpotlight(res)) {
           setActiveSpotlight(res);
         }
-        await refreshDashboard();
+        await refreshDashboard({ broadcast: true });
         return res;
       } catch (err) {
         showToast(err instanceof Error ? err.message : String(err));
@@ -288,7 +423,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
             timestamp: nowTimeLabel(),
           },
         ]);
-        await refreshDashboard();
+        await refreshDashboard({ broadcast: true });
       } catch (err) {
         showToast(err instanceof Error ? err.message : String(err));
       } finally {
@@ -314,7 +449,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await updateKhataCustomer(id, patch);
         showToast(res.summary || `Updated ${res.customer.name}`);
-        await refreshDashboard();
+        await refreshDashboard({ broadcast: true });
       } catch (err) {
         showToast(err instanceof Error ? err.message : String(err));
       } finally {
@@ -330,7 +465,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       try {
         const res = await deleteKhataCustomer(id);
         showToast(res.summary || 'Customer removed');
-        await refreshDashboard();
+        await refreshDashboard({ broadcast: true });
       } catch (err) {
         showToast(err instanceof Error ? err.message : String(err));
       } finally {
@@ -344,9 +479,10 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
     async (profile: ShopProfile) => {
       const res = await saveShopProfile(profile);
       setDashboard((prev) => (prev ? { ...prev, shopProfile: res.shopProfile } : prev));
+      notifyStoreMutated();
       showToast(`Saved store profile for ${res.shopProfile.shopName}`);
     },
-    [showToast]
+    [notifyStoreMutated, showToast]
   );
 
   const handleGenerateRestock = useCallback(async () => {
@@ -355,7 +491,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       const res = await generateRestockOrders();
       setRestockGroups(res.groups);
       showToast(res.summary);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
       return res.groups;
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
@@ -372,7 +508,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       setMessages([]);
       setRestockGroups([]);
       setTraces([]);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
       showToast('Demo data reset to fresh 20-SKU baseline.');
     } finally {
       setBusy(false);
@@ -396,6 +532,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       dashboard,
       loading,
       busy,
+      lastSyncedAt,
       aiStatus: dashboard?.ai ?? DEFAULT_AI,
       shopProfile: dashboard?.shopProfile ?? DEFAULT_SHOP_PROFILE,
       traces,
@@ -408,11 +545,18 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       setDrawerOpen,
       settingsOpen,
       setSettingsOpen,
+      scannerOpen,
+      scannerDefaultAction,
+      openScanner,
+      closeScanner,
+      addedStockPopup,
+      setAddedStockPopup,
       activeSpotlight,
       setActiveSpotlight,
       toast,
       showToast,
       refreshDashboard,
+      notifyStoreMutated,
       sendChatCommand,
       sendAudioCommand,
       handleUndo,
@@ -427,6 +571,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       dashboard,
       loading,
       busy,
+      lastSyncedAt,
       traces,
       sseConnected,
       messages,
@@ -435,10 +580,16 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       restockLoading,
       drawerOpen,
       settingsOpen,
+      scannerOpen,
+      scannerDefaultAction,
+      openScanner,
+      closeScanner,
+      addedStockPopup,
       activeSpotlight,
       toast,
       showToast,
       refreshDashboard,
+      notifyStoreMutated,
       sendChatCommand,
       sendAudioCommand,
       handleUndo,

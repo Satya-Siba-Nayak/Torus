@@ -7,6 +7,7 @@ export type VoiceTriggerMode = 'push_to_talk' | 'toggle' | 'double_tap';
 export interface VoiceShortcutBinding {
   code: string;
   altKey: boolean;
+  requireAltRight?: boolean;
   ctrlKey: boolean;
   shiftKey: boolean;
   metaKey: boolean;
@@ -20,22 +21,82 @@ export interface VoicePreferences {
 }
 
 export const VOICE_SHORTCUT_PRESETS: VoiceShortcutBinding[] = [
-  { code: 'Space', altKey: true, ctrlKey: false, shiftKey: false, metaKey: false, label: 'Alt + Space' },
-  { code: 'Space', altKey: false, ctrlKey: false, shiftKey: false, metaKey: false, label: 'Space' },
-  { code: 'KeyM', altKey: false, ctrlKey: true, shiftKey: false, metaKey: false, label: 'Ctrl + M' },
-  { code: 'Space', altKey: false, ctrlKey: false, shiftKey: true, metaKey: false, label: 'Shift + Space' },
-  { code: 'AltRight', altKey: false, ctrlKey: false, shiftKey: false, metaKey: false, label: 'Right Alt' },
-  { code: 'F4', altKey: false, ctrlKey: false, shiftKey: false, metaKey: false, label: 'F4' },
+  {
+    code: 'Space',
+    altKey: false,
+    requireAltRight: true,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false,
+    label: 'Right Alt + Space',
+  },
+  {
+    code: 'AltRight',
+    altKey: false,
+    requireAltRight: false,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false,
+    label: 'Right Alt',
+  },
+  {
+    code: 'KeyM',
+    altKey: false,
+    ctrlKey: true,
+    shiftKey: false,
+    metaKey: false,
+    label: 'Ctrl + M',
+  },
+  {
+    code: 'Space',
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: true,
+    metaKey: false,
+    label: 'Shift + Space',
+  },
+  {
+    code: 'F4',
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false,
+    label: 'F4',
+  },
+  {
+    code: 'Space',
+    altKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    metaKey: false,
+    label: 'Space',
+  },
 ];
 
 export const DEFAULT_VOICE_PREFS: VoicePreferences = {
   triggerMode: 'push_to_talk',
-  shortcut: VOICE_SHORTCUT_PRESETS[0],
+  shortcut: VOICE_SHORTCUT_PRESETS[0], // Right Alt + Space
   maxDurationSeconds: 300,
 };
 
-const STORAGE_KEY = 'torus_voice_prefs_v1';
+const STORAGE_KEY = 'torus_voice_prefs_v2';
+const LEGACY_STORAGE_KEY = 'torus_voice_prefs_v1';
 const CHANGE_EVENT = 'torus-voice-prefs-changed';
+
+export const MODIFIER_CODES = new Set([
+  'AltLeft',
+  'AltRight',
+  'ControlLeft',
+  'ControlRight',
+  'ShiftLeft',
+  'ShiftRight',
+  'MetaLeft',
+  'MetaRight',
+]);
+
+export function isModifierCode(code: string): boolean {
+  return MODIFIER_CODES.has(code);
+}
 
 export function formatKeyCodeLabel(code: string): string {
   if (code === 'Space') return 'Space';
@@ -47,37 +108,47 @@ export function formatKeyCodeLabel(code: string): string {
   if (code === 'ControlLeft') return 'Left Ctrl';
   if (code === 'ShiftRight') return 'Right Shift';
   if (code === 'ShiftLeft') return 'Left Shift';
+  if (code === 'MetaLeft' || code === 'MetaRight') return 'Cmd';
   if (code === 'Backquote') return '`';
   return code;
 }
 
-export function buildShortcutFromKeyEvent(e: KeyboardEvent): VoiceShortcutBinding {
-  const isPureModifier = [
-    'AltLeft',
-    'AltRight',
-    'ControlLeft',
-    'ControlRight',
-    'ShiftLeft',
-    'ShiftRight',
-    'MetaLeft',
-    'MetaRight',
-  ].includes(e.code);
+export function buildShortcutFromKeyEvent(
+  e: KeyboardEvent,
+  heldCodes?: Set<string>
+): VoiceShortcutBinding {
+  const pureModifier = isModifierCode(e.code);
+  const altRightHeld =
+    !pureModifier &&
+    (Boolean(heldCodes?.has('AltRight')) ||
+      e.getModifierState?.('AltGraph') === true);
+  const altLeftHeld =
+    !pureModifier &&
+    !altRightHeld &&
+    (Boolean(heldCodes?.has('AltLeft')) || e.altKey);
 
-  const altKey = isPureModifier ? false : e.altKey;
-  const ctrlKey = isPureModifier ? false : e.ctrlKey;
-  const shiftKey = isPureModifier ? false : e.shiftKey;
-  const metaKey = isPureModifier ? false : e.metaKey;
+  const ctrlKey = pureModifier
+    ? false
+    : e.ctrlKey || Boolean(heldCodes?.has('ControlLeft')) || Boolean(heldCodes?.has('ControlRight'));
+  const shiftKey = pureModifier
+    ? false
+    : e.shiftKey || Boolean(heldCodes?.has('ShiftLeft')) || Boolean(heldCodes?.has('ShiftRight'));
+  const metaKey = pureModifier
+    ? false
+    : e.metaKey || Boolean(heldCodes?.has('MetaLeft')) || Boolean(heldCodes?.has('MetaRight'));
 
   const parts: string[] = [];
   if (ctrlKey) parts.push('Ctrl');
-  if (altKey) parts.push('Alt');
+  if (altRightHeld) parts.push('Right Alt');
+  else if (altLeftHeld) parts.push('Alt');
   if (shiftKey) parts.push('Shift');
   if (metaKey) parts.push('Cmd');
   parts.push(formatKeyCodeLabel(e.code));
 
   return {
     code: e.code,
-    altKey,
+    altKey: altLeftHeld,
+    requireAltRight: altRightHeld,
     ctrlKey,
     shiftKey,
     metaKey,
@@ -89,24 +160,57 @@ export function loadVoicePrefs(): VoicePreferences {
   if (typeof window === 'undefined') return DEFAULT_VOICE_PREFS;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_VOICE_PREFS;
-    const parsed = JSON.parse(raw) as Partial<VoicePreferences>;
-    return {
-      triggerMode:
-        parsed.triggerMode === 'push_to_talk' ||
-        parsed.triggerMode === 'toggle' ||
-        parsed.triggerMode === 'double_tap'
-          ? parsed.triggerMode
-          : DEFAULT_VOICE_PREFS.triggerMode,
-      shortcut:
-        parsed.shortcut && typeof parsed.shortcut.code === 'string'
-          ? parsed.shortcut
-          : DEFAULT_VOICE_PREFS.shortcut,
-      maxDurationSeconds:
-        typeof parsed.maxDurationSeconds === 'number' && parsed.maxDurationSeconds >= 15
-          ? parsed.maxDurationSeconds
-          : 300,
-    };
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<VoicePreferences>;
+      return {
+        triggerMode:
+          parsed.triggerMode === 'push_to_talk' ||
+          parsed.triggerMode === 'toggle' ||
+          parsed.triggerMode === 'double_tap'
+            ? parsed.triggerMode
+            : DEFAULT_VOICE_PREFS.triggerMode,
+        shortcut:
+          parsed.shortcut && typeof parsed.shortcut.code === 'string'
+            ? parsed.shortcut
+            : DEFAULT_VOICE_PREFS.shortcut,
+        maxDurationSeconds:
+          typeof parsed.maxDurationSeconds === 'number' && parsed.maxDurationSeconds >= 15
+            ? parsed.maxDurationSeconds
+            : 300,
+      };
+    }
+
+    // Migrate v1 preferences cleanly: upgrade old default Alt+Space to Right Alt + Space
+    const legacyRaw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as Partial<VoicePreferences>;
+      const wasOldDefault =
+        legacy.shortcut?.code === 'Space' &&
+        legacy.shortcut?.altKey === true &&
+        !legacy.shortcut?.ctrlKey &&
+        !legacy.shortcut?.shiftKey &&
+        !legacy.shortcut?.metaKey;
+      const migrated: VoicePreferences = {
+        triggerMode:
+          legacy.triggerMode === 'push_to_talk' ||
+          legacy.triggerMode === 'toggle' ||
+          legacy.triggerMode === 'double_tap'
+            ? legacy.triggerMode
+            : DEFAULT_VOICE_PREFS.triggerMode,
+        shortcut:
+          legacy.shortcut && typeof legacy.shortcut.code === 'string' && !wasOldDefault
+            ? legacy.shortcut
+            : DEFAULT_VOICE_PREFS.shortcut,
+        maxDurationSeconds:
+          typeof legacy.maxDurationSeconds === 'number' && legacy.maxDurationSeconds >= 15
+            ? legacy.maxDurationSeconds
+            : 300,
+      };
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+      return migrated;
+    }
+
+    return DEFAULT_VOICE_PREFS;
   } catch {
     return DEFAULT_VOICE_PREFS;
   }
@@ -155,25 +259,46 @@ function isEditableElement(target: EventTarget | null): boolean {
   );
 }
 
-function matchesKeyDown(e: KeyboardEvent, binding: VoiceShortcutBinding): boolean {
+function matchesKeyDown(
+  e: KeyboardEvent,
+  binding: VoiceShortcutBinding,
+  pressedCodes: Set<string>
+): boolean {
   if (e.code !== binding.code) return false;
-  const isPureModifier = [
-    'AltLeft',
-    'AltRight',
-    'ControlLeft',
-    'ControlRight',
-    'ShiftLeft',
-    'ShiftRight',
-    'MetaLeft',
-    'MetaRight',
-  ].includes(binding.code);
-  if (isPureModifier) return true;
+
+  if (isModifierCode(binding.code)) {
+    return true;
+  }
+
+  const altRightActive =
+    pressedCodes.has('AltRight') ||
+    e.getModifierState?.('AltGraph') === true;
+
+  if (binding.requireAltRight) {
+    if (!altRightActive) return false;
+    return (
+      e.ctrlKey === binding.ctrlKey &&
+      e.shiftKey === binding.shiftKey &&
+      e.metaKey === binding.metaKey
+    );
+  }
+
+  const anyAltActive = e.altKey || pressedCodes.has('AltLeft') || altRightActive;
   return (
-    e.altKey === binding.altKey &&
+    anyAltActive === binding.altKey &&
     e.ctrlKey === binding.ctrlKey &&
     e.shiftKey === binding.shiftKey &&
     e.metaKey === binding.metaKey
   );
+}
+
+function isReleaseKeyForBinding(code: string, binding: VoiceShortcutBinding): boolean {
+  if (code === binding.code) return true;
+  if (binding.requireAltRight && code === 'AltRight') return true;
+  if (binding.altKey && (code === 'AltLeft' || code === 'AltRight')) return true;
+  if (binding.ctrlKey && (code === 'ControlLeft' || code === 'ControlRight')) return true;
+  if (binding.metaKey && (code === 'MetaLeft' || code === 'MetaRight')) return true;
+  return false;
 }
 
 export function formatDurationClock(totalSeconds: number): string {
@@ -202,29 +327,49 @@ export function useGlobalVoiceShortcut({
 
   const lastTapRef = useRef<number>(0);
   const pttHeldRef = useRef<boolean>(false);
+  const pressedCodesRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      pressedCodesRef.current.clear();
+      pttHeldRef.current = false;
+      return;
+    }
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code) {
+        pressedCodesRef.current.add(e.code);
+      }
+
       // Do not hijack keys while user is recording a new shortcut inside Settings
       if (document.body.getAttribute('data-recording-shortcut') === '1') return;
+
       const { prefs: p, isListening: active, busy: isBusy, onStart: start, onStop: stop } =
         stateRef.current;
       if (isBusy) return;
 
-      const hasModifier = p.shortcut.altKey || p.shortcut.ctrlKey || p.shortcut.metaKey;
+      const hasModifier =
+        Boolean(p.shortcut.requireAltRight) ||
+        p.shortcut.altKey ||
+        p.shortcut.ctrlKey ||
+        p.shortcut.metaKey ||
+        isModifierCode(p.shortcut.code);
+
+      // Avoid hijacking unmodified keys (like Space) while typing in an input
       if (!hasModifier && isEditableElement(e.target)) return;
-      if (!matchesKeyDown(e, p.shortcut)) return;
+
+      if (!matchesKeyDown(e, p.shortcut, pressedCodesRef.current)) return;
+
       if (e.repeat) {
-        if (p.triggerMode === 'push_to_talk') e.preventDefault();
+        e.preventDefault();
         return;
       }
 
       e.preventDefault();
+      e.stopPropagation();
 
       if (p.triggerMode === 'push_to_talk') {
-        if (!active) {
+        if (!active && !pttHeldRef.current) {
           pttHeldRef.current = true;
           start();
         }
@@ -244,7 +389,7 @@ export function useGlobalVoiceShortcut({
           return;
         }
         const now = Date.now();
-        if (now - lastTapRef.current <= 380) {
+        if (now - lastTapRef.current <= 420) {
           lastTapRef.current = 0;
           start();
         } else {
@@ -254,20 +399,41 @@ export function useGlobalVoiceShortcut({
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      const { prefs: p, isListening: active, onStop: stop } = stateRef.current;
+      if (e.code) {
+        pressedCodesRef.current.delete(e.code);
+      }
+      const { prefs: p, onStop: stop } = stateRef.current;
       if (p.triggerMode !== 'push_to_talk') return;
       if (!pttHeldRef.current) return;
-      if (e.code === p.shortcut.code) {
+      if (isReleaseKeyForBinding(e.code, p.shortcut)) {
         pttHeldRef.current = false;
-        if (active) stop();
+        stop();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('keyup', handleKeyUp);
+    const handleBlur = () => {
+      pressedCodesRef.current.clear();
+      if (pttHeldRef.current) {
+        pttHeldRef.current = false;
+        stateRef.current.onStop();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        handleBlur();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('keyup', handleKeyUp, true);
+    window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('keyup', handleKeyUp, true);
+      window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [enabled]);
 }

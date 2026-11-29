@@ -2,12 +2,14 @@ import { Hono } from 'hono';
 import {
   extractInclusiveGst,
   resolveGstForProduct,
+  roundMoney,
   type BatchDeduction,
   type ConfidenceFlag,
   type KhataCustomer,
   type McpTraceEvent,
   type RestockOrderGroup,
   type SkuRecord,
+  type Supplier,
   type TransactionLineItem,
   type TransactionRecord,
   type VoiceCommandResponse,
@@ -111,12 +113,15 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
     const deterministic = parseHinglishCommand(transcript, skus, customers);
     const detLatencyMs = Math.max(1, Math.round(performance.now() - detStart));
 
-    const overrideToDeterministicCustomer =
-      llmPlan?.intent === 'chat' && deterministic.intent === 'create_customer';
-    const effectiveIntent = overrideToDeterministicCustomer
-      ? 'create_customer'
+    const overrideDeterministic =
+      llmPlan?.intent === 'chat' &&
+      (deterministic.intent === 'create_customer' ||
+        deterministic.intent === 'create_supplier' ||
+        deterministic.intent === 'add_stock');
+    const effectiveIntent = overrideDeterministic
+      ? deterministic.intent
       : (llmPlan?.intent ?? deterministic.intent);
-    const effectivePlan = overrideToDeterministicCustomer ? null : llmPlan;
+    const effectivePlan = overrideDeterministic ? null : llmPlan;
     const modeUsed: 'live_ai' | 'zero_key_demo' = effectivePlan ? 'live_ai' : 'zero_key_demo';
     const providerUsed = effectivePlan
       ? sttPrefix
@@ -294,6 +299,169 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
             title: existed ? `Existing Customer · ${created.name}` : `New Customer Added · ${created.name}`,
             subtitle: `${created.phone || 'Phone not set'} · ${created.address || 'Address not set'} · Limit ₹${created.credit_limit.toLocaleString('en-IN')}`,
             customerName: created.name,
+            confidenceFlags: [],
+            canUndo: false,
+          },
+        });
+      }
+    }
+
+    // --- Intent 4.25: Add Stock / Create SKU via inventory_mcp ---
+    if (effectiveIntent === 'add_stock') {
+      const skuQuery = (effectivePlan?.skuQuery || deterministic.stockAction?.skuQuery || '').trim();
+      const qty = Number(effectivePlan?.stockQty ?? deterministic.stockAction?.qty ?? 0);
+      const unitCost = effectivePlan?.unitCost ?? deterministic.stockAction?.unitCost;
+      const sellingPrice = effectivePlan?.sellingPrice ?? deterministic.stockAction?.sellingPrice;
+      const expiryDate = effectivePlan?.expiryDate ?? deterministic.stockAction?.expiryDate;
+      const category = effectivePlan?.category ?? deterministic.stockAction?.category;
+      const baseUnit = effectivePlan?.baseUnit ?? deterministic.stockAction?.baseUnit;
+      const notes = effectivePlan?.notes;
+
+      const qLower = skuQuery.toLowerCase();
+      const existingSku =
+        (effectivePlan?.skuId ? skus.find((s) => s.id === effectivePlan.skuId) : undefined) ||
+        deterministic.stockAction?.sku ||
+        (qLower
+          ? skus.find(
+              (s) =>
+                s.name.toLowerCase() === qLower ||
+                s.sku_code.toLowerCase() === qLower ||
+                s.hinglish_aliases.some((a) => a.toLowerCase() === qLower) ||
+                s.name.toLowerCase().includes(qLower) ||
+                qLower.includes(s.name.toLowerCase())
+            )
+          : undefined);
+
+      if (existingSku && qty > 0) {
+        const addRes = await mcp.callTool<{
+          sku_id: number;
+          sku_name: string;
+          batch: { batch_code: string; qty_remaining: number; expiry_date: string; cost_price: number };
+          new_total_stock: number;
+        }>(
+          'inventory_mcp',
+          'add_stock_batch',
+          {
+            sku_id: existingSku.id,
+            qty,
+            ...(unitCost !== undefined ? { unit_cost: unitCost } : {}),
+            ...(expiryDate ? { expiry_date: expiryDate } : {}),
+            ...(notes ? { notes } : {}),
+          },
+          { traceId, mode: modeUsed }
+        );
+        traces.push(addRes.trace);
+
+        return respond({
+          intent: 'add_stock',
+          headline: `Added ${qty} ${existingSku.base_unit} · ${addRes.data.sku_name}`,
+          spokenReply: `Added ${qty} ${existingSku.base_unit} of ${addRes.data.sku_name} (batch ${addRes.data.batch.batch_code}, exp ${addRes.data.batch.expiry_date}). Total stock is now ${addRes.data.new_total_stock} ${existingSku.base_unit}.`,
+          confirmationCard: {
+            title: `Stock Added · ${addRes.data.sku_name}`,
+            subtitle: `Batch ${addRes.data.batch.batch_code} · Exp ${addRes.data.batch.expiry_date} · New Total: ${addRes.data.new_total_stock} ${existingSku.base_unit}`,
+            totalAmount: roundMoney(qty * addRes.data.batch.cost_price),
+            confidenceFlags: [],
+            canUndo: false,
+          },
+        });
+      }
+
+      if (skuQuery) {
+        const resolvedSellingPrice =
+          sellingPrice !== undefined && sellingPrice > 0
+            ? sellingPrice
+            : unitCost !== undefined && unitCost > 0
+              ? roundMoney(unitCost * 1.2)
+              : 0;
+
+        if (resolvedSellingPrice > 0) {
+          const skuRes = await mcp.callTool<{
+            sku: SkuRecord;
+            already_existed: boolean;
+          }>(
+            'inventory_mcp',
+            'create_sku',
+            {
+              name: skuQuery,
+              ...(category ? { category } : {}),
+              ...(baseUnit ? { base_unit: baseUnit } : {}),
+              selling_price: resolvedSellingPrice,
+              ...(unitCost !== undefined ? { cost_price: unitCost } : {}),
+              ...(qty > 0 ? { opening_qty: qty } : {}),
+              ...(expiryDate ? { expiry_date: expiryDate } : {}),
+            },
+            { traceId, mode: modeUsed }
+          );
+          traces.push(skuRes.trace);
+          const created = skuRes.data.sku;
+
+          return respond({
+            intent: 'add_stock',
+            headline: skuRes.data.already_existed
+              ? `Product Exists · ${created.name}`
+              : `Created SKU · ${created.name}`,
+            spokenReply: `Added product ${created.name} (MRP ₹${created.selling_price}, GST ${created.gst_rate}%)${qty > 0 ? ` with ${qty} ${created.base_unit} opening stock` : ''}.`,
+            confirmationCard: {
+              title: `New Product · ${created.name}`,
+              subtitle: `MRP ₹${created.selling_price} · GST ${created.gst_rate}% (HSN ${created.hsn_code}) · Stock ${created.total_stock} ${created.base_unit}`,
+              totalAmount: roundMoney(qty * created.cost_price),
+              confidenceFlags: [],
+              canUndo: false,
+            },
+          });
+        }
+
+        return respond({
+          intent: 'add_stock',
+          headline: `Product "${skuQuery}" Not Found`,
+          spokenReply: `"${skuQuery}" was not found in your catalog. Include a selling price to create it automatically (e.g., "Add ${qty || 10} packs of ${skuQuery} at ₹25").`,
+        });
+      }
+    }
+
+    // --- Intent 4.3: Create New Supplier via restock_mcp ---
+    if (effectiveIntent === 'create_supplier') {
+      const name = (effectivePlan?.supplierName || deterministic.newSupplier?.name || '').trim();
+      const contactName =
+        effectivePlan?.supplierContact ?? deterministic.newSupplier?.contact_name;
+      const whatsappPhone =
+        effectivePlan?.supplierPhone ?? deterministic.newSupplier?.whatsapp_phone;
+      const category =
+        effectivePlan?.supplierCategory ?? deterministic.newSupplier?.category;
+      const leadTimeDays =
+        effectivePlan?.leadTimeDays ?? deterministic.newSupplier?.lead_time_days;
+
+      if (name) {
+        const supRes = await mcp.callTool<{
+          supplier: Supplier;
+          already_existed: boolean;
+        }>(
+          'restock_mcp',
+          'create_supplier',
+          {
+            name,
+            ...(contactName ? { contact_name: contactName } : {}),
+            ...(whatsappPhone ? { whatsapp_phone: whatsappPhone } : {}),
+            ...(category ? { category } : {}),
+            ...(leadTimeDays !== undefined ? { lead_time_days: leadTimeDays } : {}),
+          },
+          { traceId, mode: modeUsed }
+        );
+        traces.push(supRes.trace);
+        const created = supRes.data.supplier;
+        const existed = Boolean(supRes.data.already_existed);
+
+        return respond({
+          intent: 'create_supplier',
+          headline: existed
+            ? `${created.name} Already in Suppliers`
+            : `Added Supplier: ${created.name}`,
+          spokenReply: existed
+            ? `${created.name} is already registered in your supplier list.`
+            : `Added supplier ${created.name} (${created.category}${created.whatsapp_phone ? `, ${created.whatsapp_phone}` : ''}).`,
+          confirmationCard: {
+            title: existed ? `Existing Supplier · ${created.name}` : `New Supplier · ${created.name}`,
+            subtitle: `${created.contact_name} · ${created.whatsapp_phone || 'Phone not set'} · ${created.category}`,
             confidenceFlags: [],
             canUndo: false,
           },
@@ -487,33 +655,52 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
 
       const lineItems: TransactionLineItem[] = [];
       const fefoNotes: string[] = [];
+      const unmatchedQueries: string[] = [];
 
       for (const item of plannedItems) {
-        const dedRes = await mcp.callTool<{
-          sku_id: number;
-          sku_name: string;
-          raw_qty: number;
-          raw_unit: string;
-          actual_deducted: number;
-          shortfall: number;
-          base_unit: string;
-          unit_price: number;
-          line_total: number;
-          strategy: 'FEFO' | 'NEWEST_OVERRIDE';
-          unit_conversion: { explanation: string; amberFlag?: string };
-          batch_deductions: BatchDeduction[];
-        }>(
-          'inventory_mcp',
-          'deduct_stock_fefo',
-          {
-            ...(item.sku_id ? { sku_id: item.sku_id } : { sku_query: item.sku_query }),
-            quantity: item.quantity,
-            unit: item.unit,
-            prefer_newest_batch: item.prefer_newest_batch,
-          },
-          { traceId, mode: modeUsed }
-        );
-        traces.push(dedRes.trace);
+        let dedRes: {
+          data: {
+            sku_id: number;
+            sku_name: string;
+            raw_qty: number;
+            raw_unit: string;
+            actual_deducted: number;
+            shortfall: number;
+            base_unit: string;
+            unit_price: number;
+            line_total: number;
+            strategy: 'FEFO' | 'NEWEST_OVERRIDE';
+            unit_conversion: { explanation: string; amberFlag?: string };
+            batch_deductions: BatchDeduction[];
+          };
+          trace: McpTraceEvent;
+        };
+
+        try {
+          dedRes = await mcp.callTool(
+            'inventory_mcp',
+            'deduct_stock_fefo',
+            {
+              ...(item.sku_id ? { sku_id: item.sku_id } : { sku_query: item.sku_query }),
+              quantity: item.quantity,
+              unit: item.unit,
+              prefer_newest_batch: item.prefer_newest_batch,
+            },
+            { traceId, mode: modeUsed }
+          );
+          traces.push(dedRes.trace);
+        } catch (err) {
+          unmatchedQueries.push(item.sku_query);
+          confidenceFlags.push({
+            field: `unmatched_${item.sku_query}`,
+            label: 'Item Not Found in Inventory',
+            value: item.sku_query,
+            reason: err instanceof Error ? err.message : `SKU "${item.sku_query}" not found`,
+            severity: 'amber',
+            confidence: 0.3,
+          });
+          continue;
+        }
 
         const d = dedRes.data;
         if (d.unit_conversion?.amberFlag) {
@@ -564,6 +751,27 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
           sgst_amount: gstSplit.sgstAmount,
           prefer_newest_batch: item.prefer_newest_batch,
           batch_deductions: d.batch_deductions,
+        });
+      }
+
+      if (lineItems.length === 0) {
+        const missingLabel =
+          unmatchedQueries.length > 0
+            ? unmatchedQueries.map((q) => `"${q}"`).join(', ')
+            : 'requested item(s)';
+        return respond({
+          intent: 'sale',
+          headline: 'Item Not Found in Inventory',
+          spokenReply: `Could not find ${missingLabel} in store inventory. You can add it first (e.g. "Add 20 packs of ${unmatchedQueries[0] || 'Product'} at ₹20") or check the SKU name.`,
+          confirmationCard: {
+            title: 'No Matching Inventory Items Billed',
+            subtitle:
+              unmatchedQueries.length > 0
+                ? `Unmatched: ${unmatchedQueries.join(', ')}`
+                : 'No inventory item matched the command.',
+            confidenceFlags,
+            canUndo: false,
+          },
         });
       }
 
@@ -711,6 +919,9 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
       mimeType: body.mimeType,
       filename: body.filename,
       skus: inv.data.skus ?? [],
+      geminiApiKey: settings.geminiKeys[0],
+      geminiApiKeys: settings.geminiKeys,
+      geminiModel: settings.geminiModel,
       sarvamApiKey: settings.sarvamKeys[0],
       sarvamApiKeys: settings.sarvamKeys,
     });
@@ -728,7 +939,12 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
       supplier_id: number;
       invoice_no: string;
       items: Array<{
-        sku_id: number;
+        sku_id?: number | null;
+        create_if_missing?: boolean;
+        sku_name?: string;
+        category?: string;
+        base_unit?: string;
+        selling_price?: number;
         qty: number;
         unit_cost: number;
         expiry_date?: string;
@@ -736,18 +952,48 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
       }>;
     };
 
-    const res = await mcp.callTool(
+    const normalizedItems = (body.items ?? [])
+      .filter((i) => Number(i.qty) > 0 && ((i.sku_id && Number(i.sku_id) > 0) || i.sku_name))
+      .map((i) => ({
+        sku_id: i.sku_id ? Number(i.sku_id) : 0,
+        create_if_missing: Boolean(i.create_if_missing || !i.sku_id || Number(i.sku_id) === 0),
+        ...(i.sku_name ? { sku_name: String(i.sku_name).trim() } : {}),
+        ...(i.category ? { category: String(i.category).trim() } : {}),
+        ...(i.base_unit ? { base_unit: String(i.base_unit).trim() } : {}),
+        ...(i.selling_price && Number(i.selling_price) > 0
+          ? { selling_price: Number(i.selling_price) }
+          : {}),
+        qty: Number(i.qty),
+        unit_cost: Math.max(0, Number(i.unit_cost || 0)),
+        ...(i.expiry_date ? { expiry_date: String(i.expiry_date).trim() } : {}),
+        ...(i.notes ? { notes: String(i.notes).trim() } : {}),
+      }));
+
+    const res = await mcp.callTool<{
+      invoice_no: string;
+      supplier_id: number;
+      batches?: Array<Record<string, unknown>>;
+      batches_created?: Array<Record<string, unknown>>;
+      total_cost: number;
+    }>(
       'inventory_mcp',
       'ingest_supplier_bill_batches',
       {
         supplier_id: Number(body.supplier_id || 1),
         invoice_no: String(body.invoice_no || `INV-${Date.now()}`),
-        items: body.items ?? [],
+        items: normalizedItems,
       },
       { traceId, mode: aiStatus.mode }
     );
 
-    return c.json({ ok: true, data: res.data, summary: res.summary, trace: res.trace });
+    const batches = res.data.batches ?? res.data.batches_created ?? [];
+    return c.json({
+      ok: true,
+      data: res.data,
+      batches,
+      summary: res.summary,
+      trace: res.trace,
+    });
   });
 
   // --- 1-Command WhatsApp Restock Generator ---

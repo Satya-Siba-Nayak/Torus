@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Plus,
   Printer,
+  Search,
   Settings,
   Trash2,
   X,
@@ -18,8 +19,9 @@ import {
   type InvoiceRecord,
   type SalesOrderLine,
 } from '@torus/shared';
+import { PageSkeleton } from '@/components/PageSkeleton';
 import { useShop } from '@/components/ShopProvider';
-import { createDirectInvoice, payInvoice } from '@/lib/api';
+import { createDirectInvoice, payInvoice, type PaymentMethod } from '@/lib/api';
 
 type InvFilter = 'all' | 'posted' | 'paid' | 'overdue';
 
@@ -32,12 +34,15 @@ interface EnrichedInvoiceLine extends SalesOrderLine {
 }
 
 export default function InvoicingPage() {
-  const { dashboard, shopProfile, setSettingsOpen, refreshDashboard, showToast } = useShop();
+  const { dashboard, loading, shopProfile, setSettingsOpen, refreshDashboard, showToast } =
+    useShop();
   const invoices = dashboard?.invoices ?? [];
   const skus = dashboard?.skus ?? [];
   const customers = dashboard?.customers ?? [];
 
   const [filter, setFilter] = useState<InvFilter>('all');
+  const [search, setSearch] = useState('');
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('UPI');
   const [payingId, setPayingId] = useState<number | null>(null);
   const [previewInv, setPreviewInv] = useState<InvoiceRecord | null>(null);
 
@@ -50,10 +55,20 @@ export default function InvoicingPage() {
   ]);
   const [creatingInv, setCreatingInv] = useState(false);
 
-  const filtered = useMemo(
-    () => invoices.filter((i) => (filter === 'all' ? true : i.status === filter)),
-    [invoices, filter]
-  );
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return invoices.filter((i) => {
+      if (filter !== 'all' && i.status !== filter) return false;
+      if (q) {
+        return (
+          i.invoice_number.toLowerCase().includes(q) ||
+          i.customer_name.toLowerCase().includes(q) ||
+          i.items.some((it) => it.sku_name.toLowerCase().includes(q))
+        );
+      }
+      return true;
+    });
+  }, [invoices, filter, search]);
 
   const stats = useMemo(() => {
     const total = invoices.reduce((s, i) => s + i.total_amount, 0);
@@ -156,9 +171,9 @@ export default function InvoicingPage() {
   const handleMarkPaid = async (id: number) => {
     setPayingId(id);
     try {
-      const res = await payInvoice(id);
+      const res = await payInvoice(id, payMethod);
       showToast(res.summary);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to mark invoice paid');
     } finally {
@@ -179,7 +194,7 @@ export default function InvoicingPage() {
       });
       setCreateOpen(false);
       showToast(res.summary);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
       // Immediately open the newly created GST invoice for PDF printing
       setPreviewInv({
         id: res.id,
@@ -216,6 +231,10 @@ export default function InvoicingPage() {
       setCreatingInv(false);
     }
   };
+
+  if (loading && !dashboard) {
+    return <PageSkeleton titleWidth="w-56" cards={4} rows={6} />;
+  }
 
   return (
     <div className="space-y-6 pb-16">
@@ -281,25 +300,54 @@ export default function InvoicingPage() {
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
-        {[
-          { id: 'all', label: `All (${invoices.length})` },
-          { id: 'posted', label: 'Posted' },
-          { id: 'paid', label: 'Paid' },
-          { id: 'overdue', label: 'Overdue' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setFilter(t.id as InvFilter)}
-            className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-              filter === t.id ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* Filter, Payment Mode & Search Toolbar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
+            {[
+              { id: 'all', label: `All (${invoices.length})` },
+              { id: 'posted', label: 'Posted' },
+              { id: 'paid', label: 'Paid' },
+              { id: 'overdue', label: 'Overdue' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setFilter(t.id as InvFilter)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  filter === t.id ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#121216] px-2.5 py-1 text-xs text-zinc-400">
+            <span>Mark Paid via:</span>
+            <select
+              value={payMethod}
+              onChange={(e) => setPayMethod(e.target.value as PaymentMethod)}
+              className="bg-transparent font-medium text-zinc-100 focus:outline-none cursor-pointer"
+            >
+              <option value="UPI" className="bg-[#121216]">UPI</option>
+              <option value="Cash" className="bg-[#121216]">Cash</option>
+              <option value="Card" className="bg-[#121216]">Card</option>
+              <option value="Bank Transfer" className="bg-[#121216]">Bank Transfer</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="relative sm:w-64">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search invoice #, customer..."
+            className="w-full rounded-lg border border-white/[0.07] bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
+          />
+        </div>
       </div>
 
       {/* Invoices Table */}

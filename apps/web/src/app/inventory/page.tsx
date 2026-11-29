@@ -2,13 +2,15 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, ChevronRight, FileScan, Plus, Search, Sliders, X } from 'lucide-react';
+import { Camera, ChevronDown, ChevronRight, FileScan, Plus, Search, Sliders, X } from 'lucide-react';
 import {
   CATEGORY_SHELF_LIFE_DEFAULTS,
   INDIA_GST_CATEGORY_RULES,
+  addDaysIso,
   extractInclusiveGst,
   resolveGstForProduct,
 } from '@torus/shared';
+import { PageSkeleton } from '@/components/PageSkeleton';
 import { useShop } from '@/components/ShopProvider';
 import { adjustInventoryStock, createProductSku } from '@/lib/api';
 
@@ -17,7 +19,14 @@ type InventoryTab = 'all' | 'expiring' | 'low_stock' | 'expired_idle' | 'receipt
 const DEFAULT_CATEGORIES = Object.keys(INDIA_GST_CATEGORY_RULES);
 
 export default function InventoryPage() {
-  const { dashboard, refreshDashboard, showToast } = useShop();
+  const {
+    dashboard,
+    loading,
+    refreshDashboard,
+    showToast,
+    openScanner,
+    setAddedStockPopup,
+  } = useShop();
   const skus = dashboard?.skus ?? [];
   const suppliers = dashboard?.suppliers ?? [];
   const transactions = dashboard?.transactions ?? [];
@@ -67,17 +76,20 @@ export default function InventoryPage() {
     if (!prodName.trim()) return;
     setSavingProd(true);
     try {
+      const shelfDays = CATEGORY_SHELF_LIFE_DEFAULTS[prodCat] ?? 180;
+      const openQty = Number(prodQty) || 0;
+      const unitCostNum = Number(prodCost) || 40;
       const res = await createProductSku({
         name: prodName.trim(),
         category: prodCat,
         base_unit: prodUnit,
         selling_price: Number(prodPrice) || 50,
-        cost_price: Number(prodCost) || 40,
+        cost_price: unitCostNum,
         gst_rate: effectiveGstRate,
         hsn_code: effectiveHsn,
         reorder_point: 5,
-        opening_qty: Number(prodQty) || 0,
-        shelf_life_days: CATEGORY_SHELF_LIFE_DEFAULTS[prodCat] ?? 180,
+        opening_qty: openQty,
+        shelf_life_days: shelfDays,
         supplier_id: suppliers[0]?.id ?? 1,
       });
       setNewProdOpen(false);
@@ -87,7 +99,22 @@ export default function InventoryPage() {
       showToast(
         `Added ${res.name} (${res.sku_code}) · ${res.gst_rate}% GST (HSN ${res.hsn_code}) included in MRP.`
       );
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
+      setAddedStockPopup({
+        title: `Added ${res.name} to Inventory`,
+        subtitle: `${res.sku_code} · ${res.gst_rate}% GST (HSN ${res.hsn_code})`,
+        items: [
+          {
+            id: 0,
+            sku_id: res.sku_id,
+            sku_name: res.name,
+            batch_code: `${res.sku_code.slice(0, 6)}-OPEN`,
+            qty_remaining: openQty,
+            cost_price: unitCostNum,
+            expiry_date: addDaysIso(shelfDays),
+          },
+        ],
+      });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create product');
     } finally {
@@ -109,7 +136,7 @@ export default function InventoryPage() {
       });
       setAdjOpen(false);
       showToast(`${res.reference}: ${res.summary}`);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to adjust stock');
     } finally {
@@ -164,6 +191,10 @@ export default function InventoryPage() {
     });
   }, [skus, activeTab, categoryFilter, search]);
 
+  if (loading && !dashboard) {
+    return <PageSkeleton titleWidth="w-56" cards={4} rows={8} />;
+  }
+
   return (
     <div className="space-y-6 pb-16">
       {/* Page Header */}
@@ -180,6 +211,14 @@ export default function InventoryPage() {
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
+            onClick={() => openScanner('inventory')}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white hover:bg-emerald-600 shadow-xs cursor-pointer"
+          >
+            <Camera className="h-3.5 w-3.5" />
+            Camera OCR Add
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setAdjSkuId(skus[0]?.id ?? 1);
               setAdjOpen(true);
@@ -189,13 +228,6 @@ export default function InventoryPage() {
             <Sliders className="h-3.5 w-3.5 text-zinc-400" />
             Adjust / Scrap
           </button>
-          <Link
-            href="/bills"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#121216] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-[#17171C]"
-          >
-            <FileScan className="h-3.5 w-3.5 text-zinc-400" />
-            Scan Bill
-          </Link>
           <button
             type="button"
             onClick={() => setNewProdOpen(true)}
@@ -206,6 +238,28 @@ export default function InventoryPage() {
           </button>
         </div>
       </div>
+
+      {/* Mobile-First Prominent OCR Scanner Banner */}
+      <button
+        type="button"
+        onClick={() => openScanner('inventory')}
+        className="sm:hidden flex w-full items-center justify-between gap-3 rounded-2xl border border-emerald-500/35 bg-emerald-500/[0.1] px-4 py-3.5 text-left active:scale-[0.99] transition-transform cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-sm">
+            <Camera className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-[var(--text-primary)]">
+              Snap Bill or Product Label
+            </div>
+            <div className="text-[11px] text-[var(--text-secondary)]">
+              Auto-extract items, prices &amp; expiry dates into stock
+            </div>
+          </div>
+        </div>
+        <FileScan className="h-4 w-4 text-emerald-500 shrink-0" />
+      </button>
 
       {/* Hairline Summary Bar */}
       <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-white/[0.07] bg-[#121216] divide-y lg:divide-y-0 lg:divide-x divide-white/[0.06]">

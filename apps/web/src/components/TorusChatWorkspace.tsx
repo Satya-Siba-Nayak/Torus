@@ -658,6 +658,7 @@ export function TorusChatWorkspace() {
     setActiveSpotlight,
     updateAiStatus,
     showToast,
+    openScanner,
   } = useShop();
 
   type ModelOptionValue =
@@ -712,6 +713,8 @@ export function TorusChatWorkspace() {
   const recognitionRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const cancelledRef = useRef(false);
+  const startingRef = useRef(false);
+  const pendingStopRef = useRef(false);
 
   const stopAudioMeter = useCallback(() => {
     setAnalyser(null);
@@ -743,6 +746,9 @@ export function TorusChatWorkspace() {
   const stopListening = useCallback(
     (cancel = false) => {
       cancelledRef.current = cancel;
+      if (startingRef.current) {
+        pendingStopRef.current = true;
+      }
       setListening(false);
       stopAudioMeter();
       if (recognitionRef.current) {
@@ -788,13 +794,22 @@ export function TorusChatWorkspace() {
   }, [listening, voicePrefs.maxDurationSeconds, showToast, stopListening]);
 
   const startVoice = useCallback(async () => {
-    if (listening || busy || transcribing) return;
+    if (listening || startingRef.current || busy || transcribing) return;
     cancelledRef.current = false;
+    pendingStopRef.current = false;
+    startingRef.current = true;
     setMicNote(null);
 
     if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (pendingStopRef.current || cancelledRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          startingRef.current = false;
+          pendingStopRef.current = false;
+          setListening(false);
+          return;
+        }
         try {
           const AudioCtx =
             window.AudioContext ||
@@ -845,9 +860,11 @@ export function TorusChatWorkspace() {
         };
 
         recorder.start(250);
+        startingRef.current = false;
         setListening(true);
         return;
       } catch {
+        startingRef.current = false;
         setMicNote('Microphone access denied — type below or tap a suggestion.');
         return;
       }
@@ -858,6 +875,7 @@ export function TorusChatWorkspace() {
       (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
 
     if (!SpeechRec) {
+      startingRef.current = false;
       setMicNote('Browser voice capture unavailable — type below or tap a pill.');
       return;
     }
@@ -872,6 +890,7 @@ export function TorusChatWorkspace() {
       recognitionRef.current = rec;
 
       let finalText = '';
+      let latestCombined = '';
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       rec.onresult = (event: any) => {
         let interim = '';
@@ -880,26 +899,31 @@ export function TorusChatWorkspace() {
           if (event.results[i].isFinal) finalText += ` ${t}`;
           else interim += t;
         }
-        setInput(`${finalText} ${interim}`.trim());
+        latestCombined = `${finalText} ${interim}`.trim();
+        setInput(latestCombined);
         setSpeechPulse((p) => p + 1);
       };
       rec.onerror = () => {
+        startingRef.current = false;
         setListening(false);
         setMicNote('Could not hear clearly — try again or type below.');
       };
       rec.onend = () => {
+        startingRef.current = false;
         setListening(false);
         recognitionRef.current = null;
-        if (!cancelledRef.current && finalText.trim()) {
-          const spoken = finalText.trim();
+        const spoken = (finalText.trim() || latestCombined.trim());
+        if (!cancelledRef.current && spoken) {
           setInput('');
           void sendChatCommand(spoken);
         }
       };
 
+      startingRef.current = false;
       setListening(true);
       rec.start();
     } catch {
+      startingRef.current = false;
       setListening(false);
       setMicNote('Voice capture unavailable — type below or tap a pill.');
     }
@@ -1015,13 +1039,15 @@ export function TorusChatWorkspace() {
           onSubmit={handleSubmit}
           className="torus-card flex items-center gap-2 rounded-2xl p-2 pl-3 focus-within:border-[var(--border-strong)] transition-colors"
         >
-          <Link
-            href="/bills"
-            title="Scan Supplier Bill"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-colors"
+          <button
+            type="button"
+            onClick={() => openScanner('assistant')}
+            title="Camera & Document OCR (Send to Assistant or Inventory)"
+            aria-label="Scan document or bill with camera"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-emerald-500 transition-colors cursor-pointer"
           >
             <FileScan className="h-4 w-4" strokeWidth={1.75} />
-          </Link>
+          </button>
 
           <input
             type="text"

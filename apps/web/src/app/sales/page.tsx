@@ -1,19 +1,25 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { Check, FileText, Plus, Trash2, X } from 'lucide-react';
+import { Check, FileText, Plus, Search, Trash2, X } from 'lucide-react';
+import { extractInclusiveGst, roundMoney } from '@torus/shared';
+import { PageSkeleton } from '@/components/PageSkeleton';
 import { useShop } from '@/components/ShopProvider';
 import { confirmSalesOrder, createSalesOrder, invoiceSalesOrder } from '@/lib/api';
 
 type OrderFilter = 'all' | 'quotation' | 'confirmed' | 'invoiced';
+type OrderSort = 'newest' | 'highest' | 'lowest';
 
 export default function SalesOrdersPage() {
-  const { dashboard, refreshDashboard, showToast } = useShop();
+  const { dashboard, loading, refreshDashboard, showToast } = useShop();
   const orders = dashboard?.salesOrders ?? [];
   const skus = dashboard?.skus ?? [];
   const customers = dashboard?.customers ?? [];
 
   const [filter, setFilter] = useState<OrderFilter>('all');
+  const [customerFilter, setCustomerFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<OrderSort>('newest');
+  const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -22,10 +28,31 @@ export default function SalesOrdersPage() {
   const [lines, setLines] = useState<Array<{ sku_id: number; qty: number }>>([{ sku_id: 1, qty: 2 }]);
   const [creating, setCreating] = useState(false);
 
-  const filtered = useMemo(
-    () => orders.filter((o) => (filter === 'all' ? true : o.status === filter)),
-    [orders, filter]
-  );
+  const customerOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const o of orders) {
+      if (o.customer_name) names.add(o.customer_name);
+    }
+    return Array.from(names).sort();
+  }, [orders]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = orders.filter((o) => {
+      if (filter !== 'all' && o.status !== filter) return false;
+      if (customerFilter !== 'all' && o.customer_name !== customerFilter) return false;
+      if (q) {
+        const hitOrder = o.order_number.toLowerCase().includes(q);
+        const hitCust = o.customer_name.toLowerCase().includes(q);
+        const hitItem = o.items.some((i) => i.sku_name.toLowerCase().includes(q));
+        if (!hitOrder && !hitCust && !hitItem) return false;
+      }
+      return true;
+    });
+    if (sortBy === 'highest') return [...list].sort((a, b) => b.total_amount - a.total_amount);
+    if (sortBy === 'lowest') return [...list].sort((a, b) => a.total_amount - b.total_amount);
+    return list;
+  }, [orders, filter, customerFilter, search, sortBy]);
 
   const stats = useMemo(() => {
     const quotes = orders.filter((o) => o.status === 'quotation').length;
@@ -36,12 +63,19 @@ export default function SalesOrdersPage() {
   }, [orders]);
 
   const draftTotals = useMemo(() => {
-    const subtotal = lines.reduce((sum, l) => {
+    let taxable = 0;
+    let tax = 0;
+    let total = 0;
+    for (const l of lines) {
       const sku = skus.find((s) => s.id === l.sku_id);
-      return sum + (sku ? sku.selling_price * l.qty : 0);
-    }, 0);
-    const tax = Math.round(subtotal * 0.05 * 100) / 100;
-    return { subtotal: Math.round(subtotal * 100) / 100, tax, total: Math.round((subtotal + tax) * 100) / 100 };
+      if (!sku) continue;
+      const lineGross = roundMoney(sku.selling_price * l.qty);
+      const split = extractInclusiveGst(lineGross, sku.gst_rate);
+      taxable = roundMoney(taxable + split.taxableValue);
+      tax = roundMoney(tax + split.cgstAmount + split.sgstAmount);
+      total = roundMoney(total + lineGross);
+    }
+    return { subtotal: taxable, tax, total };
   }, [lines, skus]);
 
   const handleConfirm = async (id: number) => {
@@ -49,7 +83,7 @@ export default function SalesOrdersPage() {
     try {
       const res = await confirmSalesOrder(id);
       showToast(res.summary);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to confirm order');
     } finally {
@@ -62,7 +96,7 @@ export default function SalesOrdersPage() {
     try {
       const res = await invoiceSalesOrder(id);
       showToast(res.summary);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create invoice');
     } finally {
@@ -86,13 +120,17 @@ export default function SalesOrdersPage() {
       setNotes('');
       setLines([{ sku_id: skus[0]?.id ?? 1, qty: 2 }]);
       showToast(`Created quotation ${res.order_number} (₹${res.total_amount})`);
-      await refreshDashboard();
+      await refreshDashboard({ broadcast: true });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to create quotation');
     } finally {
       setCreating(false);
     }
   };
+
+  if (loading && !dashboard) {
+    return <PageSkeleton titleWidth="w-56" cards={4} rows={6} />;
+  }
 
   return (
     <div className="space-y-6 pb-16">
@@ -144,25 +182,63 @@ export default function SalesOrdersPage() {
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
-        {[
-          { id: 'all', label: `All (${orders.length})` },
-          { id: 'quotation', label: `Quotations (${stats.quotes})` },
-          { id: 'confirmed', label: `Confirmed (${stats.confirmed})` },
-          { id: 'invoiced', label: `Invoiced (${stats.invoiced})` },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setFilter(t.id as OrderFilter)}
-            className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
-              filter === t.id ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
+      {/* Filter & Search Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-white/[0.07] bg-[#121216] p-1">
+            {[
+              { id: 'all', label: `All (${orders.length})` },
+              { id: 'quotation', label: `Quotations (${stats.quotes})` },
+              { id: 'confirmed', label: `Confirmed (${stats.confirmed})` },
+              { id: 'invoiced', label: `Invoiced (${stats.invoiced})` },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setFilter(t.id as OrderFilter)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  filter === t.id ? 'bg-white/[0.1] text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <select
+            value={customerFilter}
+            onChange={(e) => setCustomerFilter(e.target.value)}
+            className="rounded-lg border border-white/[0.07] bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
           >
-            {t.label}
-          </button>
-        ))}
+            <option value="all">All Customers</option>
+            {customerOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as OrderSort)}
+            className="rounded-lg border border-white/[0.07] bg-[#121216] px-2.5 py-1.5 text-xs text-zinc-300 focus:outline-none cursor-pointer"
+          >
+            <option value="newest">Sort: Newest</option>
+            <option value="highest">Sort: Highest Value</option>
+            <option value="lowest">Sort: Lowest Value</option>
+          </select>
+        </div>
+
+        <div className="relative sm:w-64">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search order #, customer, SKU..."
+            className="w-full rounded-lg border border-white/[0.07] bg-[#121216] pl-8 pr-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-white/[0.2] focus:outline-none"
+          />
+        </div>
       </div>
 
       {/* Orders Table */}
