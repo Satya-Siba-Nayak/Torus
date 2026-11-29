@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -111,6 +112,62 @@ test('Issue #5: Translate button sits beside logo in AppShell and LanguageProvid
     translateMatches.length >= 2,
     `Expected TranslateButton beside both desktop and mobile logos, found ${translateMatches.length}`
   );
+});
+
+test('Issue #5: whole-app i18n dictionary covers multiline, dynamic, and cross-page Hindi/Marathi strings', () => {
+  const i18nSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/lib/i18n.ts'),
+    'utf8'
+  );
+
+  // Verify whitespace normalization & dynamic pattern translators exist
+  assert.match(i18nSrc, /text\.replace\(\/\\s\+\/g, ' '\)\.trim\(\)/);
+  assert.match(i18nSrc, /COLON_PREFIX_MAP/);
+  assert.match(i18nSrc, /COUNT_UNIT_MAP/);
+  assert.match(i18nSrc, /function applyKnownPhrases/);
+
+  // Spot-check key pages' native Hindi & Marathi entries
+  const expectedSnippets = [
+    'इन्वेंटरी और बैच',
+    'इन्व्हेंटरी आणि बॅचेस',
+    'सेल्स ऑर्डर और कोटेशन',
+    'विक्री ऑर्डर्स आणि कोटेशन्स',
+    'टैक्स इनवॉइस (GST सहित MRP)',
+    'कर इनव्हॉइस (GST सह MRP)',
+    'स्टोर और सिस्टम सेटिंग्स',
+    'स्टोअर आणि सिस्टीम सेटिंग्ज',
+    'कोल्ड-चेन फ्रिज वॉच',
+    'कर्मचारी शिफ्ट आणि हजेरी नोंद',
+    'शुभ प्रभात',
+    'सुप्रभात',
+    'डेटाबेस पुसा',
+    'दबाकर बोलें',
+    'कैमरे से बिल या उत्पाद स्कैन करें',
+    'इनवॉइस नहीं बन सका',
+  ];
+  for (const snippet of expectedSnippets) {
+    assert.ok(i18nSrc.includes(snippet), `Expected native translation snippet: ${snippet}`);
+  }
+});
+
+test('Issue #5: translateUiPhrase keeps product names and emails, and translates leftover UI copy', () => {
+  const script = `
+    import { translateUiPhrase } from './apps/web/src/lib/i18n.ts';
+    const hiInvoice = translateUiPhrase('Failed to create invoice', 'hi');
+    if (!hiInvoice.includes('इनवॉइस')) throw new Error(hiInvoice);
+    const mrWipe = translateUiPhrase('Wipe Database', 'mr');
+    if (!mrWipe.includes('डेटाबेस')) throw new Error(mrWipe);
+    const product = translateUiPhrase('Amul Taza Milk 500ml', 'hi');
+    if (product !== 'Amul Taza Milk 500ml') throw new Error('product name changed: ' + product);
+    const email = translateUiPhrase('customer@email.com', 'hi');
+    if (email !== 'customer@email.com') throw new Error('email changed: ' + email);
+    const greet = translateUiPhrase('Good morning, Satya', 'mr');
+    if (!greet.startsWith('सुप्रभात, Satya')) throw new Error(greet);
+  `;
+  execFileSync(process.execPath, ['--import', 'tsx', '--eval', script], {
+    cwd: process.cwd(),
+    stdio: 'pipe',
+  });
 });
 
 test('Issues #12-#16: navigation dedupe, desktop sidebar split pills, calendar 14-day highlight & EN/HI/MR translations', () => {

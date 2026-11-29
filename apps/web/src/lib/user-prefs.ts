@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { loadMcpUiLang, MCP_UI_LANG_EVENT, type McpUiLang } from '@/lib/mcp-trace-i18n';
 
 const USER_NAME_KEY = 'torus_local_user_name_v1';
 const CHANGE_EVENT = 'torus-user-name-changed';
@@ -54,17 +55,52 @@ export function useLocalUserName(): [string, (next: string) => void] {
 }
 
 /**
- * Hydration-safe time-of-day greeting (neutral before mount, local time after mount).
+ * Hydration-safe time-of-day greeting (neutral before mount, local time + UI language after mount).
  */
 export function useTimeGreeting(userName?: string): string {
-  const [phase, setPhase] = useState<string>('Welcome');
+  const [slot, setSlot] = useState<'welcome' | 'morning' | 'afternoon' | 'evening'>('welcome');
+  const [lang, setLang] = useState<McpUiLang>('en');
 
   useEffect(() => {
     const h = new Date().getHours();
-    if (h < 12) setPhase('Good morning');
-    else if (h < 17) setPhase('Good afternoon');
-    else setPhase('Good evening');
+    if (h < 12) setSlot('morning');
+    else if (h < 17) setSlot('afternoon');
+    else setSlot('evening');
+
+    const syncLang = () => setLang(loadMcpUiLang());
+    syncLang();
+    window.addEventListener(MCP_UI_LANG_EVENT, syncLang);
+    window.addEventListener('storage', syncLang);
+    return () => {
+      window.removeEventListener(MCP_UI_LANG_EVENT, syncLang);
+      window.removeEventListener('storage', syncLang);
+    };
   }, []);
+
+  const phase =
+    lang === 'hi'
+      ? slot === 'morning'
+        ? 'शुभ प्रभात'
+        : slot === 'afternoon'
+          ? 'नमस्कार'
+          : slot === 'evening'
+            ? 'शुभ संध्या'
+            : 'स्वागत है'
+      : lang === 'mr'
+        ? slot === 'morning'
+          ? 'सुप्रभात'
+          : slot === 'afternoon'
+            ? 'नमस्कार'
+            : slot === 'evening'
+              ? 'शुभ संध्याकाळ'
+              : 'स्वागत आहे'
+        : slot === 'morning'
+          ? 'Good morning'
+          : slot === 'afternoon'
+            ? 'Good afternoon'
+            : slot === 'evening'
+              ? 'Good evening'
+              : 'Welcome';
 
   const clean = (userName || '').trim();
   return clean ? `${phase}, ${clean}` : phase;

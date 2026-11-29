@@ -9,6 +9,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { usePathname } from 'next/navigation';
 import { Check, Languages } from 'lucide-react';
 import { uiLanguageToBcp47, type UiLanguage } from '@torus/shared';
 import { APP_SHELL_COPY, translateUiPhrase, type AppShellCopy } from '@/lib/i18n';
@@ -41,6 +42,7 @@ function shouldSkipElement(el: Element | null): boolean {
 }
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() || '/';
   const [lang, setLangState] = useState<UiLanguage>('en');
   const originalTextMapRef = useRef<WeakMap<Text, string>>(new WeakMap());
   const originalAttrMapRef = useRef<WeakMap<Element, Record<string, string>>>(new WeakMap());
@@ -98,7 +100,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     };
 
     const applyToElementAttrs = (el: Element, targetLang: UiLanguage) => {
-      if (shouldSkipElement(el)) return;
+      // Translate placeholder/title/aria on textareas, but never their typed value.
+      if (shouldSkipElement(el) && el.tagName !== 'TEXTAREA') return;
       for (const attr of ['placeholder', 'aria-label', 'title']) {
         const val = el.getAttribute(attr);
         if (!val || !val.trim()) continue;
@@ -180,7 +183,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     return () => {
       observer.disconnect();
     };
-  }, [lang]);
+  }, [lang, pathname]);
 
   const value = useMemo<LanguageContextValue>(
     () => ({

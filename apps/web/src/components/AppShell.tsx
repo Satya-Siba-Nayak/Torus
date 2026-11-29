@@ -720,10 +720,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Install Torus OS on your phone or desktop as a fast{' '}
-              <strong className="text-[var(--text-primary)]">Progressive Web App (PWA)</strong> for
-              one-tap home-screen launch, full-screen POS billing, and smooth camera &amp; voice
-              workflows.
+              Install Torus OS on your phone or desktop as a fast Progressive Web App (PWA) for one-tap home-screen launch, full-screen POS billing, and smooth camera and voice workflows.
             </div>
 
             {installPrompt ? (
@@ -747,10 +744,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               <div className="space-y-2.5">
                 <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                  To install from this browser, open your browser menu (<strong>Share</strong> on
-                  iOS Safari or <strong>⋮</strong> on Android / Chrome) and tap{' '}
-                  <strong className="text-[var(--text-primary)]">Add to Home Screen</strong> or{' '}
-                  <strong className="text-[var(--text-primary)]">Install App</strong>.
+                  To install from this browser, open your browser menu (Share on iOS Safari or the menu on Android / Chrome) and tap Add to Home Screen or Install App.
                 </p>
                 <div className="flex justify-end">
                   <button

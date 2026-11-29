@@ -542,8 +542,7 @@ export function SettingsModal({
           <div className="p-5 space-y-4">
             {/* Mobile-only friendly note (keyboard shortcuts hidden on touch phones) */}
             <div className="md:hidden rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-xs text-[var(--text-secondary)]">
-              On mobile, tap the large <strong className="text-[var(--text-primary)]">Ask Torus</strong> mic
-              button anytime to speak. Desktop keyboard shortcuts automatically hide on phones.
+              On mobile, tap the large Ask Torus mic button anytime to speak. Desktop keyboard shortcuts automatically hide on phones.
             </div>
 
             {/* Activation Mode (Desktop keyboards) */}
@@ -630,8 +629,7 @@ export function SettingsModal({
                 ))}
               </div>
               <p className="text-[10px] text-[var(--text-muted)]">
-                Tip: Unmodified keys like <span className="font-mono">Space</span> automatically
-                pause while you are typing inside a text field.
+                Tip: Unmodified keys like Space automatically pause while you are typing inside a text field.
               </p>
             </div>
 
