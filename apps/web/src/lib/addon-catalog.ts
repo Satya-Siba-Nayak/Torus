@@ -26,32 +26,32 @@ export interface AddonListing {
 export const ADDON_CATALOG: AddonListing[] = [
   {
     id: 'scanner',
-    name: 'QR & Barcode Auto-Billing',
-    sidebarLabel: 'Barcode POS',
+    name: 'Barcode billing',
+    sidebarLabel: 'Barcode bill',
     href: '/addons/scanner',
-    tag: 'POS & Billing',
+    tag: 'Billing',
     badge: 'New',
     summary:
-      'Scan incoming product QR codes or EAN barcodes via camera or USB gun to auto-bill with FEFO stock deduction & MRP-inclusive GST.',
+      'Scan a product barcode with the camera or a gun. The bill is made, stock comes off the oldest batch, and the price includes GST.',
     highlights: [
-      'Live camera QR/EAN scanner + USB barcode gun support',
-      'Instant Auto-Bill mode or multi-item cart checkout',
-      'Auto-generates CBIC GST 2.0 invoice + FEFO deduction',
+      'Camera scanner and barcode gun',
+      'Bill right away, or add several items to a cart',
+      'Makes a GST bill and takes stock from the oldest batch',
     ],
     icon: ScanBarcode,
   },
   {
     id: 'cctv',
-    name: 'CCTV Floor Intelligence',
-    sidebarLabel: 'CCTV Floor',
+    name: 'Shop cameras',
+    sidebarLabel: 'Cameras',
     href: '/addons/cctv',
-    tag: 'Vision',
+    tag: 'Cameras',
     summary:
-      'Live shelf attention heatmaps, shopper dwell time analytics, and unpaid walk-out alerts synced with your billing ledger.',
+      'See which shelves people look at, how long they stand there, and get an alert if someone leaves without paying.',
     highlights: [
-      'Multi-camera floor zone overlays & live auto-watch',
-      'Product dwell time ranking across store aisles',
-      'Walk-out alert matching against recent POS bills',
+      'Several cameras, with live watching',
+      'Which products people stand near the longest',
+      'Match a walk-out alert to recent bills',
     ],
     icon: Cctv,
   },
@@ -72,10 +72,10 @@ export const ADDON_CATALOG: AddonListing[] = [
   },
   {
     id: 'fridges',
-    name: 'Cold-Chain Fridge Watch',
-    sidebarLabel: 'Fridge Watch',
+    name: 'Fridge watch',
+    sidebarLabel: 'Fridge watch',
     href: '/addons/fridges',
-    tag: 'Cold Chain',
+    tag: 'Fridge',
     summary:
       'Monitor chiller & freezer temperatures, open-door warnings, and safe-range gauges protecting expiring Dairy & Bakery stock.',
     highlights: [

@@ -43,6 +43,7 @@ import {
   updateKhataCustomer,
   type PaymentMethod,
 } from '@/lib/api';
+import { orderStatusLabel } from '@/lib/plain-labels';
 import { translateUiPhrase } from '@/lib/i18n';
 
 const DEAL_STAGES: Array<{ id: CrmDeal['stage']; label: string }> = [
@@ -827,7 +828,7 @@ export default function CustomersPage() {
                   <div className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-0.5">
                     {[
                       { id: 'invoices' as const, label: `Invoices (${customerInvoices.length})` },
-                      { id: 'orders' as const, label: `Sales Orders (${customerOrders.length})` },
+                      { id: 'orders' as const, label: `Orders (${customerOrders.length})` },
                       { id: 'activity' as const, label: `Account Activity (${customerTxs.length})` },
                     ].map((tab) => (
                       <button
@@ -922,7 +923,7 @@ export default function CustomersPage() {
                                 {ord.order_number}
                               </span>
                               <span className="font-mono text-[10px] uppercase text-[var(--text-muted)]">
-                                {ord.status}
+                                {orderStatusLabel(ord.status)}
                               </span>
                             </div>
                             <div className="mt-0.5 text-[11px] text-[var(--text-secondary)] truncate">

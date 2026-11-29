@@ -84,16 +84,26 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     const attrMap = originalAttrMapRef.current;
     let isMutating = false;
 
+    const translatedOf = (original: string, targetLang: UiLanguage) =>
+      targetLang === 'en' ? original : translateUiPhrase(original, targetLang);
+
+    // React often replaces a text node after the first paint (saved shortcut, name, count).
+    // If the live string is neither the stored English nor its translation, it is new source copy.
+    const resolveOriginal = (stored: string | undefined, current: string, targetLang: UiLanguage) => {
+      if (stored === undefined) return current;
+      if (current === stored) return stored;
+      if (current === translatedOf(stored, targetLang)) return stored;
+      return current;
+    };
+
     const applyToTextNode = (node: Text, targetLang: UiLanguage) => {
       if (shouldSkipElement(node.parentElement)) return;
       const current = node.nodeValue ?? '';
       if (!current.trim()) return;
 
-      if (!textMap.has(node)) {
-        textMap.set(node, current);
-      }
-      const original = textMap.get(node) ?? current;
-      const desired = targetLang === 'en' ? original : translateUiPhrase(original, targetLang);
+      const original = resolveOriginal(textMap.get(node), current, targetLang);
+      textMap.set(node, original);
+      const desired = translatedOf(original, targetLang);
       if (desired !== current) {
         node.nodeValue = desired;
       }
@@ -110,11 +120,9 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
           saved = {};
           attrMap.set(el, saved);
         }
-        if (!(attr in saved)) {
-          saved[attr] = val;
-        }
-        const original = saved[attr];
-        const desired = targetLang === 'en' ? original : translateUiPhrase(original, targetLang);
+        const original = resolveOriginal(saved[attr], val, targetLang);
+        saved[attr] = original;
+        const desired = translatedOf(original, targetLang);
         if (desired !== val) {
           el.setAttribute(attr, desired);
         }
@@ -153,23 +161,64 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
     translateTree(document.body, lang);
 
+    const rememberLiveText = (node: Text) => {
+      const val = node.nodeValue ?? '';
+      if (!val.trim() || shouldSkipElement(node.parentElement)) return;
+      textMap.set(node, val);
+    };
+
+    const rememberLiveAttr = (el: Element, attr: string) => {
+      if (shouldSkipElement(el) && el.tagName !== 'TEXTAREA') return;
+      const val = el.getAttribute(attr);
+      if (!val || !val.trim()) return;
+      const saved = attrMap.get(el) ?? {};
+      saved[attr] = val;
+      attrMap.set(el, saved);
+    };
+
     const observer = new MutationObserver((mutations) => {
-      if (isMutating || langRef.current === 'en') return;
+      if (isMutating) return;
+      const targetLang = langRef.current;
       for (const m of mutations) {
-        if (m.type === 'childList') {
-          m.addedNodes.forEach((n) => translateTree(n, langRef.current));
-        } else if (m.type === 'characterData' && m.target.nodeType === Node.TEXT_NODE) {
+        if (m.type === 'characterData' && m.target.nodeType === Node.TEXT_NODE) {
           const textNode = m.target as Text;
+          // English still has to record the new string, or the next pass restores the first paint.
+          if (targetLang === 'en') {
+            rememberLiveText(textNode);
+            continue;
+          }
           const val = textNode.nodeValue ?? '';
           if (val.trim()) {
             textMap.set(textNode, val);
             isMutating = true;
             try {
-              applyToTextNode(textNode, langRef.current);
+              applyToTextNode(textNode, targetLang);
             } finally {
               isMutating = false;
             }
           }
+        } else if (
+          m.type === 'attributes' &&
+          m.target.nodeType === Node.ELEMENT_NODE &&
+          m.attributeName &&
+          (m.attributeName === 'placeholder' ||
+            m.attributeName === 'aria-label' ||
+            m.attributeName === 'title')
+        ) {
+          const el = m.target as Element;
+          if (targetLang === 'en') {
+            rememberLiveAttr(el, m.attributeName);
+            continue;
+          }
+          rememberLiveAttr(el, m.attributeName);
+          isMutating = true;
+          try {
+            applyToElementAttrs(el, targetLang);
+          } finally {
+            isMutating = false;
+          }
+        } else if (m.type === 'childList' && targetLang !== 'en') {
+          m.addedNodes.forEach((n) => translateTree(n, targetLang));
         }
       }
     });
@@ -178,6 +227,8 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       childList: true,
       subtree: true,
       characterData: true,
+      attributes: true,
+      attributeFilter: ['placeholder', 'aria-label', 'title'],
     });
 
     return () => {

@@ -1334,6 +1334,203 @@ export const UI_PHRASE_MAP: Record<string, { hi: string; mr: string }> = {
   "Good afternoon": { hi: "नमस्कार", mr: "नमस्कार" },
   "Good evening": { hi: "शुभ संध्या", mr: "शुभ संध्याकाळ" },
   "Welcome": { hi: "स्वागत है", mr: "स्वागत आहे" },
+
+  "Stock & orders": { hi: "स्टॉक और ऑर्डर", mr: "स्टॉक आणि ऑर्डर्स" },
+  "See stock that expires soon, and open customer orders.": {
+    hi: "जल्दी एक्सपायर होने वाला स्टॉक और खुले ग्राहक ऑर्डर देखें।",
+    mr: "लवकर एक्सपायर होणारा स्टॉक आणि उघडे ग्राहक ऑर्डर्स पहा.",
+  },
+  "Sell this first": { hi: "यह पहले बेचें", mr: "हे आधी विका" },
+  "Sell first": { hi: "पहले बेचें", mr: "आधी विका" },
+  "1 day left": { hi: "1 दिन बचा", mr: "1 दिवस बाकी" },
+  "All stock is fresh, and there are no open orders.": {
+    hi: "सारा स्टॉक ताज़ा है, और कोई खुला ऑर्डर नहीं है।",
+    mr: "सर्व स्टॉक ताजा आहे, आणि कोणताही उघडा ऑर्डर नाही.",
+  },
+  "Product / customer": { hi: "उत्पाद / ग्राहक", mr: "उत्पादन / ग्राहक" },
+  Earlier: { hi: "पहले", mr: "आधी" },
+  Now: { hi: "अभी", mr: "आता" },
+  "Next week": { hi: "अगला हफ़्ता", mr: "पुढील आठवडा" },
+  Later: { hi: "बाद में", mr: "नंतर" },
+  "Watch these": { hi: "इन पर नज़र रखें", mr: "यांकडे लक्ष ठेवा" },
+  "Old stock": { hi: "पुराना स्टॉक", mr: "जुना स्टॉक" },
+  "New stock": { hi: "नया स्टॉक", mr: "नवा स्टॉक" },
+  quote: { hi: "कोट", mr: "कोट" },
+  billed: { hi: "बिल हुआ", mr: "बिल झाले" },
+  cancelled: { hi: "रद्द", mr: "रद्द" },
+  "Stock & batches": { hi: "स्टॉक और बैच", mr: "स्टॉक आणि बॅचेस" },
+  "See how long each batch lasts, when stock comes in, and when to reorder.": {
+    hi: "हर बैच कितने दिन चलेगा, नया स्टॉक कब आया, और कब फिर मंगाना है।",
+    mr: "प्रत्येक बॅच किती दिवस टिकेल, नवीन स्टॉक कधी आला, आणि पुन्हा कधी मागवायचा.",
+  },
+  "Scan a bill": { hi: "बिल स्कैन करें", mr: "बिल स्कॅन करा" },
+  "Oldest stock sells first (unless you pick a newer batch)": {
+    hi: "सबसे पुराना स्टॉक पहले बिकता है (जब तक आप नया बैच न चुनें)",
+    mr: "सर्वात जुना स्टॉक आधी विकला जातो (जोपर्यंत तुम्ही नवीन बॅच निवडत नाही)",
+  },
+  "0% (no tax)": { hi: "0% (बिना टैक्स)", mr: "0% (कर नाही)" },
+  "5%": { hi: "5%", mr: "5%" },
+  "12% (old rate)": { hi: "12% (पुरानी दर)", mr: "12% (जुना दर)" },
+  "18%": { hi: "18%", mr: "18%" },
+  "40%": { hi: "40%", mr: "40%" },
+  "Change GST % (optional)": { hi: "GST % बदलें (ज़रूरी नहीं)", mr: "GST % बदला (ऐच्छिक)" },
+  "Tax code": { hi: "टैक्स कोड", mr: "कर कोड" },
+  "Stock count fix": { hi: "स्टॉक गिनती सुधारें", mr: "स्टॉक मोजणी दुरुस्त करा" },
+  "Throw out expired stock": { hi: "एक्सपायर स्टॉक हटाएँ", mr: "एक्सपायर स्टॉक काढा" },
+  "Stock came in": { hi: "स्टॉक आया", mr: "स्टॉक आला" },
+  "Quantity change (+/−)": { hi: "मात्रा बदलाव (+/−)", mr: "प्रमाण बदल (+/−)" },
+  "The shop is empty. Add products yourself, scan a supplier bill with the camera, or load the 30-product sample with your admin PIN.": {
+    hi: "दुकान खाली है। खुद उत्पाद जोड़ें, कैमरे से सप्लायर बिल स्कैन करें, या एडमिन PIN से 30 उत्पादों का नमूना लोड करें।",
+    mr: "दुकान रिकामी आहे. स्वतः उत्पादने जोडा, कॅमेर्याने पुरवठादार बिल स्कॅन करा, किंवा अ‍ॅडमिन PIN ने 30 उत्पादनांचा नमुना लोड करा.",
+  },
+  "Voice shop assistant for stock, GST bills, customer accounts, bill photos, and barcode billing.": {
+    hi: "आवाज़ वाला दुकान सहायक: स्टॉक, GST बिल, ग्राहक खाते, बिल की फ़ोटो और बारकोड बिलिंग।",
+    mr: "आवाजाचा दुकान सहाय्यक: स्टॉक, GST बिल, ग्राहक खाती, बिलाचे फोटो आणि बारकोड बिलिंग.",
+  },
+  "Sales & quotes": { hi: "बिक्री और कोट", mr: "विक्री आणि कोट" },
+  "Make a quote, confirm the order so the oldest stock sells first, then make a GST bill.": {
+    hi: "कोट बनाएँ, ऑर्डर पक्का करें ताकि पुराना स्टॉक पहले बिके, फिर GST बिल बनाएँ।",
+    mr: "कोट तयार करा, ऑर्डर पक्का करा म्हणजे जुना स्टॉक आधी विकेल, मग GST बिल तयार करा.",
+  },
+  "New quote": { hi: "नया कोट", mr: "नवीन कोट" },
+  "Save quote": { hi: "कोट सहेजें", mr: "कोट जतन करा" },
+  Quotes: { hi: "कोट", mr: "कोट" },
+  "Total sales": { hi: "कुल बिक्री", mr: "एकूण विक्री" },
+  "Could not save the quote": { hi: "कोट सहेजा नहीं जा सका", mr: "कोट जतन करता आला नाही" },
+  "No matching orders. Make a new quote, or change the filters.": {
+    hi: "कोई मेल खाता ऑर्डर नहीं। नया कोट बनाएँ, या फ़िल्टर बदलें।",
+    mr: "जुळणारा ऑर्डर नाही. नवीन कोट तयार करा, किंवा फिल्टर बदला.",
+  },
+  "Search order #, customer, or product...": {
+    hi: "ऑर्डर #, ग्राहक या उत्पाद खोजें...",
+    mr: "ऑर्डर #, ग्राहक किंवा उत्पादन शोधा...",
+  },
+  "How your products and batches are split right now.": {
+    hi: "अभी आपके उत्पाद और बैच कैसे बँटे हैं।",
+    mr: "सध्या तुमची उत्पादने आणि बॅचेस कशी विभागली आहेत.",
+  },
+  "Stock by condition": { hi: "हालत के हिसाब से स्टॉक", mr: "स्थितीनुसार स्टॉक" },
+  Products: { hi: "उत्पाद", mr: "उत्पादने" },
+  "Not sold in 30 days": { hi: "30 दिन में नहीं बिका", mr: "30 दिवसांत विकले नाही" },
+  "Backup model:": { hi: "बैकअप मॉडल:", mr: "बॅकअप मॉडेल:" },
+  "See which model answered": { hi: "देखें किस मॉडल ने जवाब दिया", mr: "कोणत्या मॉडेलने उत्तर दिले ते पहा" },
+  "Scan a bill or product": { hi: "बिल या उत्पाद स्कैन करें", mr: "बिल किंवा उत्पादन स्कॅन करा" },
+  "Barcode billing": { hi: "बारकोड बिलिंग", mr: "बारकोड बिलिंग" },
+  "Barcode bill": { hi: "बारकोड बिल", mr: "बारकोड बिल" },
+  Connected: { hi: "जुड़ा है", mr: "जोडले आहे" },
+  "Scan a product with the camera, a barcode gun, or a shelf label. Stock comes off the oldest batch, and a GST bill is made.": {
+    hi: "कैमरा, बारकोड गन या शेल्फ लेबल से उत्पाद स्कैन करें। स्टॉक सबसे पुराने बैच से कटेगा और GST बिल बनेगा।",
+    mr: "कॅमेरा, बारकोड गन किंवा शेल्फ लेबलने उत्पादन स्कॅन करा. स्टॉक सर्वात जुन्या बॅचमधून कमी होईल आणि GST बिल तयार होईल.",
+  },
+  "Scan a product barcode with the camera or a gun. The bill is made, stock comes off the oldest batch, and the price includes GST.": {
+    hi: "कैमरा या गन से बारकोड स्कैन करें। बिल बनेगा, स्टॉक पुराने बैच से कटेगा, और कीमत में GST शामिल है।",
+    mr: "कॅमेरा किंवा गनने बारकोड स्कॅन करा. बिल तयार होईल, स्टॉक जुन्या बॅचमधून कमी होईल, आणि किमतीत GST आहे.",
+  },
+  "Camera scanner and barcode gun": { hi: "कैमरा स्कैनर और बारकोड गन", mr: "कॅमेरा स्कॅनर आणि बारकोड गन" },
+  "Bill right away, or add several items to a cart": {
+    hi: "तुरंत बिल बनाएँ, या कई सामान कार्ट में डालें",
+    mr: "लगेच बिल करा, किंवा अनेक वस्तू कार्टमध्ये घाला",
+  },
+  "Makes a GST bill and takes stock from the oldest batch": {
+    hi: "GST बिल बनता है और स्टॉक सबसे पुराने बैच से कटता है",
+    mr: "GST बिल तयार होते आणि स्टॉक सर्वात जुन्या बॅचमधून कमी होतो",
+  },
+  "Bill right away: ON": { hi: "तुरंत बिल: चालू", mr: "लगेच बिल: सुरू" },
+  "Bill right away: OFF": { hi: "तुरंत बिल: बंद", mr: "लगेच बिल: बंद" },
+  "Stock and GST saved in the books": { hi: "स्टॉक और GST खाते में सहेजे गए", mr: "स्टॉक आणि GST खात्यात जतन झाले" },
+  "Barcodes and product codes": { hi: "बारकोड और उत्पाद कोड", mr: "बारकोड आणि उत्पादन कोड" },
+  "Bills itself": { hi: "खुद बिल बनता है", mr: "स्वतः बिल होते" },
+  Cart: { hi: "कार्ट", mr: "कार्ट" },
+  "Cart total": { hi: "कार्ट योग", mr: "कार्ट एकूण" },
+  "Camera and barcode gun": { hi: "कैमरा और बारकोड गन", mr: "कॅमेरा आणि बारकोड गन" },
+  "Scan with a barcode gun, or type a barcode or product code (e.g. 8901000000001 or AMUL-MLK-500)...": {
+    hi: "बारकोड गन से स्कैन करें, या बारकोड या उत्पाद कोड लिखें (जैसे 8901000000001 या AMUL-MLK-500)...",
+    mr: "बारकोड गनने स्कॅन करा, किंवा बारकोड किंवा उत्पादन कोड लिहा (उदा. 8901000000001 किंवा AMUL-MLK-500)...",
+  },
+  "Product barcodes (tap to try a scan)": {
+    hi: "उत्पाद बारकोड (स्कैन आज़माने के लिए दबाएँ)",
+    mr: "उत्पादन बारकोड (स्कॅन करून पाहण्यासाठी दाबा)",
+  },
+  "Each product has its own barcode and GST rate.": {
+    hi: "हर उत्पाद का अपना बारकोड और GST दर है।",
+    mr: "प्रत्येक उत्पादनाचा स्वतःचा बारकोड आणि GST दर आहे.",
+  },
+  "Bill right away is on. Each scan makes a bill and saves stock and GST.": {
+    hi: "तुरंत बिल चालू है। हर स्कैन पर बिल बनता है और स्टॉक व GST सहेजे जाते हैं।",
+    mr: "लगेच बिल सुरू आहे. प्रत्येक स्कॅनवर बिल होते आणि स्टॉक व GST जतन होतात.",
+  },
+  "Making the bill...": { hi: "बिल बन रहा है...", mr: "बिल तयार होत आहे..." },
+  "Recent bills": { hi: "हाल के बिल", mr: "अलीकडील बिले" },
+  "Fridge watch": { hi: "फ्रिज वॉच", mr: "फ्रिज वॉच" },
+  "Fridge and freezer temperatures, open-door alerts, and dairy that can spoil.": {
+    hi: "फ्रिज और फ़्रीज़र का तापमान, खुले दरवाज़े की चेतावनी, और जल्दी खराब होने वाली डेयरी।",
+    mr: "फ्रिज आणि फ्रीजरचे तापमान, उघड्या दरवाजाची सूचना, आणि लवकर खराब होणारी डेअरी.",
+  },
+  "Dairy kept cold": { hi: "ठंड में रखी डेयरी", mr: "थंड ठेवलेली डेअरी" },
+  "Shop cameras": { hi: "दुकान के कैमरे", mr: "दुकानाचे कॅमेरे" },
+  Cameras: { hi: "कैमरे", mr: "कॅमेरे" },
+  "Which shelves people look at, how long they stand there, and alerts if someone leaves without paying.": {
+    hi: "लोग कौन सी शेल्फ देखते हैं, कितनी देर खड़े रहते हैं, और बिना भुगतान निकले तो चेतावनी।",
+    mr: "लोक कोणते शेल्फ पाहतात, किती वेळ उभे राहतात, आणि पैसे न देता गेले तर सूचना.",
+  },
+  "See which shelves people look at, how long they stand there, and get an alert if someone leaves without paying.": {
+    hi: "देखें लोग कौन सी शेल्फ देखते हैं, कितनी देर खड़े रहते हैं, और बिना भुगतान जाएँ तो सूचना पाएँ।",
+    mr: "लोक कोणते शेल्फ पाहतात, किती वेळ उभे राहतात ते पहा, आणि पैसे न देता गेले तर सूचना मिळवा.",
+  },
+  "Several cameras, with live watching": { hi: "कई कैमरे, लाइव देखना", mr: "अनेक कॅमेरे, लाइव्ह पाहणे" },
+  "Which products people stand near the longest": {
+    hi: "किस उत्पाद के पास लोग सबसे देर खड़े रहते हैं",
+    mr: "कोणत्या उत्पादनाजवळ लोक सर्वात जास्त वेळ उभे राहतात",
+  },
+  "Match a walk-out alert to recent bills": {
+    hi: "बिना भुगतान जाने की चेतावनी को हाल के बिल से मिलाएँ",
+    mr: "पैसे न देता जाण्याची सूचना अलीकडील बिलाशी जुळवा",
+  },
+  "Most looked-at product": { hi: "सबसे ज़्यादा देखा गया उत्पाद", mr: "सर्वाधिक पाहिलेले उत्पादन" },
+  "Left without paying": { hi: "बिना भुगतान निकले", mr: "पैसे न देता गेले" },
+  "Time at shelves": { hi: "शेल्फ पर समय", mr: "शेल्फवर वेळ" },
+  "Time stood": { hi: "खड़े रहने का समय", mr: "उभे राहण्याची वेळ" },
+  "GST bills with the price including tax (0%, 5%, 18%, 40%), a tax breakup, and a printable A4 bill.": {
+    hi: "GST बिल, कीमत में टैक्स शामिल (0%, 5%, 18%, 40%), टैक्स का ब्यौरा, और प्रिंट होने वाला A4 बिल।",
+    mr: "GST बिल, किमतीत कर समाविष्ट (0%, 5%, 18%, 40%), कराचा तपशील, आणि छापता येणारे A4 बिल.",
+  },
+  "Made by Torus · GST bill": { hi: "Torus ने बनाया · GST बिल", mr: "Torus ने बनवले · GST बिल" },
+  "Clears the shop and loads a sample of 30 products, 10 customers, and 14 days of sales.": {
+    hi: "दुकान साफ़ करके 30 उत्पाद, 10 ग्राहक और 14 दिन की बिक्री का नमूना लोड करता है।",
+    mr: "दुकान साफ करून 30 उत्पादने, 10 ग्राहक आणि 14 दिवसांच्या विक्रीचा नमुना लोड करते.",
+  },
+  "Sample data loaded: 30 products.": { hi: "नमूना डेटा लोड हुआ: 30 उत्पाद।", mr: "नमुना डेटा लोड झाला: 30 उत्पादने." },
+  "Phone and computer": { hi: "फ़ोन और कंप्यूटर", mr: "फोन आणि संगणक" },
+  "Install Torus on your phone or computer. It opens from the home screen, bills in full screen, and camera and voice stay easy to use.": {
+    hi: "Torus को फ़ोन या कंप्यूटर पर इंस्टॉल करें। होम स्क्रीन से खुलता है, बिल पूरी स्क्रीन पर बनता है, और कैमरा व आवाज़ आसान रहते हैं।",
+    mr: "Torus फोन किंवा संगणकावर इंस्टॉल करा. होम स्क्रीनवरून उघडते, बिल पूर्ण स्क्रीनवर होते, आणि कॅमेरा व आवाज सोपे राहतात.",
+  },
+  App: { hi: "ऐप", mr: "अ‍ॅप" },
+  "Card machine": { hi: "कार्ड मशीन", mr: "कार्ड मशीन" },
+  "Cannot delete a supplier that still has products": {
+    hi: "जिस सप्लायर के उत्पाद हैं उसे हटा नहीं सकते",
+    mr: "ज्या पुरवठादाराची उत्पादने आहेत त्याला काढता येत नाही",
+  },
+  "Looking for products that are low, supplier by supplier...": {
+    hi: "कम स्टॉक उत्पाद सप्लायर के हिसाब से देखे जा रहे हैं...",
+    mr: "कमी स्टॉक उत्पादने पुरवठादारानुसार तपासली जात आहेत...",
+  },
+  "Could not read the bill. Please try again.": {
+    hi: "बिल पढ़ा नहीं जा सका। फिर कोशिश करें।",
+    mr: "बिल वाचता आले नाही. पुन्हा प्रयत्न करा.",
+  },
+  "Sample bill did not work": { hi: "नमूना बिल नहीं चला", mr: "नमुना बिल चालले नाही" },
+  "(voice in · voice out · bill reading)": {
+    hi: "(आवाज़ सुनना · बोलना · बिल पढ़ना)",
+    mr: "(आवाज ऐकणे · बोलणे · बिल वाचणे)",
+  },
+  "Voice in:": { hi: "आवाज़ सुनना:", mr: "आवाज ऐकणे:" },
+  "Voice out:": { hi: "बोलना:", mr: "बोलणे:" },
+  "Bill reading:": { hi: "बिल पढ़ना:", mr: "बिल वाचणे:" },
+  "Chat model:": { hi: "चैट मॉडल:", mr: "चॅट मॉडेल:" },
+  Orders: { hi: "ऑर्डर", mr: "ऑर्डर्स" },
+  tomorrow: { hi: "कल", mr: "उद्या" },
+  "old stock": { hi: "पुराना स्टॉक", mr: "जुना स्टॉक" },
 };
 
 const COLON_PREFIX_MAP: Record<string, { hi: string; mr: string }> = {
@@ -1366,6 +1563,13 @@ const COLON_PREFIX_MAP: Record<string, { hi: string; mr: string }> = {
   Workflow: { hi: 'कार्यप्रवाह', mr: 'कार्यप्रवाह' },
   'Amount in Words': { hi: 'राशि शब्दों में', mr: 'रक्कम अक्षरी' },
   'Auto-Failover': { hi: 'ऑटो-फेलओवर', mr: 'ऑटो-फेलओव्हर' },
+  From: { hi: 'से', mr: 'कडून' },
+  Read: { hi: 'पढ़ा', mr: 'वाचले' },
+  'Voice in': { hi: 'आवाज़ सुनना', mr: 'आवाज ऐकणे' },
+  'Voice out': { hi: 'बोलना', mr: 'बोलणे' },
+  'Bill reading': { hi: 'बिल पढ़ना', mr: 'बिल वाचणे' },
+  'Chat model': { hi: 'चैट मॉडल', mr: 'चॅट मॉडेल' },
+  'Backup model': { hi: 'बैकअप मॉडल', mr: 'बॅकअप मॉडेल' },
 };
 
 const COUNT_UNIT_MAP: Record<string, { hi: string; mr: string }> = {
@@ -1389,6 +1593,8 @@ const COUNT_UNIT_MAP: Record<string, { hi: string; mr: string }> = {
   'low stock': { hi: 'कम स्टॉक', mr: 'कमी स्टॉक' },
   'low-stock SKUs': { hi: 'कम स्टॉक उत्पाद', mr: 'कमी स्टॉक उत्पादने' },
   'slow-moving SKUs': { hi: 'धीमे उत्पाद', mr: 'मंद उत्पादने' },
+  'products selling slowly': { hi: 'धीमे बिकने वाले उत्पाद', mr: 'हळू विकणारी उत्पादने' },
+  'products low on stock': { hi: 'कम स्टॉक वाले उत्पाद', mr: 'कमी स्टॉकची उत्पादने' },
   'expiring tomorrow': { hi: 'कल एक्सपायर होने वाले', mr: 'उद्या एक्सपायर होणारे' },
   'at risk tomorrow': { hi: 'कल एक्सपायर जोखिम', mr: 'उद्या एक्सपायरी धोका' },
   'live trace(s)': { hi: 'लाइव ट्रेस', mr: 'लाइव्ह ट्रेस' },
@@ -1543,6 +1749,19 @@ function translateTemplate(norm: string, lang: 'hi' | 'mr'): string | null {
     return hi ? `${match[1]} दबाकर रखें` : `${match[1]} धरून ठेवा`;
   }
 
+  match = norm.match(/^Expires\s+(.+)$/i);
+  if (match) {
+    const when = /^tomorrow$/i.test(match[1]) ? (hi ? 'कल' : 'उद्या') : match[1];
+    return hi ? `एक्सपायरी ${when}` : `एक्सपायरी ${when}`;
+  }
+
+  match = norm.match(/^Quote\s+(.+)\s+saved\s+\(₹(.+)\)$/);
+  if (match) {
+    return hi
+      ? `कोट ${match[1]} सहेजा (₹${match[2]})`
+      : `कोट ${match[1]} जतन केला (₹${match[2]})`;
+  }
+
   match = norm.match(/^Due\s+(.+?)\s+·\s+(\d+)\s+item\(s\)$/i);
   if (match) return hi ? `देय ${match[1]} · ${match[2]} आइटम` : `देय ${match[1]} · ${match[2]} वस्तू`;
 
@@ -1602,11 +1821,15 @@ export function translateUiPhrase(text: string, lang: UiLanguage): string {
                 ? lang === 'hi'
                   ? 'हाल के ऑटो-बिल स्कैन'
                   : 'अलीकडील ऑटो-बिल स्कॅन'
-                : base === 'Cold-Chain Perishables Protected'
+                : base === 'Cold-Chain Perishables Protected' || base === 'Dairy kept cold'
                   ? lang === 'hi'
-                    ? 'सुरक्षित कोल्ड-चेन उत्पाद'
-                    : 'सुरक्षित कोल्ड-चेन उत्पादने'
-                  : null);
+                    ? 'ठंड में रखी डेयरी'
+                    : 'थंड ठेवलेली डेअरी'
+                  : base === 'Recent bills'
+                    ? lang === 'hi'
+                      ? 'हाल के बिल'
+                      : 'अलीकडील बिले'
+                    : null);
     if (baseTrans) {
       return preserveOuterWhitespace(text, `${baseTrans} (${count})`);
     }

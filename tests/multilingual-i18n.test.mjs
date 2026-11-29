@@ -170,6 +170,37 @@ test('Issue #5: translateUiPhrase keeps product names and emails, and translates
   });
 });
 
+test('Mic shortcut shown on the home popup and assistant matches the shortcut saved in settings', () => {
+  const widgetSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/components/FloatingAssistantWidget.tsx'),
+    'utf8'
+  );
+  const assistantSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/components/TorusChatWorkspace.tsx'),
+    'utf8'
+  );
+  const settingsSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/components/SettingsModal.tsx'),
+    'utf8'
+  );
+  const providerSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'apps/web/src/components/LanguageProvider.tsx'),
+    'utf8'
+  );
+
+  for (const src of [widgetSrc, assistantSrc, settingsSrc]) {
+    assert.match(src, /voicePrefs\.shortcut\.label/);
+    assert.match(src, /data-no-translate="true"/);
+  }
+  assert.match(widgetSrc, /formatVoiceShortcutHint\(voicePrefs\)/);
+  assert.match(assistantSrc, /formatVoiceShortcutHint\(voicePrefs\)/);
+  assert.match(widgetSrc, /voicePrefs\.speechLang \|\| speechLang/);
+  assert.match(assistantSrc, /voicePrefs\.speechLang \|\| uiSpeechLang/);
+  // Live values must replace the first-paint snapshot instead of being restored to the default.
+  assert.match(providerSrc, /resolveOriginal/);
+  assert.match(providerSrc, /rememberLiveText/);
+});
+
 test('Issues #12-#16: navigation dedupe, desktop sidebar split pills, calendar 14-day highlight & EN/HI/MR translations', () => {
   const shellSrc = fs.readFileSync(
     path.resolve(process.cwd(), 'apps/web/src/components/AppShell.tsx'),
@@ -190,7 +221,7 @@ test('Issues #12-#16: navigation dedupe, desktop sidebar split pills, calendar 1
   assert.match(desktopSection, /navCopy\.themeLabel/);
   assert.match(desktopSection, /navCopy\.settings/);
   assert.match(desktopSection, /navCopy\.mcpTrace/);
-  assert.match(shellSrc, /Live multi-device sync/); // retained in mobile drawer
+  assert.match(shellSrc, /navCopy\.liveSync/); // mobile drawer uses the same live label as the shell copy
 
   // #13 Calendar always highlights active 7 or 14-day bar graph range & localizes month/weekdays
   const pickerSrc = fs.readFileSync(

@@ -384,15 +384,14 @@ export default function BarcodeScannerAddonPage() {
           </Link>
           <div className="mt-1 flex items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-[-0.025em] text-[var(--text-primary)]">
-              QR &amp; Barcode Auto-Billing POS
+              Barcode billing
             </h1>
             <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-              MCP Live
+              Connected
             </span>
           </div>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Scan incoming products via camera, USB barcode gun, or quick-scan shelf to deduct FEFO
-            stock and generate MRP-inclusive GST bills automatically.
+            Scan a product with the camera, a barcode gun, or a shelf label. Stock comes off the oldest batch, and a GST bill is made.
           </p>
         </div>
 
@@ -416,7 +415,7 @@ export default function BarcodeScannerAddonPage() {
             }`}
           >
             <Zap className="h-3.5 w-3.5" />
-            {autoBillInstant ? 'Instant Auto-Bill: ON' : 'Instant Auto-Bill: OFF'}
+            {autoBillInstant ? 'Bill right away: ON' : 'Bill right away: OFF'}
           </button>
 
           <button
@@ -438,11 +437,11 @@ export default function BarcodeScannerAddonPage() {
             {cartTotals.units}
           </div>
           <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-            {cart.length} distinct SKU{cart.length === 1 ? '' : 's'}
+            {cart.length} {cart.length === 1 ? 'product' : 'products'}
           </div>
         </div>
         <div className="torus-card rounded-2xl p-4">
-          <div className="text-[11px] text-[var(--text-muted)]">Cart Total (MRP Incl.)</div>
+          <div className="text-[11px] text-[var(--text-muted)]">Cart total</div>
           <div className="mt-1 font-mono text-2xl font-bold text-[var(--text-primary)] tabular-nums">
             ₹{cartTotals.gross.toLocaleString('en-IN')}
           </div>
@@ -456,7 +455,7 @@ export default function BarcodeScannerAddonPage() {
             {receipts.length}
           </div>
           <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-            FEFO + GST synced to ledger
+            Stock and GST saved in the books
           </div>
         </div>
         <div className="torus-card rounded-2xl p-4">
@@ -465,7 +464,7 @@ export default function BarcodeScannerAddonPage() {
             {skus.length}
           </div>
           <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-            EAN-13 + QR + SKU codes
+            Barcodes and product codes
           </div>
         </div>
       </div>
@@ -488,11 +487,11 @@ export default function BarcodeScannerAddonPage() {
               <div className="flex items-center gap-2">
                 <ScanBarcode className="h-4 w-4 text-[var(--text-primary)]" />
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Live Scanner &amp; USB Barcode Gun Input
+                  Camera and barcode gun
                 </h2>
               </div>
               <span className="font-mono text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
-                {autoBillInstant ? 'Hands-Free Auto-Bill' : 'Cart Mode'}
+                {autoBillInstant ? 'Bills itself' : 'Cart'}
               </span>
             </div>
 
@@ -531,7 +530,7 @@ export default function BarcodeScannerAddonPage() {
                   type="text"
                   value={scanInput}
                   onChange={(e) => setScanInput(e.target.value)}
-                  placeholder="Scan with USB gun or enter EAN-13 / SKU code (e.g. 8901000000001 or AMUL-MLK-500)..."
+                  placeholder="Scan with a barcode gun, or type a barcode or product code (e.g. 8901000000001 or AMUL-MLK-500)..."
                   className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-input)] pl-9 pr-3 py-2.5 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
                 />
               </div>
@@ -550,10 +549,10 @@ export default function BarcodeScannerAddonPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  Product Barcode Labels (Tap to Simulate Incoming Scan)
+                  Product barcodes (tap to try a scan)
                 </h2>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Each inventory SKU has a unique EAN-13 barcode &amp; CBIC GST slab attached.
+                  Each product has its own barcode and GST rate.
                 </p>
               </div>
               <div className="relative sm:w-52">
@@ -636,7 +635,7 @@ export default function BarcodeScannerAddonPage() {
               {cart.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[var(--border-strong)] py-8 px-4 text-center text-xs text-[var(--text-muted)]">
                   {autoBillInstant
-                    ? 'Instant Auto-Bill is ON — every scanned product bills automatically into your ledger & GST invoices.'
+                    ? 'Bill right away is on. Each scan makes a bill and saves stock and GST.'
                     : 'Scan a barcode or tap any product label on the left to queue items for instant billing.'}
                 </div>
               ) : (
@@ -780,7 +779,7 @@ export default function BarcodeScannerAddonPage() {
                 className="torus-btn-primary w-full rounded-xl py-2.5 text-xs font-semibold cursor-pointer disabled:opacity-40"
               >
                 {billingBusy
-                  ? 'Billing via MCP...'
+                  ? 'Making the bill...'
                   : `Complete Bill · ₹${cartTotals.gross.toLocaleString('en-IN')}`}
               </button>
             </div>
@@ -790,7 +789,7 @@ export default function BarcodeScannerAddonPage() {
           <section className="torus-card rounded-2xl overflow-hidden">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)]">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                Recent Auto-Billed Scans ({receipts.length})
+                Recent bills ({receipts.length})
               </h2>
               <Link
                 href="/invoicing"

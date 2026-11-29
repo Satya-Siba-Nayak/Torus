@@ -6,9 +6,9 @@ import { ThemeProvider } from '@/components/ThemeProvider';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Torus — AI Retail OS',
+  title: 'Torus — shop assistant',
   description:
-    'Voice-first AI retail assistant with FEFO inventory, CBIC GST 2.0 invoicing, customer accounts, Bill OCR, and barcode POS.',
+    'Voice shop assistant for stock, GST bills, customer accounts, bill photos, and barcode billing.',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,

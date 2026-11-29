@@ -139,7 +139,7 @@ export function UniversalScannerModal() {
         });
         applyParsed(res.parsed as ExtendedOcrResult);
       } catch (err) {
-        showToast(err instanceof Error ? err.message : 'OCR scan failed. Please try again.');
+        showToast(err instanceof Error ? err.message : 'Could not read the bill. Please try again.');
       } finally {
         setParsing(false);
       }
@@ -160,7 +160,7 @@ export function UniversalScannerModal() {
       const res = await runBillOcr({ sampleId: sb.id });
       applyParsed(res.parsed as ExtendedOcrResult);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Sample OCR failed');
+      showToast(err instanceof Error ? err.message : 'Sample bill did not work');
     } finally {
       setParsing(false);
     }

@@ -155,7 +155,7 @@ export function KpiStrip({
             </div>
             <div className="mt-2 flex items-center gap-1.5 whitespace-nowrap text-[11px] leading-4 text-[var(--text-muted)]">
               <TrendingDown className="h-3 w-3 shrink-0 text-rose-600 dark:text-rose-400" />
-              <span className="truncate">{slowMovingCount} slow-moving SKUs</span>
+              <span className="truncate">{slowMovingCount} products selling slowly</span>
             </div>
           </div>
           <MiniBarcodeSparkline ratio={Math.min(1, lowStockCount / Math.max(1, totalSkus))} />

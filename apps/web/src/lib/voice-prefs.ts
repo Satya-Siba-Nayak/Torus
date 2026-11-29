@@ -324,6 +324,14 @@ function isReleaseKeyForBinding(code: string, binding: VoiceShortcutBinding): bo
   return false;
 }
 
+/** Same chord the Settings screen shows, plus how that chord starts the mic. */
+export function formatVoiceShortcutHint(prefs: VoicePreferences): string {
+  const label = prefs.shortcut?.label || DEFAULT_VOICE_PREFS.shortcut.label;
+  if (prefs.triggerMode === 'push_to_talk') return `Hold ${label}`;
+  if (prefs.triggerMode === 'double_tap') return `2× ${label}`;
+  return label;
+}
+
 export function formatDurationClock(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const mins = Math.floor(s / 60);

@@ -583,7 +583,8 @@ export function SettingsModal({
                   Keyboard Shortcut
                 </label>
                 <span className="font-mono text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                  Active: {voicePrefs.shortcut.label}
+                  Active:{' '}
+                  <span data-no-translate="true">{voicePrefs.shortcut.label}</span>
                 </span>
               </div>
 
@@ -604,7 +605,10 @@ export function SettingsModal({
                       : 'Press any key or combo now (e.g. Right Alt + Space, Esc to cancel)...'
                     : 'Click to record custom shortcut key'}
                 </span>
-                <kbd className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px]">
+                <kbd
+                  data-no-translate="true"
+                  className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-0.5 font-mono text-[11px]"
+                >
                   {voicePrefs.shortcut.label}
                 </kbd>
               </button>
@@ -624,7 +628,7 @@ export function SettingsModal({
                         : 'border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {preset.label}
+                    <span data-no-translate="true">{preset.label}</span>
                   </button>
                 ))}
               </div>
@@ -730,16 +734,16 @@ export function SettingsModal({
               )}
               <div className="grid grid-cols-2 gap-y-1 gap-x-3 pt-1 font-mono text-[10px] text-[var(--text-muted)]">
                 <div>
-                  STT: <span className="text-[var(--text-primary)]">{aiStatus.sttProvider}</span>
+                  Voice in: <span className="text-[var(--text-primary)]">{aiStatus.sttProvider}</span>
                 </div>
                 <div>
-                  TTS: <span className="text-[var(--text-primary)]">{aiStatus.ttsProvider}</span>
+                  Voice out: <span className="text-[var(--text-primary)]">{aiStatus.ttsProvider}</span>
                 </div>
                 <div>
-                  OCR: <span className="text-[var(--text-primary)]">{aiStatus.ocrProvider}</span>
+                  Bill reading: <span className="text-[var(--text-primary)]">{aiStatus.ocrProvider}</span>
                 </div>
                 <div>
-                  LLM: <span className="text-[var(--text-primary)]">{aiStatus.llmProvider}</span>
+                  Chat model: <span className="text-[var(--text-primary)]">{aiStatus.llmProvider}</span>
                 </div>
               </div>
             </div>
@@ -753,7 +757,7 @@ export function SettingsModal({
               <div>
                 <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
                   Sarvam AI Key{' '}
-                  <span className="text-[var(--text-muted)] font-normal">(STT · TTS · OCR)</span>
+                  <span className="text-[var(--text-muted)] font-normal">(voice in · voice out · bill reading)</span>
                 </label>
                 <input
                   type="password"
@@ -841,7 +845,7 @@ export function SettingsModal({
                 >
                   {dashboard?.storeState === 'wiped'
                     ? 'Empty Store'
-                    : `${dashboard?.skus.length ?? 0} SKUs · ${dashboard?.customers.length ?? 0} Customers`}
+                    : `${dashboard?.skus.length ?? 0} products · ${dashboard?.customers.length ?? 0} customers`}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
@@ -926,7 +930,7 @@ export function SettingsModal({
                       Repopulate Clean Showcase Demo
                     </div>
                     <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                      Resets all tables to a fresh 30-SKU, 10-customer, 14-day live demo baseline across all 3 MCP servers.
+                      Clears the shop and loads a sample of 30 products, 10 customers, and 14 days of sales.
                     </p>
                   </div>
                   <button

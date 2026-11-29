@@ -42,7 +42,7 @@ function resolvePaymentBadge(tx: TransactionRecord): {
     if (explicitCard) {
       return {
         label: 'Card',
-        sublabel: 'POS Swipe',
+        sublabel: 'Card machine',
         tone: 'border-violet-500/30 bg-violet-500/12 text-violet-700 dark:text-violet-300',
         Icon: CreditCard,
       };

@@ -125,8 +125,8 @@ export default function DashboardPage() {
               Fresh Empty Store Ready
             </div>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Your database is clean. Add products manually, scan a wholesale bill with Camera OCR,
-              or repopulate the 30-SKU showcase demo data using your Admin PIN.
+              The shop is empty. Add products yourself, scan a supplier bill with the camera,
+              or load the 30-product sample with your admin PIN.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -238,7 +238,7 @@ export default function DashboardPage() {
           <section className="torus-card rounded-2xl overflow-hidden">
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--border-hairline)]">
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                Priority Watchlist
+                Watch these
               </h2>
               <Link
                 href="/inventory"
@@ -259,9 +259,9 @@ export default function DashboardPage() {
                   <div key={`w-exp-${sku.id}`} className="flex items-center gap-3 px-4 py-3 text-xs">
                     <div className="w-11 shrink-0 text-center">
                       <div className="font-mono text-[10px] font-semibold uppercase text-amber-600 dark:text-amber-400">
-                        Exp 1d
+                        1 day left
                       </div>
-                      <div className="text-[10px] text-[var(--text-muted)]">FEFO</div>
+                      <div className="text-[10px] text-[var(--text-muted)]">Sell first</div>
                     </div>
                     <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" />
                     <div className="min-w-0 flex-1">

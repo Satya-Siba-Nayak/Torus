@@ -591,7 +591,7 @@ export function ShopProvider({ children }: { children: React.ReactNode }) {
       setRestockGroups([]);
       setTraces([]);
       await refreshDashboard({ broadcast: true });
-      showToast('Demo data reset to rich 30-SKU baseline.');
+      showToast('Sample data loaded: 30 products.');
     } finally {
       setBusy(false);
     }

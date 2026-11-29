@@ -466,7 +466,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Download className="h-3.5 w-3.5 text-emerald-500" />
                 <span>Install App</span>
               </span>
-              <span className="font-mono text-[10px] text-[var(--text-muted)]">PWA</span>
+              <span className="font-mono text-[10px] text-[var(--text-muted)]">App</span>
             </button>
           )}
 
@@ -538,10 +538,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center justify-between px-1 text-[10px] text-[var(--text-muted)]">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Live multi-device sync
+              {navCopy.liveSync}
             </span>
             <span className="font-mono">
-              {lastSyncedAt ? 'Synced' : 'Connecting'}
+              {lastSyncedAt ? navCopy.synced : navCopy.connecting}
             </span>
           </div>
 
@@ -555,7 +555,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
             >
               <Settings className="h-3.5 w-3.5" strokeWidth={1.75} />
-              <span>{aiStatus.mode === 'live_ai' ? 'Settings · AI' : 'Settings'}</span>
+              <span>{aiStatus.mode === 'live_ai' ? navCopy.settingsAi : navCopy.settings}</span>
             </button>
           </div>
         </div>
@@ -610,7 +610,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => openScanner('inventory')}
               aria-label="Scan bill or product with camera"
-              title="Camera OCR Scanner"
+              title="Scan a bill"
               className="inline-flex items-center gap-1 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xs cursor-pointer"
             >
               <Camera className="h-3.5 w-3.5" />
@@ -621,7 +621,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setInstallModalOpen(true)}
                 aria-label="Install app"
-                title="Install PWA"
+                title="Install app"
                 className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1.5 text-[var(--text-secondary)] cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -706,7 +706,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     Install {brandTitle}
                   </h2>
                   <p className="text-[11px] text-[var(--text-muted)]">
-                    Progressive Web App · Desktop &amp; Mobile
+                    Phone and computer
                   </p>
                 </div>
               </div>
@@ -720,7 +720,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] p-3 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Install Torus OS on your phone or desktop as a fast Progressive Web App (PWA) for one-tap home-screen launch, full-screen POS billing, and smooth camera and voice workflows.
+              Install Torus on your phone or computer. It opens from the home screen, bills in full screen, and camera and voice stay easy to use.
             </div>
 
             {installPrompt ? (
@@ -738,7 +738,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   className="torus-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Install PWA
+                  Install app
                 </button>
               </div>
             ) : (

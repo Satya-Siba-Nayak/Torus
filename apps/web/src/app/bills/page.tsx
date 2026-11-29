@@ -601,7 +601,7 @@ export default function BillScannerPage() {
                           ))}
                         </select>
                         <div className="mt-1 font-mono text-[10px] text-[var(--text-muted)] truncate">
-                          OCR: {item.raw_text}
+                          Read: {item.raw_text}
                         </div>
                       </div>
 

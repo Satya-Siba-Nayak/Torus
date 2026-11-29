@@ -33,8 +33,10 @@ import { useShop, type ChatMessage } from '@/components/ShopProvider';
 import { TorusMarkBadge } from '@/components/TorusLogo';
 import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
 import { useLocalUserName, useTimeGreeting } from '@/lib/user-prefs';
+import { batchStrategyLabel, orderStatusLabel } from '@/lib/plain-labels';
 import {
   formatDurationClock,
+  formatVoiceShortcutHint,
   useGlobalVoiceShortcut,
   useVoicePrefs,
 } from '@/lib/voice-prefs';
@@ -59,7 +61,7 @@ function ModelTelemetryInfoBadge({
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        aria-label="Inspect AI model & failover info"
+        aria-label="See which model answered"
         className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] transition-colors cursor-pointer ${
           didFailover
             ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300'
@@ -86,7 +88,7 @@ function ModelTelemetryInfoBadge({
           )}
           {didFailover && telemetry?.failoverSummary && (
             <div className="rounded-lg bg-amber-500/15 border border-amber-400/30 px-2.5 py-1.5 text-[10px] text-amber-200 leading-snug">
-              <strong>Auto-Failover:</strong> {telemetry.failoverSummary}
+              <strong>Backup model:</strong> {telemetry.failoverSummary}
             </div>
           )}
           {telemetry?.attempts && telemetry.attempts.length > 0 && (
@@ -267,7 +269,7 @@ function InlineBriefingCard({
           <div className="flex items-center justify-between text-[11px]">
             <span className="inline-flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
               <span className="h-1.5 w-1.5 rounded-full bg-zinc-500" />
-              Dead Stock (30d+)
+              Not sold in 30 days
             </span>
             <span className="font-mono text-zinc-500 tabular-nums">
               ₹{deadCapital.toLocaleString('en-IN')}
@@ -318,7 +320,7 @@ function InlineRestockCards({ groups }: { groups: RestockOrderGroup[] }) {
                   {g.supplier_name}
                 </div>
                 <div className="font-mono text-[10px] text-zinc-500">
-                  {g.items.length} low-stock SKUs
+                  {g.items.length} products low on stock
                 </div>
               </div>
               <span className="font-mono text-xs font-semibold text-[var(--text-primary)] tabular-nums">
@@ -443,7 +445,7 @@ function InlineConfirmationCard({
                           : 'bg-white/[0.05] text-[var(--text-secondary)]'
                       }`}
                     >
-                      {bd.strategy === 'NEWEST_OVERRIDE' ? 'NEWEST' : 'FEFO'} · {bd.batch_code}
+                      {batchStrategyLabel(bd.strategy)} · {bd.batch_code}
                     </span>
                   ))}
                 </div>
@@ -539,7 +541,7 @@ function InlineQueryCard({ res }: { res: VoiceCommandResponse }) {
               <div key={`so-${so.id}`} className="px-3.5 py-2.5 space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[11px] text-[var(--text-primary)]">
-                    {so.order_number} ({so.status})
+                    {so.order_number} ({orderStatusLabel(so.status)})
                   </span>
                   <span className="font-mono font-semibold text-[var(--text-primary)] tabular-nums">
                     ₹{so.total_amount.toLocaleString('en-IN')}
@@ -886,7 +888,7 @@ export function TorusChatWorkspace() {
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const rec = new (SpeechRec as any)();
-      rec.lang = uiSpeechLang || voicePrefs.speechLang || 'hi-IN';
+      rec.lang = voicePrefs.speechLang || uiSpeechLang || 'hi-IN';
       rec.continuous = true;
       rec.interimResults = true;
       rec.maxAlternatives = 1;
@@ -963,12 +965,7 @@ export function TorusChatWorkspace() {
   };
 
   const maxClock = formatDurationClock(voicePrefs.maxDurationSeconds);
-  const shortcutHint =
-    voicePrefs.triggerMode === 'push_to_talk'
-      ? `Hold ${voicePrefs.shortcut.label}`
-      : voicePrefs.triggerMode === 'double_tap'
-        ? `2× ${voicePrefs.shortcut.label}`
-        : voicePrefs.shortcut.label;
+  const shortcutHint = formatVoiceShortcutHint(voicePrefs);
 
   const composerBox = (
     <div className="w-full space-y-1.5">
@@ -1045,7 +1042,7 @@ export function TorusChatWorkspace() {
           <button
             type="button"
             onClick={() => openScanner('assistant')}
-            title="Camera & Document OCR (Send to Assistant or Inventory)"
+            title="Scan a bill or product"
             aria-label="Scan document or bill with camera"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-emerald-500 transition-colors cursor-pointer"
           >
@@ -1069,7 +1066,10 @@ export function TorusChatWorkspace() {
             className="relative flex h-10 sm:h-9 items-center gap-1.5 rounded-xl px-3 sm:px-2.5 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] transition-all cursor-pointer disabled:opacity-40"
           >
             <Mic className="h-4.5 w-4.5 sm:h-4 sm:w-4" />
-            <kbd className="hidden md:inline rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+            <kbd
+              data-no-translate="true"
+              className="hidden md:inline rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]"
+            >
               {voicePrefs.shortcut.label}
             </kbd>
           </button>

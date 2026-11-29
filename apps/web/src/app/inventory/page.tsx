@@ -262,10 +262,10 @@ export default function InventoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
-            Inventory &amp; Batches
+            Stock &amp; batches
           </h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Live batch shelf-life tracking, stock receipts, and reorder thresholds
+            See how long each batch lasts, when stock comes in, and when to reorder.
           </p>
         </div>
 
@@ -276,7 +276,7 @@ export default function InventoryPage() {
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-white hover:bg-emerald-600 shadow-xs cursor-pointer"
           >
             <Camera className="h-3.5 w-3.5" />
-            Camera OCR Add
+            Scan a bill
           </button>
           <button
             type="button"
@@ -824,7 +824,7 @@ export default function InventoryPage() {
                               </button>
                             </div>
                             <div className="text-[10px] font-medium uppercase tracking-wider text-[var(--text-muted)] mb-2">
-                              FEFO Batch Queue (Earliest expiry sold first unless overridden)
+                              Oldest stock sells first (unless you pick a newer batch)
                             </div>
                             {sku.batches.length === 0 ? (
                               <div className="text-xs text-rose-700 dark:text-rose-400">No active stock batches.</div>
@@ -845,7 +845,7 @@ export default function InventoryPage() {
                                           {b.batch_code}
                                         </span>
                                         <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                                          src: {b.source}
+                                          from: {b.source}
                                         </span>
                                         {b.notes && (
                                           <span className="text-[11px] text-[var(--text-secondary)]">
@@ -1253,22 +1253,22 @@ export default function InventoryPage() {
                 </div>
                 <div className="grid grid-cols-2 gap-2 pt-1">
                   <div>
-                    <label className="block text-[10px] text-[var(--text-muted)] mb-0.5">Override GST % (optional)</label>
+                    <label className="block text-[10px] text-[var(--text-muted)] mb-0.5">Change GST % (optional)</label>
                     <select
                       value={customGstRate}
                       onChange={(e) => setCustomGstRate(e.target.value)}
                       className="w-full rounded-md border border-[var(--border-hairline)] bg-[var(--bg-input)] px-2 py-1 text-[11px] font-mono text-[var(--text-primary)]"
                     >
                       <option value="">Auto ({autoGstRule.gst_rate}%)</option>
-                      <option value="0">0% (Exempt / Nil)</option>
-                      <option value="5">5% (Merit)</option>
-                      <option value="12">12% (Legacy)</option>
-                      <option value="18">18% (Standard)</option>
-                      <option value="40">40% (De-merit)</option>
+                      <option value="0">0% (no tax)</option>
+                      <option value="5">5%</option>
+                      <option value="12">12% (old rate)</option>
+                      <option value="18">18%</option>
+                      <option value="40">40%</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] text-[var(--text-muted)] mb-0.5">HSN Code</label>
+                    <label className="block text-[10px] text-[var(--text-muted)] mb-0.5">Tax code</label>
                     <input
                       type="text"
                       value={customHsn}
@@ -1337,14 +1337,14 @@ export default function InventoryPage() {
                     onChange={(e) => setAdjType(e.target.value as 'adjustment' | 'scrap' | 'receipt')}
                     className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-input)] px-3 py-2 text-xs text-[var(--text-primary)]"
                   >
-                    <option value="adjustment">Cycle Count Adjustment</option>
-                    <option value="scrap">Scrap / Expired Write-off</option>
-                    <option value="receipt">Manual Stock Receipt</option>
+                    <option value="adjustment">Stock count fix</option>
+                    <option value="scrap">Throw out expired stock</option>
+                    <option value="receipt">Stock came in</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                    Qty Delta (+/-)
+                    Quantity change (+/−)
                   </label>
                   <input
                     type="number"

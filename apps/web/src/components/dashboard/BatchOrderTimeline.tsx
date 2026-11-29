@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import Link from 'next/link';
 import type { SalesOrderRecord, SkuRecord } from '@torus/shared';
+import { orderStatusLabel } from '@/lib/plain-labels';
 
 export function BatchOrderTimeline({
   expiringTomorrow,
@@ -32,12 +33,12 @@ export function BatchOrderTimeline({
       rows.push({
         id: `exp-${sku.id}`,
         title: sku.name.split(' ').slice(0, 3).join(' '),
-        meta: `${rem} ${sku.base_unit} left · ${batch?.batch_code || 'FEFO'}`,
+        meta: `${rem} ${sku.base_unit} left · ${batch?.batch_code || 'old stock'}`,
         pct: soldPct,
         barStartPct: 6,
         barWidthPct: 48,
-        pillLabel: 'Priority FEFO Sell-Through',
-        dateRange: `Exp ${batch?.expiry_date || 'Tomorrow'}`,
+        pillLabel: 'Sell this first',
+        dateRange: `Expires ${batch?.expiry_date || 'tomorrow'}`,
         urgent: true,
       });
     }
@@ -51,7 +52,7 @@ export function BatchOrderTimeline({
         pct,
         barStartPct: so.status === 'invoiced' ? 22 : 38,
         barWidthPct: 44,
-        pillLabel: `${so.items.length} item(s) · ${so.status}`,
+        pillLabel: `${so.items.length} ${so.items.length === 1 ? 'item' : 'items'} · ${orderStatusLabel(so.status)}`,
         dateRange: so.created_at.slice(0, 10),
         urgent: false,
       });
@@ -65,10 +66,10 @@ export function BatchOrderTimeline({
       <div className="flex items-center justify-between gap-3 pb-4 border-b border-[var(--border-hairline)]">
         <div>
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            Batch &amp; Order Timeline
+            Stock &amp; orders
           </h2>
           <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-            Track FEFO batch sell-through and active customer orders.
+            See stock that expires soon, and open customer orders.
           </p>
         </div>
         <Link
@@ -81,18 +82,18 @@ export function BatchOrderTimeline({
 
       <div className="relative mt-4 space-y-3">
         <div className="hidden sm:grid grid-cols-12 text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] pb-1">
-          <div className="col-span-4">Item / Order</div>
+          <div className="col-span-4">Product / customer</div>
           <div className="col-span-8 grid grid-cols-4 text-center">
-            <span>Week 1</span>
-            <span>Current</span>
-            <span>Next 7d</span>
-            <span>Upcoming</span>
+            <span>Earlier</span>
+            <span>Now</span>
+            <span>Next week</span>
+            <span>Later</span>
           </div>
         </div>
 
         {timelineRows.length === 0 ? (
           <div className="py-8 text-center text-xs text-[var(--text-muted)]">
-            All batches are fresh and no pending orders.
+            All stock is fresh, and there are no open orders.
           </div>
         ) : (
           timelineRows.map((row) => (

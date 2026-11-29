@@ -7,6 +7,7 @@ import { PageSkeleton } from '@/components/PageSkeleton';
 import { SendEmailButton, SendEmailModal, type EmailSendTarget } from '@/components/SendEmailModal';
 import { useShop } from '@/components/ShopProvider';
 import { confirmSalesOrder, createSalesOrder, invoiceSalesOrder } from '@/lib/api';
+import { orderStatusLabel } from '@/lib/plain-labels';
 
 type OrderFilter = 'all' | 'quotation' | 'confirmed' | 'invoiced';
 type OrderSort = 'newest' | 'highest' | 'lowest';
@@ -126,10 +127,10 @@ export default function SalesOrdersPage() {
       setModalOpen(false);
       setNotes('');
       setLines([{ sku_id: skus[0]?.id ?? 1, qty: 2 }]);
-      showToast(`Created quotation ${res.order_number} (₹${res.total_amount})`);
+      showToast(`Quote ${res.order_number} saved (₹${res.total_amount})`);
       await refreshDashboard({ broadcast: true });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to create quotation');
+      showToast(err instanceof Error ? err.message : 'Could not save the quote');
     } finally {
       setCreating(false);
     }
@@ -144,10 +145,10 @@ export default function SalesOrdersPage() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
-            Sales Orders &amp; Quotations
+            Sales &amp; quotes
           </h1>
           <p className="mt-1 text-xs text-[var(--text-muted)]">
-            Create quotations, confirm orders to deduct FEFO stock, and generate GST invoices
+            Make a quote, confirm the order so the oldest stock sells first, then make a GST bill.
           </p>
         </div>
 
@@ -164,20 +165,20 @@ export default function SalesOrdersPage() {
           className="inline-flex items-center gap-1.5 rounded-lg torus-btn-primary px-3 py-1.5 text-xs font-semibold  cursor-pointer self-start sm:self-auto"
         >
           <Plus className="h-3.5 w-3.5" />
-          New Quotation
+          New quote
         </button>
       </div>
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-hairline)]">
         <div className="p-4">
-          <div className="text-[11px] text-[var(--text-muted)]">Order Volume</div>
+          <div className="text-[11px] text-[var(--text-muted)]">Total sales</div>
           <div className="mt-1 font-mono text-lg font-semibold text-[var(--text-primary)] tabular-nums">
             ₹{Math.round(stats.value).toLocaleString('en-IN')}
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-[var(--text-muted)]">Quotations</div>
+          <div className="text-[11px] text-[var(--text-muted)]">Quotes</div>
           <div className="mt-1 font-mono text-lg font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
             {stats.quotes}
           </div>
@@ -189,7 +190,7 @@ export default function SalesOrdersPage() {
           </div>
         </div>
         <div className="p-4">
-          <div className="text-[11px] text-[var(--text-muted)]">Invoiced</div>
+          <div className="text-[11px] text-[var(--text-muted)]">Billed</div>
           <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
             {stats.invoiced}
           </div>
@@ -202,9 +203,9 @@ export default function SalesOrdersPage() {
           <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1">
             {[
               { id: 'all', label: `All (${orders.length})` },
-              { id: 'quotation', label: `Quotations (${stats.quotes})` },
+              { id: 'quotation', label: `Quotes (${stats.quotes})` },
               { id: 'confirmed', label: `Confirmed (${stats.confirmed})` },
-              { id: 'invoiced', label: `Invoiced (${stats.invoiced})` },
+              { id: 'invoiced', label: `Billed (${stats.invoiced})` },
             ].map((t) => (
               <button
                 key={t.id}
@@ -249,7 +250,7 @@ export default function SalesOrdersPage() {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search order #, customer, SKU..."
+            placeholder="Search order #, customer, or product..."
             className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-strong)] focus:outline-none"
           />
         </div>
@@ -261,7 +262,7 @@ export default function SalesOrdersPage() {
         <div className="md:hidden divide-y divide-[var(--border-hairline)]">
           {filtered.length === 0 ? (
             <div className="py-10 px-4 text-center text-xs text-[var(--text-muted)]">
-              No matching sales orders found. Create a new quotation or adjust your filters.
+              No matching orders. Make a new quote, or change the filters.
             </div>
           ) : (
             filtered.map((ord) => (
@@ -294,7 +295,7 @@ export default function SalesOrdersPage() {
                               : 'bg-amber-400'
                         }`}
                       />
-                      {ord.status}
+                      {orderStatusLabel(ord.status)}
                     </span>
                   </div>
                 </div>
@@ -375,7 +376,7 @@ export default function SalesOrdersPage() {
               {filtered.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-xs text-[var(--text-muted)]">
-                    No matching sales orders found. Create a new quotation or adjust your filters.
+                    No matching orders. Make a new quote, or change the filters.
                   </td>
                 </tr>
               ) : (
@@ -421,7 +422,7 @@ export default function SalesOrdersPage() {
                               : 'bg-amber-400'
                         }`}
                       />
-                      {ord.status}
+                      {orderStatusLabel(ord.status)}
                     </span>
                   </td>
                   <td className="py-3 pl-3 pr-4 text-right align-top">
@@ -484,7 +485,7 @@ export default function SalesOrdersPage() {
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-[2px] overflow-y-auto">
           <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl">
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">New Quotation / Sales Order</h2>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">New quote</h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
@@ -590,7 +591,7 @@ export default function SalesOrdersPage() {
                   disabled={creating}
                   className="rounded-lg torus-btn-primary px-3.5 py-1.5 text-xs font-semibold  cursor-pointer disabled:opacity-50"
                 >
-                  {creating ? 'Saving...' : 'Create Quotation'}
+                  {creating ? 'Saving...' : 'Save quote'}
                 </button>
               </div>
             </form>

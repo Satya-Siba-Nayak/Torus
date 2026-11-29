@@ -44,11 +44,11 @@ export function InventoryStatusDonut({
         <div className="flex items-center gap-2">
           <Package className="h-4 w-4 text-[var(--text-secondary)]" />
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            Inventory by Status
+            Stock by condition
           </h2>
         </div>
         <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-          Live breakdown across all tracked SKUs &amp; batches.
+          How your products and batches are split right now.
         </p>
       </div>
 
@@ -82,7 +82,7 @@ export function InventoryStatusDonut({
             <span className="font-mono text-2xl xl:text-xl 2xl:text-2xl font-bold text-[var(--text-primary)] tabular-nums">
               {totalSkus}
             </span>
-            <span className="text-[11px] text-[var(--text-muted)]">SKUs</span>
+            <span className="text-[11px] text-[var(--text-muted)]">Products</span>
           </div>
         </div>
 

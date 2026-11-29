@@ -1,161 +1,205 @@
-# Torus OS — Voice-First Retail Operations & Inventory Intelligence
+# Torus
 
-Torus OS is a production-ready, dual-target (**Cloudflare Workers Free + D1** and **Docker Compose + SQLite WAL**) retail operations platform. It pairs an installable PWA featuring an **adaptive Light & Dark theme (Light default with instant toggle)** with a modular Hono TypeScript orchestrator and **three decoupled Streamable HTTP MCP servers** (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) backed by a unified SQL schema ([db/schema.sql](db/schema.sql), [db/seed.sql](db/seed.sql)).
+<p align="center">
+  <img src="apps/web/public/logos/torus-mark-black.svg" alt="Torus mark" width="72" />
+</p>
 
----
+<p align="center">
+  <strong>A voice shop assistant for an Indian kirana.</strong><br />
+  Speak a sale, scan a supplier bill, sell the oldest stock first, and print a GST bill.<br />
+  English, Hindi, and Marathi on every screen. No API key required to try it.
+</p>
 
-## Core Capabilities
-
-- **Multilingual Voice & Conversational Operations**: Understands and replies naturally in English, Hindi, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Malayalam, Punjabi, and mixed-script speech. Supports mid-sentence quantity/unit corrections, colloquial retail pack/weight normalization (`paav`, `darjan`, `patta`, `peti`), stock/SKU/supplier creation, and one-command atomic rollback.
-- **Three Decoupled Streamable HTTP MCP Servers & Interactive Playground**: Real `@modelcontextprotocol/sdk` servers (`inventory_mcp`, `billing_khata_mcp`, `restock_mcp`) connected over Streamable HTTP with an in-process Worker dispatcher, standalone Docker containers, and a live MCP Tool Playground (`/api/system/invoke-mcp`).
-- **Multimodal Vision OCR & Document Scanner**: Uses **Sarvam Vision 2.1 Document AI** first (purpose-built for Indian handwritten bills, tables, and 22 Indian languages + English) with automatic **Google Gemini Vision** fallback and deterministic demo samples—extracting expiry dates (`DD/MM/YYYY`, `MM/YYYY`, `Best before`), creating missing SKUs, and suggesting follow-up Assistant commands.
-- **FEFO Batch Inventory & Perishables Intelligence**: First-Expired-First-Out deduction by default with explicit fresh-batch override when requested, plus automated Daily Store Briefings surfacing tomorrow-expiring batches, low-stock SKUs, and 30-day stagnant inventory.
-- **India CBIC GST 2.0 MRP-Inclusive Invoicing & A4 PDF Bills**: Category-aware HSN and GST slab extraction (`0%`, `5%`, `18%`, `40%`) directly from retail MRP with exact CGST + SGST breakdown, custom store profile/GSTIN persistence, and printable tax invoices.
-- **QR & Barcode POS Auto-Billing**: Scan EAN-13 or SKU codes to deduct FEFO inventory, record Cash/UPI/Credit transactions, and issue paid or posted GST invoices in one flow.
-- **CRM, Sales Orders & Supplier Restock**: End-to-end customer ledger management, pipeline deal tracking, quotation → confirmed order → invoice workflow, supplier-grouped WhatsApp restock drafts, and supplier bill OCR batch ingestion.
-- **Marketplace Operations Add-ons & Live Traceability**: Cold-chain refrigerator sensor monitoring, staff attendance punch board, camera zone alert snapshots, and a real-time SSE Glass Box MCP trace drawer.
-- **Installable PWA & Zero-Key Demo Mode**: Runs out of the box with zero API keys via Web Speech API and the built-in deterministic parser while still executing all three MCP servers and database transactions.
+Torus is a shop counter you can install on a phone or computer. The person at the counter talks to it the way they talk to a helper: “2 Amul milk on Sharma ji’s account”, “what expires tomorrow”, “make the bill”. Behind that sentence, three small services update stock, the customer account, and the supplier order. The same shop runs as a Cloudflare Worker with D1, or as four Docker containers sharing one SQLite file.
 
 ---
 
-## Architecture
+## Try it
+
+```bash
+npm install
+cp .env.example .env   # optional; blank keys are a full demo
+npm run dev
+```
+
+Open **http://localhost:3001**. The API listens on **http://localhost:4000**. The first run builds the backend if `apps/api/dist` is missing, creates `data/shop.db`, and loads a sample shop: 30 products, 10 customers, 6 suppliers, and 14 days of sales.
+
+Leave every key in `.env` empty. Speech uses the browser, and a built-in parser still writes real stock and bills. Add keys later when you want cloud speech, bill photos, or a stronger chat model.
+
+| Surface | Address |
+| --- | --- |
+| Shop (Next.js) | http://localhost:3001 |
+| API | http://localhost:4000 |
+| Stock service | http://localhost:4001/mcp/inventory |
+| Billing service | http://localhost:4002/mcp/billing |
+| Restock service | http://localhost:4003/mcp/restock |
+| Database | `data/shop.db` (SQLite WAL) |
+
+`API_PORT` and `WEB_PORT` change the first two. Docker is a different layout: one gateway on **http://localhost:3000**.
+
+---
+
+## What the counter can do
+
+| Screen | What it is for |
+| --- | --- |
+| Home | Sales this week, stock that expires soon, open customer orders, and a short watch list. |
+| Ask Torus | Talk or type. The mic uses the shortcut saved in Settings. |
+| Stock & batches | Products, batches, expiry, and a stock-count fix. Oldest stock sells first unless you pick a newer batch. |
+| Sales & quotes | A quote, a confirmed order, then a GST bill. Confirming the order cuts stock. |
+| GST bills | Price includes tax (0%, 5%, 18%, 40%), tax breakup, A4 print, email. |
+| Customers | Khata (credit account), phone, and deals. Quiet customers with no balance are archived. |
+| Restock | Low products grouped by supplier, ready to send. |
+| Ledger | Cash, UPI, card, and bank, tied back to the bill. |
+| Scan a bill | Photo of a supplier bill. Products are matched, or you create the missing one and pick a category so GST is right. |
+| Barcode billing | Camera or barcode gun. Stock comes off the oldest batch and a GST bill is made. |
+| Fridge watch | Fridge and freezer temperature, open door, dairy that can spoil. |
+| Shop cameras | Which shelves people look at, and an alert if someone leaves without paying. |
+| Employee log | Who is on shift, sign in and sign out. |
+| Settings | Shop name, GSTIN, mic shortcut, theme, language, and the sample shop. |
+
+Product names, customer names, batch codes, and amounts stay as written. Everything else on the screen can switch to Hindi or Marathi from the **Translate** button next to the logo. The choice is remembered on that device.
+
+The words on the screen are the words a shopkeeper uses. “Sell this first” is the oldest batch. “Quote” is an order that is not billed yet. “Billed” means the GST bill exists. The database still stores the precise status (`quotation`, `confirmed`, `invoiced`) and the stock rule (`FEFO` or a newer-batch override).
+
+---
+
+## A sale, spoken
+
+1. Hold the mic shortcut (Right Alt + Space, until you change it) and say the sale. Release to send. On a phone, tap the Ask Torus button.
+2. Torus names the customer, the products, the batch, and the amount.
+3. Confirm. Stock drops from the batch that expires first. The customer account and the ledger update together.
+4. If the sentence was wrong, say “undo”. The last sale comes back off the books in one step.
+
+Settings and the home mic show the same chord. “Hold …” means push-to-talk. “2× …” means double-tap. The language of speech follows the voice setting, not only the language of the screen.
+
+You can do the same work without speaking: new quote, scan a barcode, or photograph a supplier bill.
+
+---
+
+## Languages
+
+| Layer | Languages |
+| --- | --- |
+| Screens | English, Hindi, Marathi. Device language is used the first time, then the Translate button wins. |
+| Voice reply | The same three, passed into the assistant with the screen language. |
+| Heard speech | English, Hindi, Marathi, and mixed Hinglish, including shop units such as `paav`, `darjan`, `patta`, and `peti`. With a Sarvam key, more Indian languages are available for dictation. |
+| Bill photos | Sarvam reads the bill first. Gemini Vision is the backup. Two sample bills work with no key. |
+
+Emails, web addresses, product names, and codes are not translated.
+
+---
+
+## How it is built
 
 ```mermaid
 flowchart LR
-  PWA["Next.js 15 Static PWA (apps/web)"] -->|"HTTPS /api/* & SSE"| GW["Hono API Orchestrator (apps/api)"]
-  GW -->|"Multi-Key Failover Ladder"| AI["Gemini / OpenRouter / Groq / Sarvam 105B"]
-  GW -->|"Streamable HTTP"| INV["inventory_mcp (/mcp/inventory)"]
-  GW -->|"Streamable HTTP"| BILL["billing_khata_mcp (/mcp/billing)"]
-  GW -->|"Streamable HTTP"| RST["restock_mcp (/mcp/restock)"]
-  INV --> DB[("SQLite WAL / Cloudflare D1")]
-  BILL --> DB
-  RST --> DB
+  Shop["Shop PWA<br/>apps/web"] -->|"/api and live updates"| API["Hono API<br/>apps/api"]
+  API --> Models["Gemini, OpenRouter, Groq, Sarvam"]
+  API --> Stock["Stock service"]
+  API --> Bills["Billing service"]
+  API --> Buy["Restock service"]
+  Stock --> DB[("SQLite or D1")]
+  Bills --> DB
+  Buy --> DB
 ```
 
-### Repository Structure
+The shop never writes SQL. It calls the API. The API calls three MCP services over Streamable HTTP. Each service owns one job and the same database:
+
+| Service | Job | Local URL |
+| --- | --- | --- |
+| `inventory_mcp` | Products, batches, stock moves, oldest-first deduction | `/mcp/inventory` |
+| `billing_khata_mcp` | Sales, GST bills, customer balance, undo | `/mcp/billing` |
+| `restock_mcp` | Suppliers and purchase drafts | `/mcp/restock` |
+
+On your laptop, `npm run dev` starts all three plus the API and the Next.js app. In Docker they are four containers. On Cloudflare they run inside one Worker, and the static shop is served as assets. `/api/*` and `/mcp/*` hit the Worker first (`run_worker_first` in [wrangler.jsonc](wrangler.jsonc)).
 
 ```text
 Torus/
-├── db/
-│   ├── schema.sql                # Unified SQLite WAL + Cloudflare D1 schema
-│   └── seed.sql                  # 30 seeded retail SKUs across 4 GST slabs, 6 suppliers, 10 customers, 14-day tx showcase
-├── packages/
-│   ├── shared/                   # Domain types, GST 2.0 rules, Indian unit normalizer, telemetry contracts
-│   ├── db/                       # DbAdapter abstraction: SqliteAdapter (Node 24 WAL) & D1Adapter (Workers D1)
-│   ├── mcp-inventory/            # Streamable HTTP MCP server (/mcp/inventory)
-│   ├── mcp-billing/              # Streamable HTTP MCP server (/mcp/billing)
-│   └── mcp-restock/              # Streamable HTTP MCP server (/mcp/restock)
-├── apps/
-│   ├── api/
-│   │   └── src/
-│   │       ├── ai/
-│   │       │   ├── key-pool.ts   # Dynamic 1..N key parser, random rotation & safe failure redaction
-│   │       │   ├── llm.ts        # Multilingual tool-calling ladder + Sarvam 105B failover + telemetry
-│   │       │   ├── sarvam.ts     # Sarvam Dictate STT, Bulbul v4 Flash TTS & Extract OCR with key rotation
-│   │       │   ├── bill-ocr.ts   # Multimodal Gemini Vision OCR, expiry normalizer & sample bills
-│   │       │   └── hinglish-parser.ts # Zero-key deterministic fallback command parser
-│   │       ├── routes/           # Modular Hono sub-routers (context, mcp, voice, inventory, crm, sales-invoicing, addons, system)
-│   │       ├── addons/           # Store ops (fridges, staff) & camera alert modules
-│   │       ├── app.ts            # Thin Hono composer with security headers & sanitized error handling
-│   │       ├── worker.ts         # Reusable module-scope Cloudflare Workers entrypoint
-│   │       └── server.ts         # Node 24 gateway entrypoint
-│   └── web/                      # Next.js 15 App Router static PWA
-├── tests/
-│   └── e2e.test.mjs              # End-to-end MCP workflow, key-pool rotation & failover test suite
-├── docker-compose.yml            # 4-container zero-key stack exposing port 3000
-├── Dockerfile                    # Multi-stage Node 24 build
-└── wrangler.jsonc                # Cloudflare Workers Free + D1 + ASSETS (run_worker_first: ["/api/*", "/mcp/*"])
+├── apps/web/                 Next.js 15 shop. Static export in production.
+├── apps/api/                 Hono gateway, voice, bills, and the Worker entry.
+├── packages/mcp-inventory/   Stock tools
+├── packages/mcp-billing/     Billing and khata tools
+├── packages/mcp-restock/     Supplier tools
+├── packages/db/              SqliteAdapter and D1Adapter
+├── packages/shared/          GST rules, units, types
+├── db/schema.sql             Tables for both SQLite and D1
+├── db/seed.sql               The 30-product sample shop
+└── tests/                    End-to-end shop flows
 ```
+
+A live trace of those tool calls sits next to Settings (MCP Trace and MCP Topology). That view is for someone wiring the shop, not for the counter.
 
 ---
 
-## Multi-Key AI Failover & Rotation Setup
+## Models, and running with none
 
-Torus OS supports **dynamic `1..N` key pools** per provider (`0`, `1`, `2`, `3`, or `N` keys). Keys can be provided as comma-separated or newline-separated strings in environment secrets or per-request headers.
+Each reply says which model answered. If the chosen provider fails, Torus tries the next pool and records that switch. Keys are never sent back to the browser.
 
-### Provider Escalation Ladder
+1. **Gemini** (`gemini-3.8-flash`, then smaller Gemini models) across `GEMINI_API_KEYS`.
+2. **OpenRouter** free models across `OPENROUTER_API_KEYS`.
+3. **Groq** (`llama-3.3-70b-versatile`) across `GROQ_API_KEYS`.
+4. **Sarvam 105B**, only when the three above are missing or have failed, across `SARVAM_API_KEYS`.
+5. **Built-in parser** (`torus-fast`) when nothing upstream answers. Sales, stock, and undo still commit.
 
-1. **Google Gemini Free Tier** (`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3.5-flash-lite`) — rotates across all keys in `GEMINI_API_KEYS` before escalating.
-2. **OpenRouter Free Pool** (`openrouter/free`, `nvidia/nemotron-3.5-lightning:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`, `google/gemma-4-31b-it:free`) — rotates across all keys in `OPENROUTER_API_KEYS`.
-3. **Groq Pool** (`llama-3.3-70b-versatile`) — rotates across all keys in `GROQ_API_KEYS`.
-4. **Sarvam 105B Worst-Case Paid Fallback** (`sarvam-105b` → `sarvam-105b-conversations`) — **invoked only when Gemini, OpenRouter, and Groq are all unconfigured or fail**, rotating across `SARVAM_API_KEYS`.
-5. **Built-in Deterministic Engine** (`torus-fast`) — guarantees instant zero-downtime operation even if every upstream provider is unreachable.
-
-Every `/api/voice/command` response includes a structured `modelTelemetry` payload (`providerUsed`, `modelUsed`, `keySlot`, `didFailover`, `failoverSummary`, and per-attempt `attempts` with latency and status) without ever exposing raw API keys.
-
-### Configuring Server Secrets
-
-**Cloudflare Workers (`wrangler secret put`)**:
+A single `GEMINI_API_KEY` (and the same for the other providers) is added to that provider’s pool. Several keys can be comma-separated or one per line. Sarvam is also used for dictation, spoken replies, and reading bills when its key is set.
 
 ```bash
-# Single key or comma-separated pool (e.g., key1,key2,key3)
 npx wrangler secret put GEMINI_API_KEYS
 npx wrangler secret put OPENROUTER_API_KEYS
 npx wrangler secret put GROQ_API_KEYS
 npx wrangler secret put SARVAM_API_KEYS
-
-# Optional Admin PIN protecting Wipe Database, Seed / Reset Demo Data, and Top-Up endpoints
 npx wrangler secret put ADMIN_RESET_PIN
 ```
 
-Singular secrets (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `SARVAM_API_KEY`) are also automatically merged into each provider's pool if present.
-
-**Docker / Node.js (`.env`)**:
-
-Populate `GEMINI_API_KEYS`, `OPENROUTER_API_KEYS`, `GROQ_API_KEYS`, `SARVAM_API_KEYS`, and optionally `ADMIN_RESET_PIN` in `.env` (see [.env.example](.env.example)), or leave them blank to run in Zero-Key Demo Mode.
-
-### Database Management Endpoints (PIN-Protected)
-
-- `POST /api/admin/database/wipe` — Intentionally wipes operational data (`store_state = 'wiped'`, preserving `shop_profile` by default unless `wipeShopProfile: true`) so refreshes and MCP calls keep the store empty without auto-reseeding.
-- `POST /api/admin/database/seed` — Supports `mode: 'reset'` (restores the full 30-SKU, 6-supplier, 10-customer, 14-day showcase baseline) or `mode: 'topup'` (additively inserts missing showcase records without removing user-created items).
-- `POST /api/demo/reset` — Resets demo data (enforcing `ADMIN_RESET_PIN` whenever configured on the server).
+`ADMIN_RESET_PIN` guards three shop-data actions: empty the shop, load the sample again, and add sample rows without deleting what you created. The shop profile (name, address, GSTIN) is kept unless you ask to clear that too. Without a PIN, local demo reset still asks you to confirm.
 
 ---
 
-## Dual-Target Deployment
+## Deploy
 
-### Target 1: Cloudflare Workers Free + D1
-
-Static SPA assets are served directly at the edge via `ASSETS`, while `run_worker_first: ["/api/*", "/mcp/*"]` in [wrangler.jsonc](wrangler.jsonc) routes only API and MCP traffic through the reusable module-scope Worker router in [apps/api/src/worker.ts](apps/api/src/worker.ts).
-
-```bash
-# 1. Create a D1 database and update database_id in wrangler.jsonc
-npx wrangler d1 create torus-db
-
-# 2. Initialize schema and seed data on remote D1
-npx wrangler d1 execute torus-db --remote --file=./db/schema.sql
-npx wrangler d1 execute torus-db --remote --file=./db/seed.sql
-
-# 3. Build static web export and deploy
-npm run cf:deploy
-```
-
-### Target 2: Docker Compose (4 Decoupled Containers)
+### Docker
 
 ```bash
 docker compose up --build
 ```
 
-Open **http://localhost:3000** to access the unified gateway and PWA alongside three independent MCP service containers sharing a SQLite WAL volume (`/data/shop.db`):
+http://localhost:3000 serves the shop and the API. The three services share the volume `/data/shop.db`.
 
-- `mcp-inventory` → `http://mcp-inventory:4001/mcp/inventory` (proxied at `/mcp/inventory`)
-- `mcp-billing` → `http://mcp-billing:4002/mcp/billing` (proxied at `/mcp/billing`)
-- `mcp-restock` → `http://mcp-restock:4003/mcp/restock` (proxied at `/mcp/restock`)
-- `gateway` → `http://localhost:3000` (API orchestrator + Next.js static PWA + SSE trace stream)
+### Cloudflare Workers and D1
+
+```bash
+npx wrangler d1 create torus-db
+# put the new database_id into wrangler.jsonc
+
+npx wrangler d1 execute torus-db --remote --file=./db/schema.sql
+npx wrangler d1 execute torus-db --remote --file=./db/seed.sql
+
+npm run cf:deploy
+```
+
+`cf:deploy` exports the shop to `apps/web/out` and deploys the Worker. Put secrets on with `wrangler secret put` before you rely on cloud models.
+
+### Phone or desktop install
+
+The shop is a progressive web app. Use **Install app** in the menu. It opens from the home screen, bills full screen, and keeps the camera and the mic available.
 
 ---
 
-## Local Development & Verification
+## Checks
 
 ```bash
-# Install workspace dependencies
-npm install
-
-# Run API gateway + Next.js dev server concurrently
-npm run dev
-
-# Build all backend workspaces, typecheck, and run the E2E suite
-npm run build:backend
-npm --workspace=@torus/api run typecheck
-npm test
+npm run build:backend   # shared, db, three services, API
+npm run typecheck        # every workspace, including the shop
+npm test                 # tests/*.test.mjs against the real services
 ```
+
+The suite covers a spoken sale through stock and billing, GST on a bill, bill-photo matching, undo, the admin PIN, an empty shop that stays empty, and Hindi / Marathi copy. Some tests expect a tool call to fail on purpose and then roll the database back. Those lines in the API log are the assertion, not a broken run.
+
+Node 22 or newer is enough for local dev. The Docker image is Node 24.
+
+---
+
+## GST, in short
+
+Prices on the shelf are the customer price, tax included. Torus splits that price into the taxable amount, CGST, and SGST from the product category. Slabs used in the sample shop are 0%, 5%, 18%, and 40%. You can set the shop GSTIN in Settings; it prints on the bill. HSN stays on the bill as the tax code.

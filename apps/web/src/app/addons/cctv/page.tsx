@@ -85,11 +85,10 @@ export default function CctvAddonPage() {
             ← Marketplace
           </Link>
           <h1 className="mt-1 text-2xl font-bold tracking-[-0.025em] text-[var(--text-primary)]">
-            CCTV Floor Intelligence
+            Shop cameras
           </h1>
           <p className="mt-1 max-w-2xl text-xs text-[var(--text-secondary)]">
-            Live shelf attention heatmaps, dwell tracking, and unpaid walk-out cross-checks against
-            your billing ledger.
+            Which shelves people look at, how long they stand there, and alerts if someone leaves without paying.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -134,7 +133,7 @@ export default function CctvAddonPage() {
         </div>
         <div className="torus-card rounded-2xl p-4">
           <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-            <span>Open Walk-out Alerts</span>
+            <span>Left without paying</span>
             <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
@@ -143,7 +142,7 @@ export default function CctvAddonPage() {
         </div>
         <div className="torus-card rounded-2xl p-4">
           <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-            <span>Top Attention SKU</span>
+            <span>Most looked-at product</span>
             <Eye className="h-3.5 w-3.5 text-sky-500" />
           </div>
           <div className="mt-1.5 text-sm font-bold text-[var(--text-primary)] truncate">
@@ -155,7 +154,7 @@ export default function CctvAddonPage() {
         </div>
         <div className="torus-card rounded-2xl p-4">
           <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-            <span>Total Shelf Dwell</span>
+            <span>Time at shelves</span>
             <Activity className="h-3.5 w-3.5 text-emerald-500" />
           </div>
           <div className="mt-1.5 font-mono text-2xl font-bold text-[var(--text-primary)] tabular-nums">
@@ -227,7 +226,7 @@ export default function CctvAddonPage() {
                 What people linger on
               </h2>
               <span className="text-[10px] uppercase tracking-wide text-[var(--text-muted)]">
-                Dwell
+                Time stood
               </span>
             </div>
             <div className="space-y-3">
@@ -256,7 +255,7 @@ export default function CctvAddonPage() {
           <section className="torus-card rounded-2xl p-4">
             <div className="mb-3 flex items-center gap-2">
               <ShieldAlert className="h-4 w-4 text-amber-500" />
-              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Unpaid walk-outs</h2>
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Left without paying</h2>
               <span className="ml-auto font-mono text-[11px] font-semibold tabular-nums text-amber-600 dark:text-amber-300">
                 {snap?.openAlertCount ?? 0} open
               </span>
@@ -325,7 +324,7 @@ export default function CctvAddonPage() {
                 <th className="pb-2 font-medium">Track</th>
                 <th className="pb-2 font-medium">Event</th>
                 <th className="pb-2 font-medium">Product</th>
-                <th className="pb-2 font-medium">Dwell</th>
+                <th className="pb-2 font-medium">Time stood</th>
               </tr>
             </thead>
             <tbody>

@@ -274,7 +274,7 @@ export default function SuppliersRestockPage() {
       showToast(`Removed supplier ${name}`);
       await refreshDashboard({ broadcast: true });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Cannot delete supplier linked to SKUs');
+      showToast(err instanceof Error ? err.message : 'Cannot delete a supplier that still has products');
     } finally {
       setDeletingId(null);
     }
@@ -340,7 +340,7 @@ export default function SuppliersRestockPage() {
         {allDrafts.length === 0 ? (
           <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-8 text-center text-xs text-[var(--text-muted)]">
             {restockLoading
-              ? 'Scanning low-stock SKUs across suppliers...'
+              ? 'Looking for products that are low, supplier by supplier...'
               : 'All items are above reorder thresholds. Use Manual Restock Orders to draft an order anytime.'}
           </div>
         ) : (

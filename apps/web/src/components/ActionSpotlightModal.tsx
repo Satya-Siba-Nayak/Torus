@@ -23,6 +23,7 @@ import {
   parsePhoneParts,
   validateStructuredPhone,
 } from '@torus/shared';
+import { batchStrategyLabel } from '@/lib/plain-labels';
 import { useShop } from '@/components/ShopProvider';
 import { StructuredPhoneInput } from '@/components/StructuredPhoneInput';
 
@@ -435,7 +436,7 @@ export function ActionSpotlightModal() {
                                 : 'bg-black/[0.05] dark:bg-white/[0.06] text-[var(--text-muted)]'
                             }`}
                           >
-                            {bd.strategy === 'NEWEST_OVERRIDE' ? 'FRESH' : 'FEFO'} · {bd.batch_code}
+                            {batchStrategyLabel(bd.strategy)} · {bd.batch_code}
                           </span>
                         ))}
                       </div>

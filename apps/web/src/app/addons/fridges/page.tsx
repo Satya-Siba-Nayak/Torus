@@ -103,10 +103,10 @@ export default function FridgeAddonPage() {
             ← Marketplace
           </Link>
           <h1 className="mt-1 text-2xl font-bold tracking-[-0.025em] text-[var(--text-primary)]">
-            Cold-Chain Fridge Watch
+            Fridge watch
           </h1>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Live chiller &amp; freezer telemetry, door alerts, and perishable dairy protection.
+            Fridge and freezer temperatures, open-door alerts, and dairy that can spoil.
           </p>
         </div>
 
@@ -324,7 +324,7 @@ export default function FridgeAddonPage() {
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                Cold-Chain Perishables Protected ({coldChainSkus.length} SKUs)
+                Dairy kept cold ({coldChainSkus.length} products)
               </h2>
               <p className="text-[11px] text-[var(--text-muted)]">
                 Dairy &amp; chilled beverages currently monitored by your fridge sensors.
