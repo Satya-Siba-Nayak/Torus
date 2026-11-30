@@ -521,6 +521,16 @@ export const UI_PHRASE_MAP: Record<string, { hi: string; mr: string }> = {
   'Archive Inactive': { hi: 'निष्क्रिय आर्काइव करें', mr: 'निष्क्रिय संग्रहित करा' },
   Unarchive: { hi: 'पुनः सक्रिय करें', mr: 'पुन्हा सक्रिय करा' },
   'Archive Customer': { hi: 'ग्राहक आर्काइव करें', mr: 'ग्राहक संग्रहित करा' },
+  'Close account': { hi: 'खाता बंद करें', mr: 'खाते बंद करा' },
+  'Closed by the shop': { hi: 'दुकान ने बंद किया', mr: 'दुकानने बंद केले' },
+  'Settle the balance before closing this account': {
+    hi: 'खाता बंद करने से पहले बकाया चुकाएँ',
+    mr: 'खाते बंद करण्यापूर्वी बाकी भरा',
+  },
+  'Close this account. They can be brought back later.': {
+    hi: 'यह खाता बंद करें। बाद में फिर से खोल सकते हैं।',
+    mr: 'हे खाते बंद करा. नंतर पुन्हा सुरू करता येईल.',
+  },
   'Customer status filter': { hi: 'ग्राहक स्थिति फ़िल्टर', mr: 'ग्राहक स्थिती फिल्टर' },
   'Inactive >3 months · ₹0 balance': {
     hi: '3 महीने से अधिक निष्क्रिय · ₹0 बकाया',
@@ -1849,6 +1859,13 @@ function translateTemplate(norm: string, lang: 'hi' | 'mr'): string | null {
   if (match) {
     const rest = applyKnownPhrases(match[1], lang);
     return hi ? `${rest} अपडेट हुआ` : `${rest} अपडेट झाले`;
+  }
+
+  match = norm.match(/^Clear ₹(.+) on (.+) before closing the account$/i);
+  if (match) {
+    return hi
+      ? `${match[2]} का खाता बंद करने से पहले ₹${match[1]} चुकाएँ`
+      : `${match[2]} चे खाते बंद करण्यापूर्वी ₹${match[1]} भरा`;
   }
 
   match = norm.match(/^(.+) is out of stock$/i);

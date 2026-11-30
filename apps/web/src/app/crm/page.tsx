@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_PHONE_COUNTRY_CODE,
+  isCustomerInactiveOver3Months,
   isValidEmailAddress,
   parsePhoneParts,
   validateStructuredPhone,
@@ -660,7 +661,9 @@ export default function CustomersPage() {
                     </div>
                     {activeCustomer.archived && (
                       <div className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
-                        {translateUiPhrase('Inactive >3 months · ₹0 balance', lang)}
+                        {isCustomerInactiveOver3Months(activeCustomer.last_transaction_at, null)
+                          ? translateUiPhrase('Inactive >3 months · ₹0 balance', lang)
+                          : translateUiPhrase('Closed by the shop', lang)}
                       </div>
                     )}
                     <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
@@ -706,17 +709,30 @@ export default function CustomersPage() {
                         <ArchiveRestore className="h-3.5 w-3.5" />
                         {translateUiPhrase('Unarchive', lang)}
                       </button>
-                    ) : activeCustomer.khata_balance <= 0 ? (
+                    ) : (
                       <button
                         type="button"
                         disabled={togglingArchive}
-                        onClick={() => void handleToggleCustomerArchive(activeCustomer, true)}
+                        title={
+                          activeCustomer.khata_balance > 0
+                            ? translateUiPhrase('Settle the balance before closing this account', lang)
+                            : translateUiPhrase('Close this account. They can be brought back later.', lang)
+                        }
+                        onClick={() => {
+                          if (activeCustomer.khata_balance > 0) {
+                            showToast(
+                              `Clear ₹${activeCustomer.khata_balance.toLocaleString('en-IN')} on ${activeCustomer.name} before closing the account`
+                            );
+                            return;
+                          }
+                          void handleToggleCustomerArchive(activeCustomer, true);
+                        }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-50 cursor-pointer"
                       >
                         <Archive className="h-3.5 w-3.5" />
-                        {translateUiPhrase('Archive Customer', lang)}
+                        {translateUiPhrase('Close account', lang)}
                       </button>
-                    ) : null}
+                    )}
                     <button
                       type="button"
                       onClick={openEditCustomer}
