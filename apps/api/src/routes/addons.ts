@@ -157,6 +157,7 @@ export function createAddonRoutes(ctx: AppRouteContext) {
     const lineItems: TransactionLineItem[] = [];
     const invoiceLines: SalesOrderLine[] = [];
     const traces: McpTraceEvent[] = [invCatalog.trace];
+    const prepared: Array<{ sku: SkuRecord; qty: number }> = [];
 
     for (const ri of rawItems) {
       let sku: SkuRecord | undefined;
@@ -178,6 +179,26 @@ export function createAddonRoutes(ctx: AppRouteContext) {
       if (!sku) continue;
 
       const qty = Math.max(1, Number(ri.qty || 1));
+      const available = Math.max(0, Number(sku.total_stock) || 0);
+      if (qty > available + 1e-9) {
+        return c.json(
+          {
+            error:
+              available <= 0
+                ? `${sku.name} is out of stock`
+                : `Only ${available} ${sku.base_unit} of ${sku.name} left`,
+          },
+          409
+        );
+      }
+      prepared.push({ sku, qty });
+    }
+
+    if (prepared.length === 0) {
+      return c.json({ error: 'No matching inventory products found for scanned codes.' }, 404);
+    }
+
+    for (const { sku, qty } of prepared) {
       const dedRes = await mcp.callTool<{
         sku_id: number;
         sku_name: string;

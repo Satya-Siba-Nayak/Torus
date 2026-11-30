@@ -486,6 +486,19 @@ test('End-to-end KiranaOS workflows via real Streamable HTTP MCP servers', async
   });
   assert.equal(byStored.status, 200);
 
+  const overStock = await app.request('/api/addons/scanner/checkout', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      items: [{ sku_id: 1, qty: 100000 }],
+      payment_mode: 'sale_cash',
+      generate_gst_invoice: false,
+    }),
+  });
+  assert.equal(overStock.status, 409);
+  const overStockJson = await overStock.json();
+  assert.match(overStockJson.error, /out of stock|left/);
+
   // 9. One-click Reset Demo Data
   const resetRes = await app.request('/api/demo/reset', { method: 'POST', body: '{}' });
   assert.equal(resetRes.status, 200);

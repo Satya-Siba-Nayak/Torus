@@ -49,6 +49,16 @@ function skuEan13(skuId: number): string {
   return `89010000${String(skuId).padStart(5, '0')}`;
 }
 
+function stockOnHand(sku: SkuRecord): number {
+  const n = Number(sku.total_stock);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function formatStockQty(n: number): string {
+  const rounded = Math.round(n * 1000) / 1000;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
 function MiniBarcodeBars({ seed }: { seed: string }) {
   const bars = useMemo(() => {
     const out: number[] = [];
@@ -207,31 +217,45 @@ export default function BarcodeScannerAddonPage() {
     [selectedCustomerId, customers, paymentMode, generateInvoice, showToast, refreshDashboard]
   );
 
+  const stockLimitMessage = useCallback((sku: SkuRecord) => {
+    const available = stockOnHand(sku);
+    if (available <= 0) return `${sku.name} is out of stock`;
+    return `Only ${formatStockQty(available)} ${sku.base_unit} of ${sku.name} left`;
+  }, []);
+
   const handleProductScanned = useCallback(
     (sku: SkuRecord) => {
+      const live = skus.find((s) => s.id === sku.id) ?? sku;
+      const available = stockOnHand(live);
+      const inCart = cart.find((c) => c.sku.id === live.id)?.qty ?? 0;
+      if (inCart + 1 > available + 1e-9) {
+        if (soundEnabled) playScanBeep(false);
+        showToast(stockLimitMessage(live));
+        return;
+      }
       if (soundEnabled) playScanBeep(true);
-      setLastScannedBanner(`Scanned ${sku.name} · ₹${sku.selling_price} (${sku.gst_rate}% GST incl.)`);
+      setLastScannedBanner(`Scanned ${live.name} · ₹${live.selling_price} (${live.gst_rate}% GST incl.)`);
       window.setTimeout(() => {
-        setLastScannedBanner((cur) => (cur?.includes(sku.name) ? null : cur));
+        setLastScannedBanner((cur) => (cur?.includes(live.name) ? null : cur));
       }, 2400);
 
       if (autoBillInstant) {
-        void billItemsNow([{ sku, qty: 1 }]);
+        void billItemsNow([{ sku: live, qty: 1 }]);
         return;
       }
 
       setCart((prev) => {
-        const idx = prev.findIndex((c) => c.sku.id === sku.id);
+        const idx = prev.findIndex((c) => c.sku.id === live.id);
         const ts = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         if (idx >= 0) {
           return prev.map((entry, i) =>
-            i === idx ? { ...entry, qty: entry.qty + 1, lastScannedAt: ts } : entry
+            i === idx ? { ...entry, sku: live, qty: entry.qty + 1, lastScannedAt: ts } : entry
           );
         }
-        return [{ sku, qty: 1, lastScannedAt: ts }, ...prev];
+        return [{ sku: live, qty: 1, lastScannedAt: ts }, ...prev];
       });
     },
-    [soundEnabled, autoBillInstant, billItemsNow]
+    [skus, cart, soundEnabled, autoBillInstant, billItemsNow, showToast, stockLimitMessage]
   );
 
   const processRawCode = useCallback(
@@ -677,14 +701,21 @@ export default function BarcodeScannerAddonPage() {
                           </span>
                           <button
                             type="button"
-                            onClick={() =>
+                            disabled={entry.qty + 1 > stockOnHand(skus.find((s) => s.id === entry.sku.id) ?? entry.sku) + 1e-9}
+                            onClick={() => {
+                              const live = skus.find((s) => s.id === entry.sku.id) ?? entry.sku;
+                              const available = stockOnHand(live);
+                              if (entry.qty + 1 > available + 1e-9) {
+                                showToast(stockLimitMessage(live));
+                                return;
+                              }
                               setCart((prev) =>
                                 prev.map((c) =>
-                                  c.sku.id === entry.sku.id ? { ...c, qty: c.qty + 1 } : c
+                                  c.sku.id === entry.sku.id ? { ...c, sku: live, qty: c.qty + 1 } : c
                                 )
-                              )
-                            }
-                            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 text-[var(--text-secondary)] cursor-pointer"
+                              );
+                            }}
+                            className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-1 text-[var(--text-secondary)] cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <Plus className="h-3 w-3" />
                           </button>

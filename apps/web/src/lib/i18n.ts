@@ -1851,6 +1851,16 @@ function translateTemplate(norm: string, lang: 'hi' | 'mr'): string | null {
     return hi ? `${rest} अपडेट हुआ` : `${rest} अपडेट झाले`;
   }
 
+  match = norm.match(/^(.+) is out of stock$/i);
+  if (match) return hi ? `${match[1]} स्टॉक में नहीं है` : `${match[1]} स्टॉकमध्ये नाही`;
+
+  match = norm.match(/^Only (.+) of (.+) left$/i);
+  if (match) {
+    return hi
+      ? `${match[2]} के केवल ${match[1]} बचे हैं`
+      : `${match[2]} चे फक्त ${match[1]} शिल्लक आहेत`;
+  }
+
   return null;
 }
 
