@@ -212,7 +212,7 @@ export function computeAiStatus(settings: ResolvedAiSettings): AiModeStatus {
       sarvam: settings.sarvamKeys.length,
     },
     managedByServer: settings.managedByServer,
-    sttProvider: hasSarvamKey ? 'Sarvam Dictate (Custom Vocab)' : 'Browser Web Speech API',
+    sttProvider: hasSarvamKey ? 'Sarvam Saaras v4' : 'Type to talk',
     ttsProvider: hasSarvamKey ? 'Sarvam Bulbul v4 Flash' : 'Browser SpeechSynthesis',
     ocrProvider:
       hasSarvamKey && hasGeminiKey

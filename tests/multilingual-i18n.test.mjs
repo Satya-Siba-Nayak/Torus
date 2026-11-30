@@ -217,8 +217,10 @@ test('Mic shortcut shown on the home popup and assistant matches the shortcut sa
   }
   assert.match(widgetSrc, /formatVoiceShortcutHint\(voicePrefs\)/);
   assert.match(assistantSrc, /formatVoiceShortcutHint\(voicePrefs\)/);
-  assert.match(widgetSrc, /voicePrefs\.speechLang \|\| speechLang/);
-  assert.match(assistantSrc, /voicePrefs\.speechLang \|\| uiSpeechLang/);
+  assert.match(widgetSrc, /sendAudioCommand/);
+  assert.match(assistantSrc, /sendAudioCommand/);
+  assert.doesNotMatch(widgetSrc, /SpeechRecognition/);
+  assert.doesNotMatch(assistantSrc, /SpeechRecognition/);
   // Live values must replace the first-paint snapshot instead of being restored to the default.
   assert.match(providerSrc, /resolveOriginal/);
   assert.match(providerSrc, /rememberLiveText/);
