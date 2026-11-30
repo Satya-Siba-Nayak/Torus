@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
+import { useLanguage } from '@/components/LanguageProvider';
 import { useShop } from '@/components/ShopProvider';
 import {
   formatDurationClock,
@@ -26,16 +27,18 @@ export function FloatingAssistantWidget() {
     useShop();
   const [voicePrefs] = useVoicePrefs();
   const shortcutHint = formatVoiceShortcutHint(voicePrefs);
+  const { speechLang } = useLanguage();
 
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [speechPulse] = useState(0);
+  const [speechPulse, setSpeechPulse] = useState(0);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recognitionRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const cancelledRef = useRef(false);
   const startingRef = useRef(false);
@@ -59,6 +62,16 @@ export function FloatingAssistantWidget() {
       }
       setListening(false);
       cleanupAudio();
+      try {
+        if (cancel && recognitionRef.current?.abort) {
+          recognitionRef.current.abort();
+        } else {
+          recognitionRef.current?.stop();
+        }
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
         mediaRecorderRef.current = null;
@@ -101,13 +114,8 @@ export function FloatingAssistantWidget() {
     startingRef.current = true;
     setOpen(true);
 
-    if (!aiStatus.hasSarvamKey || typeof navigator === 'undefined' || !navigator.mediaDevices) {
-      startingRef.current = false;
-      showToast('Voice input uses Sarvam Saaras v4. Type your command below.');
-      return;
-    }
-
-    try {
+    if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
+      try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         if (pendingStopRef.current || cancelledRef.current) {
           stream.getTracks().forEach((t) => t.stop());
@@ -161,11 +169,66 @@ export function FloatingAssistantWidget() {
         rec.start(250);
         startingRef.current = false;
         setListening(true);
+        return;
+      } catch {
+        startingRef.current = false;
+        showToast('Microphone access denied.');
+        return;
+      }
+    }
+
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      startingRef.current = false;
+      showToast('Voice recognition is unavailable in this browser — type your command below.');
+      return;
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rec = new (SpeechRec as any)();
+      rec.lang = voicePrefs.speechLang || speechLang || 'hi-IN';
+      rec.continuous = true;
+      rec.interimResults = true;
+      recognitionRef.current = rec;
+      let finalText = '';
+      let latestCombined = '';
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rec.onresult = (ev: any) => {
+        let interim = '';
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const t = ev.results[i][0].transcript;
+          if (ev.results[i].isFinal) finalText += ` ${t}`;
+          else interim += t;
+        }
+        latestCombined = `${finalText} ${interim}`.trim();
+        setInput(latestCombined);
+        setSpeechPulse((p) => p + 1);
+      };
+      rec.onerror = () => {
+        startingRef.current = false;
+        setListening(false);
+      };
+      rec.onend = () => {
+        startingRef.current = false;
+        setListening(false);
+        recognitionRef.current = null;
+        const spoken = finalText.trim() || latestCombined.trim();
+        if (!cancelledRef.current && spoken) {
+          setInput('');
+          void sendChatCommand(spoken);
+        }
+      };
+      startingRef.current = false;
+      setListening(true);
+      rec.start();
     } catch {
       startingRef.current = false;
-      showToast('Microphone access denied.');
+      setListening(false);
     }
-  }, [listening, busy, aiStatus.hasSarvamKey, cleanupAudio, sendAudioCommand, showToast]);
+  }, [listening, busy, aiStatus.hasSarvamKey, speechLang, voicePrefs.speechLang, cleanupAudio, sendAudioCommand, sendChatCommand, showToast]);
 
   // Global keyboard shortcut active on every non-assistant page
   useGlobalVoiceShortcut({

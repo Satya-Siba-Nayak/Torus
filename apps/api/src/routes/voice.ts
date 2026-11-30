@@ -67,10 +67,7 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
     let transcript = (body.transcript || '').trim();
     let sttPrefix: string | null = null;
 
-    if (body.audioBase64) {
-      if (settings.sarvamKeys.length === 0) {
-        return c.json({ error: 'Sarvam Saaras v4 is not configured for speech-to-text.' }, 503);
-      }
+    if (!transcript && body.audioBase64 && settings.sarvamKeys.length > 0) {
       const vocab = [
         ...skus.map((s) => s.name),
         ...skus.flatMap((s) => s.hinglish_aliases),
@@ -85,10 +82,10 @@ export function createVoiceRoutes(ctx: AppRouteContext) {
           bcp47Lang
         );
         transcript = stt.transcript;
-        sttPrefix = `Saaras v4 (${stt.vocabularyInjectedCount} vocab)`;
+        sttPrefix = `Sarvam Dictate (${stt.vocabularyInjectedCount} vocab)`;
       } catch (err) {
         return c.json(
-          { error: err instanceof Error ? err.message : 'Sarvam Saaras v4 transcription failed' },
+          { error: err instanceof Error ? err.message : 'Sarvam STT transcription failed' },
           502
         );
       }

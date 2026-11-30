@@ -48,7 +48,7 @@ const DEFAULT_AI: AiModeStatus = {
   hasGeminiKey: false,
   hasGroqKey: false,
   hasOpenRouterKey: false,
-  sttProvider: 'Sarvam Saaras v4',
+  sttProvider: 'Browser Web Speech API',
   ttsProvider: 'Browser SpeechSynthesis',
   ocrProvider: 'Demo Bill Parser',
   llmProvider: 'Built-in Fast Engine',

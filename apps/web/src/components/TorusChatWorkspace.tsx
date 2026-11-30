@@ -28,6 +28,7 @@ import type {
   VoiceCommandResponse,
 } from '@torus/shared';
 import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
+import { useLanguage } from '@/components/LanguageProvider';
 import { useShop, type ChatMessage } from '@/components/ShopProvider';
 import { TorusMarkBadge } from '@/components/TorusLogo';
 import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
@@ -706,13 +707,15 @@ export function TorusChatWorkspace() {
     }
   };
   const [voicePrefs] = useVoicePrefs();
+  const { speechLang: uiSpeechLang } = useLanguage();
   const [micNote, setMicNote] = useState<string | null>(null);
   const [transcribing, setTranscribing] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [speechPulse] = useState(0);
+  const [speechPulse, setSpeechPulse] = useState(0);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recognitionRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const cancelledRef = useRef(false);
   const startingRef = useRef(false);
@@ -753,6 +756,15 @@ export function TorusChatWorkspace() {
       }
       setListening(false);
       stopAudioMeter();
+      if (recognitionRef.current) {
+        try {
+          if (cancel && recognitionRef.current.abort) recognitionRef.current.abort();
+          else recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
+      }
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
         mediaRecorderRef.current = null;
@@ -793,13 +805,8 @@ export function TorusChatWorkspace() {
     startingRef.current = true;
     setMicNote(null);
 
-    if (!aiStatus.hasSarvamKey || typeof navigator === 'undefined' || !navigator.mediaDevices) {
-      startingRef.current = false;
-      setMicNote('Voice input uses Sarvam Saaras v4. Type your command below.');
-      return;
-    }
-
-    try {
+    if (aiStatus.hasSarvamKey && typeof navigator !== 'undefined' && navigator.mediaDevices) {
+      try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         if (pendingStopRef.current || cancelledRef.current) {
           stream.getTracks().forEach((t) => t.stop());
@@ -860,9 +867,70 @@ export function TorusChatWorkspace() {
         recorder.start(250);
         startingRef.current = false;
         setListening(true);
+        return;
+      } catch {
+        startingRef.current = false;
+        setMicNote('Microphone access denied — type below or tap a suggestion.');
+        return;
+      }
+    }
+
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => unknown }).SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => unknown }).webkitSpeechRecognition;
+
+    if (!SpeechRec) {
+      startingRef.current = false;
+      setMicNote('Browser voice capture unavailable — type below or tap a pill.');
+      return;
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const rec = new (SpeechRec as any)();
+      rec.lang = voicePrefs.speechLang || uiSpeechLang || 'hi-IN';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      recognitionRef.current = rec;
+
+      let finalText = '';
+      let latestCombined = '';
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      rec.onresult = (event: any) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0].transcript;
+          if (event.results[i].isFinal) finalText += ` ${t}`;
+          else interim += t;
+        }
+        latestCombined = `${finalText} ${interim}`.trim();
+        setInput(latestCombined);
+        setSpeechPulse((p) => p + 1);
+      };
+      rec.onerror = () => {
+        startingRef.current = false;
+        setListening(false);
+        setMicNote('Could not hear clearly — try again or type below.');
+      };
+      rec.onend = () => {
+        startingRef.current = false;
+        setListening(false);
+        recognitionRef.current = null;
+        const spoken = (finalText.trim() || latestCombined.trim());
+        if (!cancelledRef.current && spoken) {
+          setInput('');
+          void sendChatCommand(spoken);
+        }
+      };
+
+      startingRef.current = false;
+      setListening(true);
+      rec.start();
     } catch {
       startingRef.current = false;
-      setMicNote('Microphone access denied — type below or tap a suggestion.');
+      setListening(false);
+      setMicNote('Voice capture unavailable — type below or tap a pill.');
     }
   }, [
     listening,
@@ -871,6 +939,7 @@ export function TorusChatWorkspace() {
     aiStatus.hasSarvamKey,
     stopAudioMeter,
     sendAudioCommand,
+    sendChatCommand,
   ]);
 
   const toggleVoice = useCallback(() => {
