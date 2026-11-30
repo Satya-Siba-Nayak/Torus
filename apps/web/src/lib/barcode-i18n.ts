@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { MCP_UI_LANG_EVENT, loadMcpUiLang, type McpUiLang } from '@/lib/mcp-trace-i18n';
+import type { UiLanguage } from '@torus/shared';
+import { useLanguage } from '@/components/LanguageProvider';
 
 export interface BarcodeUiCopy {
   barcode: string;
@@ -15,7 +15,7 @@ export interface BarcodeUiCopy {
   saved: string;
 }
 
-const COPY: Record<McpUiLang, BarcodeUiCopy> = {
+const COPY: Record<UiLanguage, BarcodeUiCopy> = {
   en: {
     barcode: 'Barcode',
     scanBarcode: 'Scan barcode',
@@ -52,16 +52,6 @@ const COPY: Record<McpUiLang, BarcodeUiCopy> = {
 };
 
 export function useBarcodeUiCopy(): BarcodeUiCopy {
-  const [lang, setLang] = useState<McpUiLang>('en');
-  useEffect(() => {
-    const sync = () => setLang(loadMcpUiLang());
-    sync();
-    window.addEventListener(MCP_UI_LANG_EVENT, sync);
-    window.addEventListener('storage', sync);
-    return () => {
-      window.removeEventListener(MCP_UI_LANG_EVENT, sync);
-      window.removeEventListener('storage', sync);
-    };
-  }, []);
+  const { lang } = useLanguage();
   return COPY[lang];
 }

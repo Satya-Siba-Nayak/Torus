@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { MCP_UI_LANG_EVENT, loadMcpUiLang, type McpUiLang } from '@/lib/mcp-trace-i18n';
+import type { UiLanguage } from '@torus/shared';
+import { useLanguage } from '@/components/LanguageProvider';
 
 export interface ColdChainCopy {
   storedIn: string;
@@ -19,7 +19,7 @@ export interface ColdChainCopy {
   kindChiller: string;
 }
 
-const COPY: Record<McpUiLang, ColdChainCopy> = {
+const COPY: Record<UiLanguage, ColdChainCopy> = {
   en: {
     storedIn: 'Stored in',
     unassigned: 'Not assigned',
@@ -68,16 +68,6 @@ const COPY: Record<McpUiLang, ColdChainCopy> = {
 };
 
 export function useColdChainCopy(): ColdChainCopy {
-  const [lang, setLang] = useState<McpUiLang>('en');
-  useEffect(() => {
-    const sync = () => setLang(loadMcpUiLang());
-    sync();
-    window.addEventListener(MCP_UI_LANG_EVENT, sync);
-    window.addEventListener('storage', sync);
-    return () => {
-      window.removeEventListener(MCP_UI_LANG_EVENT, sync);
-      window.removeEventListener('storage', sync);
-    };
-  }, []);
+  const { lang } = useLanguage();
   return COPY[lang];
 }

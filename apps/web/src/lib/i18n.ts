@@ -1608,6 +1608,70 @@ const COUNT_UNIT_MAP: Record<string, { hi: string; mr: string }> = {
   due: { hi: 'बकाया', mr: 'बाकी' },
   receivables: { hi: 'बकाया', mr: 'येणेबाकी' },
   open: { hi: 'खुले', mr: 'उघडे' },
+
+  // Marketplace cards and Fridge Watch pairing (must match the English on screen)
+  Billing: { hi: 'बिलिंग', mr: 'बिलिंग' },
+  Staff: { hi: 'स्टाफ', mr: 'कर्मचारी' },
+  'Employee Shift & Punch Log': { hi: 'कर्मचारी शिफ्ट और हाजिरी', mr: 'कर्मचारी शिफ्ट आणि हजेरी' },
+  'Track staff attendance, live on-shift headcount, role assignments, and timestamped sign-in / sign-out logs.': {
+    hi: 'स्टाफ की हाजिरी, अभी ड्यूटी पर कितने लोग हैं, भूमिका, और साइन-इन / साइन-आउट का समय।',
+    mr: 'कर्मचाऱ्यांची हजेरी, आत्ता ड्युटीवर किती जण आहेत, भूमिका, आणि साइन-इन / साइन-आउटची वेळ.',
+  },
+  'Live on-shift counter & active duration indicators': {
+    hi: 'अभी ड्यूटी पर गिनती और कितनी देर से',
+    mr: 'आत्ता ड्युटीवरील मोजणी आणि किती वेळापासून',
+  },
+  'One-tap Sign In / Sign Out for counter & stock staff': {
+    hi: 'काउंटर और स्टॉक स्टाफ के लिए एक टैप साइन इन / साइन आउट',
+    mr: 'काउंटर आणि स्टॉक कर्मचाऱ्यांसाठी एक टॅप साइन इन / साइन आउट',
+  },
+  'Role-tagged attendance ledger & search filter': {
+    hi: 'भूमिका के साथ हाजिरी सूची और खोज',
+    mr: 'भूमिकेसह हजेरी यादी आणि शोध',
+  },
+  Fridge: { hi: 'फ्रिज', mr: 'फ्रिज' },
+  'Monitor chiller & freezer temperatures, open-door warnings, and safe-range gauges protecting expiring Dairy & Bakery stock.': {
+    hi: 'चिलर और फ़्रीज़र का तापमान, खुला दरवाज़ा, और खराब होने वाले डेयरी व बेकरी स्टॉक की सुरक्षित सीमा।',
+    mr: 'चिलर आणि फ्रीजरचे तापमान, उघडा दरवाजा, आणि खराब होणाऱ्या डेअरी व बेकरी स्टॉकची सुरक्षित मर्यादा.',
+  },
+  'Live safe-range temperature gauge bars per unit': {
+    hi: 'हर यूनिट पर सुरक्षित तापमान की पट्टी',
+    mr: 'प्रत्येक युनिटवर सुरक्षित तापमानाची पट्टी',
+  },
+  'Door-open & thermal breach alerting with auto-poll': {
+    hi: 'खुला दरवाज़ा और तापमान अलर्ट, अपने आप जाँच',
+    mr: 'उघडा दरवाजा आणि तापमान सूचना, आपोआप तपासणी',
+  },
+  'Linked perishable dairy & beverage risk visibility': {
+    hi: 'जल्दी खराब होने वाली डेयरी और पेय की जोखिम दिखे',
+    mr: 'लवकर खराब होणारी डेअरी आणि पेये यांचा धोका दिसेल',
+  },
+  'Pair a freezer': { hi: 'फ्रीजर जोड़ें', mr: 'फ्रीजर जोडा' },
+  'Demo registration over the shop Wi-Fi. The unit starts reporting temperature and door state.': {
+    hi: 'दुकान के वाई-फाई पर डेमो रजिस्ट्रेशन। यूनिट तापमान और दरवाज़ा बताना शुरू कर देगी।',
+    mr: 'दुकानाच्या वाय-फायवर डेमो नोंदणी. युनिट तापमान आणि दार कळवू लागेल.',
+  },
+  'Unit name': { hi: 'यूनिट का नाम', mr: 'युनिटचे नाव' },
+  Freezer: { hi: 'फ्रीजर', mr: 'फ्रीजर' },
+  'Deep freezer': { hi: 'डीप फ्रीजर', mr: 'डीप फ्रीजर' },
+  'Pair on shop Wi-Fi': { hi: 'दुकान वाई-फाई पर जोड़ें', mr: 'दुकान वाय-फायवर जोडा' },
+  'Pairing…': { hi: 'जुड़ रहा है…', mr: 'जोडत आहे…' },
+  'Freezer paired': { hi: 'फ्रीजर जुड़ गया', mr: 'फ्रीजर जोडला' },
+  Chiller: { hi: 'चिलर', mr: 'चिलर' },
+  'Stored in': { hi: 'किस फ्रिज में', mr: 'कोणत्या फ्रिजमध्ये' },
+  'Not assigned': { hi: 'असाइन नहीं', mr: 'असाइन नाही' },
+  'Mark Closed': { hi: 'बंद चिह्नित करें', mr: 'बंद म्हणून नोंदवा' },
+  'Mark Open': { hi: 'खुला चिह्नित करें', mr: 'उघडे म्हणून नोंदवा' },
+  'No shelf attention yet.': { hi: 'अभी किसी शेल्फ पर ध्यान नहीं।', mr: 'अजून कोणत्याही शेल्फवर लक्ष नाही.' },
+  'Scan barcode': { hi: 'बारकोड स्कैन करें', mr: 'बारकोड स्कॅन करा' },
+  'Or type the barcode': { hi: 'या बारकोड टाइप करें', mr: 'किंवा बारकोड टाइप करा' },
+  'Edit product': { hi: 'प्रोडक्ट बदलें', mr: 'प्रॉडक्ट बदला' },
+  'Point the camera at a barcode': { hi: 'कैमरा बारकोड पर रखें', mr: 'कॅमेरा बारकोडवर धरा' },
+  'Barcode saved': { hi: 'बारकोड सेव हो गया', mr: 'बारकोड सेव्ह झाला' },
+  'Camera is unavailable. Type the barcode instead.': {
+    hi: 'कैमरा उपलब्ध नहीं है। बारकोड टाइप करें।',
+    mr: 'कॅमेरा उपलब्ध नाही. बारकोड टाइप करा.',
+  },
 };
 
 function preserveOuterWhitespace(original: string, translatedCore: string): string {
@@ -1683,6 +1747,19 @@ function translateTemplate(norm: string, lang: 'hi' | 'mr'): string | null {
 
   match = norm.match(/^Active:\s*(.+)$/);
   if (match) return `${hi ? 'सक्रिय' : 'सक्रिय'}: ${match[1]}`;
+
+  match = norm.match(/^(\d+)\s+of\s+(\d+)\s+installed$/i);
+  if (match) {
+    return hi
+      ? `${match[2]} में से ${match[1]} जोड़े गए`
+      : `${match[2]} पैकी ${match[1]} जोडले`;
+  }
+
+  match = norm.match(/^Open\s+(.+)$/);
+  if (match && !/ in a new (tab|window)$/i.test(norm)) {
+    const rest = applyKnownPhrases(match[1], lang);
+    return hi ? `${rest} खोलें` : `${rest} उघडा`;
+  }
 
   match = norm.match(/^Install\s+(.+)$/);
   if (match && !/^(app|pwa)$/i.test(match[1])) {
