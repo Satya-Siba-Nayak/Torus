@@ -28,8 +28,8 @@ export interface SarvamTtsResult {
 }
 
 /**
- * Sarvam Dictate STT adapter (saaras:v4 with keyterm prompting from SQLite/D1 SKUs & customers,
- * automatic fallback to saaras:v3, and key-pool failover).
+ * Sarvam Dictate STT, same models as 28 Nov night: saaras:v4 with shop keyterms,
+ * then saaras:v3 if that call is rejected. No abort timer on the speech call.
  */
 export async function transcribeWithSarvamDictate(
   audioBase64: string,
@@ -66,30 +66,23 @@ export async function transcribeWithSarvamDictate(
   ).slice(0, 45);
 
   const attempt = async (key: string, model: 'saaras:v4' | 'saaras:v3', includePrompt: boolean) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
-    try {
-      const blob = new Blob([bytes], { type: cleanMime });
-      const form = new FormData();
-      form.append('file', blob, `voice-command.${ext}`);
-      form.append('model', model);
-      form.append('language_code', languageCode);
-      form.append('mode', 'translit');
-      if (includePrompt && uniqueTerms.length > 0) {
-        form.append('prompt', uniqueTerms.join(', '));
-      }
-
-      return await fetch('https://api.sarvam.ai/speech-to-text', {
-        method: 'POST',
-        headers: {
-          'api-subscription-key': key,
-        },
-        signal: controller.signal,
-        body: form,
-      });
-    } finally {
-      clearTimeout(timer);
+    const blob = new Blob([bytes], { type: cleanMime });
+    const form = new FormData();
+    form.append('file', blob, `voice-command.${ext}`);
+    form.append('model', model);
+    form.append('language_code', languageCode);
+    form.append('mode', 'translit');
+    if (includePrompt && uniqueTerms.length > 0) {
+      form.append('prompt', uniqueTerms.join(', '));
     }
+
+    return fetch('https://api.sarvam.ai/speech-to-text', {
+      method: 'POST',
+      headers: {
+        'api-subscription-key': key,
+      },
+      body: form,
+    });
   };
 
   let lastError: Error | null = null;
@@ -119,7 +112,7 @@ export async function transcribeWithSarvamDictate(
         vocabularyInjectedCount: uniqueTerms.length,
       };
     } catch (err) {
-      lastError = new Error(sanitizeAttemptReason(err, 12000));
+      lastError = new Error(sanitizeAttemptReason(err));
       continue;
     }
   }
