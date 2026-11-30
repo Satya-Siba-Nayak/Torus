@@ -86,17 +86,17 @@ function buildHeaders(extra?: Record<string, string>): Record<string, string> {
   if (keys.geminiModel) headers['x-gemini-model'] = keys.geminiModel;
   if (keys.groqModel) headers['x-groq-model'] = keys.groqModel;
   if (keys.openrouterModel) headers['x-openrouter-model'] = keys.openrouterModel;
-  headers['x-preferred-provider'] = 'sarvam';
+  if (keys.preferredProvider) headers['x-preferred-provider'] = keys.preferredProvider;
   const userName = loadLocalUserName();
   if (userName) headers['x-user-name'] = encodeURIComponent(userName);
   headers['x-ui-lang'] = loadMcpUiLang();
   return headers;
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit, timeoutMs = 25_000): Promise<T> {
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const timeout = setTimeout(() => controller.abort(), 25000);
   try {
     res = await fetch(`${API_BASE}${path}`, {
       ...init,
@@ -145,14 +145,10 @@ export function runVoiceCommand(payload: {
   audioBase64?: string;
   mimeType?: string;
 }): Promise<VoiceCommandResponse> {
-  return apiFetch<VoiceCommandResponse>(
-    '/api/voice/command',
-    {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    },
-    90_000
-  );
+  return apiFetch<VoiceCommandResponse>('/api/voice/command', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
 }
 
 export function undoTransaction(transactionId?: number): Promise<{ ok: boolean; summary: string }> {

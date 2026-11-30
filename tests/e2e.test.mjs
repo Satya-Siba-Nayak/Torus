@@ -612,7 +612,6 @@ test('Live AI multi-key failover rotates Gemini pool and reserves Sarvam 105B fo
         'Content-Type': 'application/json',
         'x-gemini-key': 'gem-secret-alpha, gem-secret-beta',
         'x-sarvam-key': 'sarvam-unused-secret',
-        'x-preferred-provider': 'gemini',
         'x-user-name': 'Ananya',
       },
       body: JSON.stringify({ transcript: '1 Amul doodh cash' }),
@@ -637,7 +636,7 @@ test('Live AI multi-key failover rotates Gemini pool and reserves Sarvam 105B fo
     assert.ok(!serializedA.includes('gem-secret-beta'));
     assert.ok(!serializedA.includes('sarvam-unused-secret'));
 
-    // Case B: Chat uses Sarvam 105B only. A rate-limited key rotates to the next Sarvam key.
+    // Case B: Gemini, OpenRouter, and Groq all fail -> escalates to Sarvam 105B key pool.
     const sarvamHeadersSeen = [];
     globalThis.fetch = async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -695,7 +694,9 @@ test('Live AI multi-key failover rotates Gemini pool and reserves Sarvam 105B fo
     assert.equal(jsonB.modelTelemetry.modelUsed, 'sarvam-105b');
     assert.equal(jsonB.modelTelemetry.keySlot, 'Key #2/2');
     assert.equal(jsonB.modelTelemetry.didFailover, true);
-    assert.ok(jsonB.modelTelemetry.attempts.every((a) => a.provider === 'sarvam'));
+    assert.ok(jsonB.modelTelemetry.attempts.some((a) => a.provider === 'gemini' && a.status === 'failed'));
+    assert.ok(jsonB.modelTelemetry.attempts.some((a) => a.provider === 'openrouter' && a.status === 'failed'));
+    assert.ok(jsonB.modelTelemetry.attempts.some((a) => a.provider === 'groq' && a.status === 'failed'));
     assert.ok(jsonB.modelTelemetry.attempts.some((a) => a.provider === 'sarvam' && a.status === 'ok'));
     const serializedB = JSON.stringify(jsonB);
     for (const secret of ['gem-fail-key', 'or-fail-key', 'groq-fail-key', 'sarvam-pool-1', 'sarvam-pool-2']) {

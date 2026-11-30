@@ -834,7 +834,7 @@ export async function planWithSarvam105B(
   model: string = SARVAM_LLM_MODELS[0],
   options?: ProviderPlanOptions
 ): Promise<LlmPlannedAction | null> {
-  const candidates = [model];
+  const candidates = Array.from(new Set([model, ...SARVAM_LLM_MODELS].filter(Boolean)));
   return planWithOpenAiCompatiblePool(
     {
       providerId: 'sarvam',
@@ -844,8 +844,8 @@ export async function planWithSarvam105B(
       buildHeaders: (key) => ({
         'api-subscription-key': key,
       }),
-      defaultTimeoutMs: 30_000,
-      allowBadRequestModelFallback: false,
+      defaultTimeoutMs: 10000,
+      allowBadRequestModelFallback: true,
     },
     transcript,
     skus,
@@ -882,12 +882,12 @@ export async function orchestrateLlmPlan(
 
   const providerOrder: Array<'gemini' | 'openrouter' | 'groq' | 'sarvam'> =
     input.preferredProvider === 'openrouter'
-      ? ['openrouter']
+      ? ['openrouter', 'gemini', 'groq', 'sarvam']
       : input.preferredProvider === 'groq'
-        ? ['groq']
-        : input.preferredProvider === 'gemini'
-          ? ['gemini']
-          : ['sarvam'];
+        ? ['groq', 'gemini', 'openrouter', 'sarvam']
+        : input.preferredProvider === 'sarvam'
+          ? ['sarvam', 'gemini', 'openrouter', 'groq']
+          : ['gemini', 'openrouter', 'groq', 'sarvam'];
 
   const labelFor = (source?: 'header' | 'server') =>
     source === 'header' ? 'Custom Key' : 'Server Key';
