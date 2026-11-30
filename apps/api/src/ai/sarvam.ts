@@ -27,9 +27,11 @@ export interface SarvamTtsResult {
   error?: string;
 }
 
+const SAARAS_MODEL = 'saaras:v4';
+const SAARAS_TIMEOUT_MS = 45_000;
+
 /**
- * Sarvam Dictate STT adapter (saaras:v4 with keyterm prompting from SQLite/D1 SKUs & customers,
- * automatic fallback to saaras:v3, and key-pool failover).
+ * Sarvam Dictate STT. Chat voice uses saaras:v4 only, with keyterms from the shop catalog.
  */
 export async function transcribeWithSarvamDictate(
   audioBase64: string,
@@ -65,17 +67,17 @@ export async function transcribeWithSarvamDictate(
     new Set(vocabularyTerms.map((t) => t.trim()).filter((t) => t.length >= 2 && t.length <= 40))
   ).slice(0, 45);
 
-  const attempt = async (key: string, model: 'saaras:v4' | 'saaras:v3', includePrompt: boolean) => {
+  const attempt = async (key: string) => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const timer = setTimeout(() => controller.abort(), SAARAS_TIMEOUT_MS);
     try {
       const blob = new Blob([bytes], { type: cleanMime });
       const form = new FormData();
       form.append('file', blob, `voice-command.${ext}`);
-      form.append('model', model);
+      form.append('model', SAARAS_MODEL);
       form.append('language_code', languageCode);
       form.append('mode', 'translit');
-      if (includePrompt && uniqueTerms.length > 0) {
+      if (uniqueTerms.length > 0) {
         form.append('prompt', uniqueTerms.join(', '));
       }
 
@@ -96,11 +98,7 @@ export async function transcribeWithSarvamDictate(
 
   for (const { key } of rotated) {
     try {
-      let res = await attempt(key, 'saaras:v4', true);
-      if (!res.ok && (res.status === 400 || res.status === 422)) {
-        // Retry on saaras:v3 without keyterm prompt for older subscription tiers
-        res = await attempt(key, 'saaras:v3', false);
-      }
+      const res = await attempt(key);
 
       if (!res.ok) {
         const safeErr = formatHttpFailureReason(res.status);
@@ -119,7 +117,7 @@ export async function transcribeWithSarvamDictate(
         vocabularyInjectedCount: uniqueTerms.length,
       };
     } catch (err) {
-      lastError = new Error(sanitizeAttemptReason(err, 12000));
+      lastError = new Error(sanitizeAttemptReason(err, SAARAS_TIMEOUT_MS));
       continue;
     }
   }

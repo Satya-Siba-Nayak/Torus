@@ -161,7 +161,7 @@ export function resolveAiSettings(
       envSettings?.openrouterModel ||
       'openrouter/free',
     preferredProvider:
-      preferredHeader || runtimeOverrides.preferredProvider || envSettings?.preferredProvider || 'auto',
+      preferredHeader || runtimeOverrides.preferredProvider || envSettings?.preferredProvider || 'sarvam',
     userName: parseUserNameHeader(headers.get('x-user-name')),
     uiLang: normalizeUiLanguage(headers.get('x-ui-lang')),
     managedByServer: serverHasAnyKey || Boolean(envSettings?.hideKeySettings),
@@ -180,7 +180,7 @@ export function computeAiStatus(settings: ResolvedAiSettings): AiModeStatus {
     llmProvider = `OpenRouter (${settings.openrouterModel || 'openrouter/free'})`;
   } else if (settings.preferredProvider === 'groq' && hasGroqKey) {
     llmProvider = `Groq ${settings.groqModel || 'llama-3.3-70b-versatile'}`;
-  } else if (settings.preferredProvider === 'sarvam' && hasSarvamKey) {
+  } else if (hasSarvamKey && (settings.preferredProvider === 'sarvam' || settings.preferredProvider === 'auto' || !settings.preferredProvider)) {
     llmProvider = 'Sarvam 105B (sarvam-105b)';
   } else if (hasGeminiKey) {
     const fallbacks = [

@@ -31,7 +31,7 @@ import { FluidVoiceCanvas } from '@/components/FluidVoiceCanvas';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useShop, type ChatMessage } from '@/components/ShopProvider';
 import { TorusMarkBadge } from '@/components/TorusLogo';
-import { loadStoredKeys, speakText, syncAiSettings } from '@/lib/api';
+import { speakText } from '@/lib/api';
 import { useLocalUserName, useTimeGreeting } from '@/lib/user-prefs';
 import { batchStrategyLabel, orderStatusLabel } from '@/lib/plain-labels';
 import {
@@ -660,52 +660,14 @@ export function TorusChatWorkspace() {
     handleUndo,
     setDrawerOpen,
     setActiveSpotlight,
-    updateAiStatus,
     showToast,
     openScanner,
   } = useShop();
 
-  type ModelOptionValue =
-    | 'auto'
-    | 'gemini:gemini-3.8-flash'
-    | 'or:nvidia/nemotron-3.5-lightning:free'
-    | 'groq:llama-3.3-70b-versatile';
-
   const [input, setInput] = useState('');
-  const [selectedModel, setSelectedModel] = useState<ModelOptionValue>('auto');
   const [listening, setListening] = useState(false);
   const [userName] = useLocalUserName();
   const greeting = useTimeGreeting(userName);
-
-  useEffect(() => {
-    const saved = loadStoredKeys();
-    if (saved.preferredProvider === 'openrouter') {
-      setSelectedModel('or:nvidia/nemotron-3.5-lightning:free');
-    } else if (saved.preferredProvider === 'gemini') {
-      setSelectedModel('gemini:gemini-3.8-flash');
-    } else if (saved.preferredProvider === 'groq') {
-      setSelectedModel('groq:llama-3.3-70b-versatile');
-    }
-  }, []);
-
-  const handleModelChange = async (next: ModelOptionValue) => {
-    setSelectedModel(next);
-    try {
-      const saved = loadStoredKeys();
-      let patch: Partial<typeof saved> = { preferredProvider: 'auto' };
-      if (next.startsWith('or:')) {
-        patch = { preferredProvider: 'openrouter', openrouterModel: next.slice(3) };
-      } else if (next.startsWith('gemini:')) {
-        patch = { preferredProvider: 'gemini', geminiModel: next.slice(7) };
-      } else if (next.startsWith('groq:')) {
-        patch = { preferredProvider: 'groq', groqModel: next.slice(5) };
-      }
-      const res = await syncAiSettings({ ...saved, ...patch });
-      updateAiStatus(res.ai);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not update model');
-    }
-  };
   const [voicePrefs] = useVoicePrefs();
   const { speechLang: uiSpeechLang } = useLanguage();
   const [micNote, setMicNote] = useState<string | null>(null);
@@ -1126,24 +1088,11 @@ export function TorusChatWorkspace() {
             <SlidersHorizontal className="h-3 w-3 text-zinc-500" />
             <select
               aria-label="Select AI Model"
-              value={selectedModel}
-              onChange={(e) => void handleModelChange(e.target.value as ModelOptionValue)}
+              value="sarvam:sarvam-105b"
               className="bg-transparent text-[11px] text-[var(--text-secondary)] focus:outline-none cursor-pointer max-w-[52vw] sm:max-w-none truncate"
             >
-              <option value="auto" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                Auto (Smart Failover)
-              </option>
-              <option value="gemini:gemini-3.8-flash" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                Gemini 3.8 Flash
-              </option>
-              <option
-                value="or:nvidia/nemotron-3.5-lightning:free"
-                className="bg-[var(--bg-surface)] text-[var(--text-primary)]"
-              >
-                Nemotron 3.5 (OpenRouter)
-              </option>
-              <option value="groq:llama-3.3-70b-versatile" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                Llama 3.3 70B (Groq)
+              <option value="sarvam:sarvam-105b" className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                Sarvam 105B
               </option>
             </select>
           </label>
