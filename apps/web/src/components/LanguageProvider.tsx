@@ -12,7 +12,7 @@ import React, {
 import { usePathname } from 'next/navigation';
 import { Check, Languages } from 'lucide-react';
 import { uiLanguageToBcp47, type UiLanguage } from '@torus/shared';
-import { APP_SHELL_COPY, translateUiPhrase, type AppShellCopy } from '@/lib/i18n';
+import { APP_SHELL_COPY, recoverUiSource, translateUiPhrase, type AppShellCopy } from '@/lib/i18n';
 import {
   loadMcpUiLang,
   MCP_UI_LANG_EVENT,
@@ -88,13 +88,10 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       targetLang === 'en' ? original : translateUiPhrase(original, targetLang);
 
     // React often replaces a text node after the first paint (saved shortcut, name, count).
-    // If the live string is neither the stored English nor its translation, it is new source copy.
-    const resolveOriginal = (stored: string | undefined, current: string, targetLang: UiLanguage) => {
-      if (stored === undefined) return current;
-      if (current === stored) return stored;
-      if (current === translatedOf(stored, targetLang)) return stored;
-      return current;
-    };
+    // If the live string is neither the stored English nor its Hindi/Marathi rendering, it is new source copy.
+    // Switching back to English must not treat the Hindi still on screen as that new source.
+    const resolveOriginal = (stored: string | undefined, current: string, targetLang: UiLanguage) =>
+      recoverUiSource(stored, current, targetLang);
 
     const applyToTextNode = (node: Text, targetLang: UiLanguage) => {
       if (shouldSkipElement(node.parentElement)) return;
@@ -164,7 +161,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     const rememberLiveText = (node: Text) => {
       const val = node.nodeValue ?? '';
       if (!val.trim() || shouldSkipElement(node.parentElement)) return;
-      textMap.set(node, val);
+      textMap.set(node, resolveOriginal(textMap.get(node), val, 'en'));
     };
 
     const rememberLiveAttr = (el: Element, attr: string) => {
@@ -172,8 +169,13 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       const val = el.getAttribute(attr);
       if (!val || !val.trim()) return;
       const saved = attrMap.get(el) ?? {};
-      saved[attr] = val;
+      saved[attr] = resolveOriginal(saved[attr], val, 'en');
       attrMap.set(el, saved);
+    };
+
+    const liveTextIsKnownRendering = (node: Text, value: string) => {
+      const stored = textMap.get(node);
+      return stored !== undefined && value !== stored && resolveOriginal(stored, value, 'en') === stored;
     };
 
     const observer = new MutationObserver((mutations) => {
@@ -182,20 +184,32 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       for (const m of mutations) {
         if (m.type === 'characterData' && m.target.nodeType === Node.TEXT_NODE) {
           const textNode = m.target as Text;
+          const val = textNode.nodeValue ?? '';
+          if (!val.trim() || shouldSkipElement(textNode.parentElement)) continue;
+          // Hindi/Marathi already on screen is the rendering of the stored English, not new copy.
+          if (liveTextIsKnownRendering(textNode, val)) {
+            const stored = textMap.get(textNode) as string;
+            if (val !== translatedOf(stored, targetLang)) {
+              isMutating = true;
+              try {
+                applyToTextNode(textNode, targetLang);
+              } finally {
+                isMutating = false;
+              }
+            }
+            continue;
+          }
           // English still has to record the new string, or the next pass restores the first paint.
           if (targetLang === 'en') {
             rememberLiveText(textNode);
             continue;
           }
-          const val = textNode.nodeValue ?? '';
-          if (val.trim()) {
-            textMap.set(textNode, val);
-            isMutating = true;
-            try {
-              applyToTextNode(textNode, targetLang);
-            } finally {
-              isMutating = false;
-            }
+          textMap.set(textNode, val);
+          isMutating = true;
+          try {
+            applyToTextNode(textNode, targetLang);
+          } finally {
+            isMutating = false;
           }
         } else if (
           m.type === 'attributes' &&
@@ -206,11 +220,30 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
             m.attributeName === 'title')
         ) {
           const el = m.target as Element;
-          if (targetLang === 'en') {
-            rememberLiveAttr(el, m.attributeName);
+          const attrName = m.attributeName;
+          const attrVal = el.getAttribute(attrName) ?? '';
+          const saved = attrMap.get(el);
+          const storedAttr = saved?.[attrName];
+          if (
+            storedAttr !== undefined &&
+            attrVal !== storedAttr &&
+            resolveOriginal(storedAttr, attrVal, 'en') === storedAttr
+          ) {
+            if (attrVal !== translatedOf(storedAttr, targetLang)) {
+              isMutating = true;
+              try {
+                applyToElementAttrs(el, targetLang);
+              } finally {
+                isMutating = false;
+              }
+            }
             continue;
           }
-          rememberLiveAttr(el, m.attributeName);
+          if (targetLang === 'en') {
+            rememberLiveAttr(el, attrName);
+            continue;
+          }
+          rememberLiveAttr(el, attrName);
           isMutating = true;
           try {
             applyToElementAttrs(el, targetLang);

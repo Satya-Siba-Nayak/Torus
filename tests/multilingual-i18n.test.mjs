@@ -152,7 +152,8 @@ test('Issue #5: whole-app i18n dictionary covers multiline, dynamic, and cross-p
 
 test('Issue #5: translateUiPhrase keeps product names and emails, and translates leftover UI copy', () => {
   const script = `
-    import { translateUiPhrase } from './apps/web/src/lib/i18n.ts';
+    import i18n from './apps/web/src/lib/i18n.ts';
+    const { translateUiPhrase } = i18n;
     const hiInvoice = translateUiPhrase('Failed to create invoice', 'hi');
     if (!hiInvoice.includes('इनवॉइस')) throw new Error(hiInvoice);
     const mrWipe = translateUiPhrase('Wipe Database', 'mr');
@@ -163,6 +164,28 @@ test('Issue #5: translateUiPhrase keeps product names and emails, and translates
     if (email !== 'customer@email.com') throw new Error('email changed: ' + email);
     const greet = translateUiPhrase('Good morning, Satya', 'mr');
     if (!greet.startsWith('सुप्रभात, Satya')) throw new Error(greet);
+  `;
+  execFileSync(process.execPath, ['--import', 'tsx', '--eval', script], {
+    cwd: process.cwd(),
+    stdio: 'pipe',
+  });
+});
+
+test('Switching back to English keeps the stored English source instead of the Hindi on screen', () => {
+  const script = `
+    import i18n from './apps/web/src/lib/i18n.ts';
+    const { recoverUiSource, translateUiPhrase } = i18n;
+    const source = 'Barcode bill';
+    const hi = translateUiPhrase(source, 'hi');
+    const mr = translateUiPhrase(source, 'mr');
+    if (hi === source) throw new Error('expected a Hindi rendering');
+    if (recoverUiSource(source, hi, 'en') !== source) throw new Error('Hindi was adopted as the English source');
+    if (recoverUiSource(source, mr, 'en') !== source) throw new Error('Marathi was adopted as the English source');
+    if (recoverUiSource(source, hi, 'mr') !== source) throw new Error('Hindi blocked a switch to Marathi');
+    if (recoverUiSource(source, 'A brand new label', 'en') !== 'A brand new label') {
+      throw new Error('new copy was ignored');
+    }
+    if (recoverUiSource(undefined, hi, 'en') !== hi) throw new Error('missing source should keep the live string');
   `;
   execFileSync(process.execPath, ['--import', 'tsx', '--eval', script], {
     cwd: process.cwd(),

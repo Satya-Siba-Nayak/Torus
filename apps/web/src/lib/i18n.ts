@@ -2016,3 +2016,21 @@ export function translateUiPhrase(text: string, lang: UiLanguage): string {
 
   return text;
 }
+
+/**
+ * The DOM translator remembers the English source of each node. After a language
+ * switch the node can still show Hindi or Marathi. That rendering is not new copy.
+ * Returning the stored English source lets English mode put the original label back.
+ */
+export function recoverUiSource(
+  stored: string | undefined,
+  current: string,
+  targetLang: UiLanguage
+): string {
+  if (stored === undefined) return current;
+  if (current === stored) return stored;
+  if (current === translateUiPhrase(stored, 'hi')) return stored;
+  if (current === translateUiPhrase(stored, 'mr')) return stored;
+  if (targetLang !== 'en' && current === translateUiPhrase(stored, targetLang)) return stored;
+  return current;
+}
